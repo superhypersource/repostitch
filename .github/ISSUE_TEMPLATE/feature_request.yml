@@ -1,0 +1,75 @@
+name: Feature request
+description: Propose a new capability or an improvement.
+title: '[Feature]: '
+labels: ['enhancement', 'triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Good feature requests describe the **problem** first. If you want to
+        discuss direction before filing, open a Discussion instead.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Who is affected, how often, and what is the current workaround?
+      placeholder: I stitch client prototypes weekly and have to re-add the same repos every time.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the outcome, not just the UI. Alternatives are welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Workspace / canvas
+        - Live preview / WebContainer
+        - Templates
+        - Auth / dashboard / settings
+        - Billing / plans
+        - SSO / SCIM / audit
+        - Docs / marketing site
+        - Design system
+        - CLI / API
+        - Build / CI / self-hosting
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: audience
+    attributes:
+      label: Who benefits?
+      options:
+        - Individual builders
+        - Teams
+        - Enterprise / platform teams
+        - Self-hosters
+        - Contributors
+        - Everyone
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-flight checks
+      options:
+        - label: I searched existing issues and discussions.
+          required: true
+        - label: This is not a security report.
+          required: true

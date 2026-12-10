@@ -1,0 +1,161 @@
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import type { RepoItem } from '../../types/repostitch';
+import { useStitchStore } from '../../store/useStitchStore';
+
+export type RepoNodeData = {
+  repo: RepoItem;
+};
+
+export type RepoFlowNode = Node<RepoNodeData, 'repoNode'>;
+
+export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
+  const { repo } = data;
+  const toggleComponentSelection = useStitchStore((s) => s.toggleComponentSelection);
+  const removeRepoFromCanvas = useStitchStore((s) => s.removeRepoFromCanvas);
+  const openInspector = useStitchStore((s) => s.openInspector);
+  const openGitHubModal = useStitchStore((s) => s.openGitHubModal);
+
+  const isPrimary = repo.accent === 'primary';
+  const dotBg = isPrimary ? 'bg-primary' : 'bg-secondary';
+  const glowShadow = isPrimary
+    ? 'shadow-[0_0_20px_rgba(139,92,246,0.12)]'
+    : 'shadow-[0_0_20px_rgba(6,182,212,0.12)]';
+  const borderClass = selected
+    ? isPrimary
+      ? 'border-primary'
+      : 'border-secondary'
+    : 'border-outline-strong hover:border-primary/70';
+
+  const pillActiveClass = isPrimary
+    ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
+    : 'bg-secondary-soft border-secondary/50 text-on-secondary-soft';
+
+  const realComponents = repo.components.filter((c) => !c.isPlaceholder);
+  const visibleComponents = realComponents.slice(0, 4);
+
+  return (
+    <article
+      onClick={() => openInspector(repo.id)}
+      className={`min-w-[248px] max-w-[272px] p-3 rounded-md bg-surface/95 border ${borderClass} ${glowShadow} flex flex-col gap-2 relative transition-colors duration-state-change ease-state-change cursor-pointer`}
+      title={`Click to inspect ${repo.slug} components`}
+    >
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />
+          <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {repo.fetchStatus === 'loading' && (
+            <span className="font-mono text-mono-sm text-secondary animate-pulse">sync</span>
+          )}
+          <span className="font-mono text-[11px] text-on-surface-muted">{repo.versionLabel}</span>
+          <button
+            type="button"
+            aria-label={`Remove ${repo.slug} from canvas`}
+            title={`Remove ${repo.slug}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              removeRepoFromCanvas(repo.id);
+            }}
+            className="nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors"
+          >
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              close
+            </span>
+          </button>
+        </div>
+      </header>
+
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[10px] text-secondary">
+          {repo.framework}
+        </span>
+        <span className="px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-[10px] text-on-surface-muted">
+          {repo.architectureLayer}
+        </span>
+        {repo.licensePolicy === 'unlicensed' && repo.fetchStatus === 'live' ? (
+          <span
+            title="No permissive OSS license detected — verify before copying source"
+            className="px-1.5 py-0.5 rounded-sm bg-warning/15 border border-warning/40 font-mono text-[10px] text-warning"
+          >
+            No License
+          </span>
+        ) : repo.licenseSpdx ? (
+          <span
+            title={`License: ${repo.licenseSpdx}`}
+            className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] ${
+              repo.licensePolicy === 'copyleft'
+                ? 'bg-warning/15 border-warning/40 text-warning'
+                : 'bg-success/10 border-success/40 text-success'
+            }`}
+          >
+            {repo.licenseSpdx}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {repo.fetchStatus === 'loading' ? (
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-secondary animate-pulse">
+            Analyzing stack &amp; modules...
+          </span>
+        ) : repo.isRateLimited ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openGitHubModal();
+            }}
+            className="nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-warning/50 font-mono text-mono-sm text-warning hover:bg-surface-elevated transition-colors"
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+              key
+            </span>
+            <span>Rate limited — Connect GitHub</span>
+          </button>
+        ) : visibleComponents.length === 0 ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
+            {repo.statusNotice || 'No UI components found'}
+          </span>
+        ) : (
+          <>
+            {visibleComponents.map((comp) => (
+              <button
+                key={comp.id}
+                type="button"
+                aria-pressed={comp.selected}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleComponentSelection(repo.id, comp.id);
+                }}
+                className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border font-mono text-mono-sm transition-colors duration-state-change ease-state-change ${
+                  comp.selected
+                    ? pillActiveClass
+                    : 'bg-surface-muted border-outline text-on-surface-muted hover:text-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  {comp.selected ? 'check_box' : 'check_box_outline_blank'}
+                </span>
+                <span className="truncate max-w-[110px]">{comp.name}</span>
+              </button>
+            ))}
+            {realComponents.length > 4 && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
+                +{realComponents.length - 4}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+
+      <Handle
+        type="source"
+        position={Position.Right}
+        className={`!w-3 !h-3 !rounded-full !border-2 !border-background ${
+          isPrimary ? '!bg-primary' : '!bg-secondary'
+        }`}
+      />
+    </article>
+  );
+}

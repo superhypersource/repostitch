@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+
+# Never index local-only or transient surfaces.
+Disallow: /settings
+Disallow: /dashboard
+Disallow: /login
+Disallow: /signup
+
+Sitemap: https://repostitch.dev/sitemap.xml

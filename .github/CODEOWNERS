@@ -1,0 +1,21 @@
+# Default reviewers by area. Keep this small and current.
+# See https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+* @repostitch/maintainers
+
+# Runtime and security-sensitive surfaces need a second pair of eyes.
+/src/services/ @repostitch/runtime
+/src/store/ @repostitch/runtime
+/src/auth/ @repostitch/security
+/src/org/ @repostitch/security
+/nginx.conf @repostitch/security
+/Dockerfile @repostitch/security
+/docker-compose.yml @repostitch/security
+/.github/ @repostitch/maintainers
+
+# Design system changes affect every page.
+/src/design-system/ @repostitch/design
+/src/index.css @repostitch/design
+/design-tokens.json @repostitch/design
+/tailwind.config.js @repostitch/design
+/docs/design-system.md @repostitch/design

@@ -1,0 +1,7 @@
+Contact: mailto:security@repostitch.dev
+Contact: mailto:hello@repostitch.dev
+Expires: 2027-12-10T00:00:00Z
+Preferred-Languages: en
+Canonical: https://repostitch.dev/.well-known/security.txt
+Policy: https://repostitch.dev/security
+Hiring: https://repostitch.dev/careers

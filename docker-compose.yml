@@ -1,0 +1,40 @@
+# RepoStitch — full-stack self-hosted deployment
+#
+#   docker compose up -d --build
+#   open http://localhost:8080
+
+services:
+  repostitch:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: repostitch:1.0.0
+    container_name: repostitch
+    restart: unless-stopped
+    ports:
+      - '8080:8080'
+    environment:
+      - PORT=8080
+      - REPOSTITCH_REGION=${REPOSTITCH_REGION:-us-east-1}
+      - REPOSTITCH_DATA_FILE=/data/repostitch.db.json
+      - TZ=${TZ:-UTC}
+    volumes:
+      - repostitch_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/api/v1/health']
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  repostitch_data:

@@ -1,0 +1,151 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+.dot-grid-bg {
+  background-image: radial-gradient(rgba(161, 161, 170, 0.16) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.canvas-dot-grid {
+  background-image: radial-gradient(rgba(161, 161, 170, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.preview-dot-grid {
+  background-image: radial-gradient(rgba(161, 161, 170, 0.12) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+.tilted-frame {
+  transform: perspective(1400px) rotateX(2.5deg);
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tilted-frame {
+    transform: none;
+  }
+}
+
+/* React Flow Obsidian overrides */
+.react-flow__node {
+  cursor: pointer;
+}
+
+.react-flow__edge-path {
+  transition: stroke 150ms ease-out, stroke-width 150ms ease-out;
+}
+
+.react-flow__attribution {
+  background: rgba(8, 8, 12, 0.7);
+  border: 1px solid rgba(42, 42, 58, 0.9);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.react-flow__attribution a {
+  color: var(--on-surface-muted, #a1a1b5);
+  font-size: 10px;
+}
+
+@keyframes stitchFlowDash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.stitch-edge-animated {
+  stroke-dasharray: 6 6;
+  animation: stitchFlowDash 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stitch-edge-animated {
+    animation: none;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes floatGlow {
+  0%, 100% {
+    opacity: 0.55;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*='animate-'] {
+    animation: none !important;
+  }
+}
+
+@keyframes framerFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.framer-reveal {
+  animation: framerFadeUp 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.framer-card-hover {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease-out, box-shadow 240ms ease-out;
+}
+
+.framer-card-hover:hover {
+  transform: translateY(-3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .framer-reveal,
+  .framer-card-hover {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

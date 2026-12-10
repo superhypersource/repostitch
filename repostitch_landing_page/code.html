@@ -1,0 +1,488 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RepoStitch — Stitch Open-Source Repos into One Live Frontend</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'background': '#09090B',
+        'on-background': '#FAFAFA',
+        'surface': '#18181B',
+        'on-surface': '#F4F4F5',
+        'surface-elevated': '#202026',
+        'on-surface-elevated': '#FAFAFA',
+        'surface-muted': '#121215',
+        'on-surface-muted': '#A1A1AA',
+        'primary': '#8B5CF6',
+        'on-primary': '#09090B',
+        'primary-soft': '#23005C',
+        'on-primary-soft': '#E9DDFF',
+        'secondary': '#06B6D4',
+        'on-secondary': '#09090B',
+        'secondary-soft': '#003640',
+        'on-secondary-soft': '#ACEDFF',
+        'electric-violet': '#8B5CF6',
+        'cyan-glow': '#06B6D4',
+        'outline': '#27272A',
+        'outline-strong': '#3F3F46',
+        'success': '#22C55E',
+        'on-success': '#09090B',
+        'warning': '#F59E0B',
+        'on-warning': '#09090B',
+        'error': '#EF4444',
+        'on-error': '#1C1C1C',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '64px', letterSpacing: '-1.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'title-md': ['18px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '250ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .dot-grid-bg {
+      background-image: radial-gradient(rgba(161, 161, 170, 0.16) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .canvas-dot-grid {
+      background-image: radial-gradient(rgba(161, 161, 170, 0.12) 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    .tilted-frame {
+      transform: perspective(1400px) rotateX(2.5deg);
+      transform-origin: top center;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .tilted-frame {
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] relative overflow-x-hidden dot-grid-bg flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Subtle ambient top glow -->
+    <div class="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[380px] rounded-full bg-primary/15 blur-[120px]" aria-hidden="true"></div>
+    <div class="pointer-events-none absolute top-28 left-1/2 -translate-x-1/3 w-[520px] h-[260px] rounded-full bg-secondary/10 blur-[110px]" aria-hidden="true"></div>
+
+    <!-- 1. Top Navbar -->
+    <header class="sticky top-0 z-30 border-b border-outline bg-background/80 backdrop-blur-md">
+      <div class="max-w-[1200px] mx-auto px-gutter-lg h-16 flex items-center justify-between gap-gutter-md">
+        <!-- Minimal Logo -->
+        <a href="#" class="inline-flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded">
+          <span class="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="6" cy="7" r="2.5" stroke="#8B5CF6" stroke-width="2"></circle>
+              <circle cx="6" cy="17" r="2.5" stroke="#06B6D4" stroke-width="2"></circle>
+              <circle cx="18" cy="12" r="2.5" stroke="#FAFAFA" stroke-width="2"></circle>
+              <path d="M8.5 7.5C12 7.5 12 12 15.5 12" stroke="#8B5CF6" stroke-width="1.75" stroke-linecap="round"></path>
+              <path d="M8.5 16.5C12 16.5 12 12 15.5 12" stroke="#06B6D4" stroke-width="1.75" stroke-linecap="round"></path>
+            </svg>
+          </span>
+          <span class="font-headline text-title-md text-on-background tracking-tight" data-design-text-token="title-md">RepoStitch</span>
+        </a>
+
+        <!-- Center Links + GitHub Stars Badge -->
+        <nav aria-label="Primary navigation" class="hidden md:flex items-center gap-gutter-lg">
+          <a href="#templates" class="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">Explore Remixes</a>
+          <a href="#preview" class="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">Docs</a>
+          <!-- COMPONENT: badge-numeric -->
+          <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface tabular-nums">
+            <span class="material-symbols-outlined text-[14px] text-warning" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+            <span data-design-text-token="mono-sm">GitHub Stars 4.2k</span>
+          </span>
+        </nav>
+
+        <!-- Right CTA Button -->
+        <!-- COMPONENT: button-with-icon -->
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-lg transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <svg class="w-4 h-4 text-on-surface shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"></path>
+          </svg>
+          <span data-design-text-token="label-lg">Connect GitHub</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 relative z-10">
+      <!-- 2. Hero Section + 3. Interactive Input Bar -->
+      <section class="max-w-[1200px] mx-auto px-gutter-lg pt-14 pb-10 flex flex-col items-center text-center gap-gutter-lg">
+        <div class="flex flex-col items-center gap-gutter-md max-w-3xl">
+          <h1 class="font-display text-display-lg-mobile md:text-display-lg text-on-background text-balance" data-design-text-token="display-lg">
+            Stitch Open-Source Repos into One Live Frontend.
+          </h1>
+          <p class="font-body text-body-lg text-on-surface-muted text-pretty max-w-2xl" data-design-text-token="body-lg">
+            Paste any GitHub URLs, pick components, and run them together instantly in your browser—zero setup.
+          </p>
+        </div>
+
+        <!-- 3. Interactive Multi-Repo Input Bar -->
+        <div class="w-full max-w-4xl relative mt-2">
+          <!-- Violet & Cyan Glow Halo -->
+          <div class="pointer-events-none absolute -inset-0.5 rounded-md bg-gradient-to-r from-primary/40 via-secondary/30 to-primary/40 blur-md opacity-75" aria-hidden="true"></div>
+
+          <div class="relative rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong p-2.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 shadow-[0_0_40px_rgba(139,92,246,0.16)]">
+            <!-- Chips + URL Input -->
+            <div id="repo-chip-container" class="flex-1 flex flex-wrap items-center gap-2 px-2 py-1">
+              <!-- COMPONENT: chip-input -->
+              <span data-component-id="chip-input" data-component-type="chip" data-component-variant="input" data-repo-chip="shadcn/ui" class="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded bg-surface-elevated text-on-surface border border-outline-strong font-mono text-mono-md">
+                <span class="w-2 h-2 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="mono-md">shadcn/ui</span>
+                <button type="button" aria-label="Remove shadcn/ui" onclick="removeRepoChip(this)" class="inline-flex items-center justify-center w-5 h-5 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                </button>
+              </span>
+
+              <!-- COMPONENT: chip-input -->
+              <span data-component-id="chip-input" data-component-type="chip" data-component-variant="input" data-repo-chip="open-webui" class="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded bg-surface-elevated text-on-surface border border-outline-strong font-mono text-mono-md">
+                <span class="w-2 h-2 rounded-full bg-secondary shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="mono-md">open-webui</span>
+                <button type="button" aria-label="Remove open-webui" onclick="removeRepoChip(this)" class="inline-flex items-center justify-center w-5 h-5 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                </button>
+              </span>
+
+              <!-- COMPONENT: chip-input -->
+              <span data-component-id="chip-input" data-component-type="chip" data-component-variant="input" data-repo-chip="excalidraw" class="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded bg-surface-elevated text-on-surface border border-outline-strong font-mono text-mono-md">
+                <span class="w-2 h-2 rounded-full bg-primary shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="mono-md">excalidraw</span>
+                <button type="button" aria-label="Remove excalidraw" onclick="removeRepoChip(this)" class="inline-flex items-center justify-center w-5 h-5 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                </button>
+              </span>
+
+              <input id="repo-url-input" type="text" aria-label="Paste GitHub repository URL" placeholder="Paste github.com/owner/repo..." class="flex-1 min-w-[180px] bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-md focus:ring-0 focus:outline-none px-1 py-1">
+            </div>
+
+            <!-- Primary Glowing CTA -->
+            <!-- COMPONENT: button-primary -->
+            <button id="launch-canvas-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.5)] shrink-0">
+              <span data-design-text-token="label-lg">Launch Canvas →</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Visual Preview Card -->
+      <section id="preview" class="max-w-[1200px] mx-auto px-gutter-lg pt-2 pb-16">
+        <div class="tilted-frame rounded-lg bg-surface/85 backdrop-blur-md border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)]">
+          <!-- Window Top Chrome -->
+          <div class="px-gutter-md py-3 border-b border-outline bg-surface-muted flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true"></span>
+              <span class="ml-2 font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">repostitch.dev/canvas/ai-whiteboard</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <!-- COMPONENT: badge-dot -->
+              <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="Live runtime active" class="inline-block w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(6,182,212,0.8)]"></span>
+              <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">WebContainer Ready · 3 Repos Linked</span>
+            </div>
+          </div>
+
+          <!-- Node-Based Canvas Interior -->
+          <div class="canvas-dot-grid p-gutter-lg lg:p-gutter-xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center relative">
+            <!-- Left Column: 3 Connected Repo Cards -->
+            <div class="lg:col-span-4 flex flex-col gap-gutter-md relative z-10">
+              <!-- Repo Node 1 -->
+              <!-- COMPONENT: card-elevated -->
+              <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-4 rounded-md bg-surface/95 border border-outline-strong flex flex-col gap-2 relative shadow-[0_0_20px_rgba(139,92,246,0.1)]">
+                <header class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+                    <h3 class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">shadcn/ui</h3>
+                  </div>
+                  <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">UI Shell</span>
+                </header>
+                <p class="text-body-md text-on-surface-muted" data-design-text-token="body-md">Exports Command, Sidebar, and Dialog primitives.</p>
+                <span class="hidden lg:block absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-primary border-2 border-background" aria-hidden="true"></span>
+              </article>
+
+              <!-- Repo Node 2 -->
+              <!-- COMPONENT: card-elevated -->
+              <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-4 rounded-md bg-surface/95 border border-outline-strong flex flex-col gap-2 relative shadow-[0_0_20px_rgba(6,182,212,0.1)]">
+                <header class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-secondary" aria-hidden="true"></span>
+                    <h3 class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">open-webui</h3>
+                  </div>
+                  <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">Chat Core</span>
+                </header>
+                <p class="text-body-md text-on-surface-muted" data-design-text-token="body-md">Streams prompt responses into local state.</p>
+                <span class="hidden lg:block absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-secondary border-2 border-background" aria-hidden="true"></span>
+              </article>
+
+              <!-- Repo Node 3 -->
+              <!-- COMPONENT: card-elevated -->
+              <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-4 rounded-md bg-surface/95 border border-outline-strong flex flex-col gap-2 relative shadow-[0_0_20px_rgba(139,92,246,0.1)]">
+                <header class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+                    <h3 class="font-mono text-mono-md text-on-surface" data-design-text-token="mono-md">excalidraw</h3>
+                  </div>
+                  <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">Canvas</span>
+                </header>
+                <p class="text-body-md text-on-surface-muted" data-design-text-token="body-md">Renders collaborative vector diagrams inline.</p>
+                <span class="hidden lg:block absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-primary border-2 border-background" aria-hidden="true"></span>
+              </article>
+            </div>
+
+            <!-- Middle Column: SVG Node Connector Cables -->
+            <div class="hidden lg:flex lg:col-span-2 h-full items-center justify-center relative" aria-hidden="true">
+              <svg class="w-full h-80 overflow-visible" viewBox="0 0 160 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M 0 48 C 80 48, 80 160, 160 160" stroke="#8B5CF6" stroke-width="2" stroke-dasharray="4 4"></path>
+                <path d="M 0 160 C 80 160, 80 160, 160 160" stroke="#06B6D4" stroke-width="2.5"></path>
+                <path d="M 0 272 C 80 272, 80 160, 160 160" stroke="#8B5CF6" stroke-width="2" stroke-dasharray="4 4"></path>
+                <circle cx="160" cy="160" r="5" fill="#06B6D4"></circle>
+              </svg>
+            </div>
+
+            <!-- Right Column: Live Stitched UI Preview Window -->
+            <div class="lg:col-span-6 rounded-md bg-background border border-outline-strong overflow-hidden flex flex-col">
+              <div class="px-4 py-2.5 border-b border-outline bg-surface-muted flex items-center justify-between">
+                <span class="font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">Live Frontend Preview</span>
+                <span class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">localhost:5173</span>
+              </div>
+
+              <div class="p-4 grid grid-cols-12 gap-3 min-h-[260px]">
+                <!-- Mini Sidebar from shadcn/ui -->
+                <div class="col-span-4 rounded bg-surface border border-outline p-3 flex flex-col justify-between gap-3">
+                  <div class="flex flex-col gap-2">
+                    <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">WORKSPACE</span>
+                    <div class="px-2 py-1.5 rounded bg-surface-elevated border border-outline-strong font-label text-label-md text-on-surface" data-design-text-token="label-md">System Graph</div>
+                    <div class="px-2 py-1.5 rounded font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Prompt History</div>
+                    <div class="px-2 py-1.5 rounded font-label text-label-md text-on-surface-muted" data-design-text-token="label-md">Export Bundle</div>
+                  </div>
+                  <div class="pt-2 border-t border-outline flex items-center justify-between">
+                    <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">⌘K</span>
+                    <span class="font-mono text-mono-sm text-on-primary-soft" data-design-text-token="mono-sm">shadcn/ui</span>
+                  </div>
+                </div>
+
+                <!-- Mini Combined Canvas + Chat from excalidraw & open-webui -->
+                <div class="col-span-8 flex flex-col gap-3">
+                  <!-- Excalidraw Diagram Area -->
+                  <div class="flex-1 rounded bg-surface-muted border border-outline p-3 flex flex-col justify-between">
+                    <div class="flex items-center justify-between">
+                      <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">excalidraw/canvas</span>
+                      <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">100%</span>
+                    </div>
+                    <div class="my-3 flex items-center justify-center gap-3">
+                      <div class="px-3 py-2 rounded bg-surface border border-primary font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">Auth Edge</div>
+                      <span class="text-secondary font-mono text-mono-sm" data-design-text-token="mono-sm">→</span>
+                      <div class="px-3 py-2 rounded bg-surface border border-secondary font-mono text-mono-sm text-on-surface" data-design-text-token="mono-sm">LLM Stream</div>
+                    </div>
+                  </div>
+
+                  <!-- Open-WebUI Prompt Bar -->
+                  <div class="rounded bg-surface border border-outline-strong px-3 py-2 flex items-center justify-between gap-2">
+                    <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">open-webui: &#34;Generate sequence diagram...&#34;</span>
+                    <span class="px-2 py-0.5 rounded bg-primary-soft text-on-primary-soft border border-primary/40 font-mono text-mono-sm" data-design-text-token="mono-sm">Run</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Quick Templates Row -->
+      <section id="templates" class="max-w-[1200px] mx-auto px-gutter-lg pb-20">
+        <div class="flex items-center justify-between mb-gutter-lg">
+          <h2 class="font-headline text-headline-md text-on-background" data-design-text-token="headline-md">Popular Multi-Repo Stitches</h2>
+          <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">Instant browser templates</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+          <!-- Template Card 1 -->
+          <!-- COMPONENT: card-action -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full p-5 rounded-md bg-surface/85 border border-outline flex flex-col justify-between gap-4 transition-colors duration-state-change ease-state-change hover:border-outline-strong">
+            <header class="flex flex-col gap-1.5">
+              <h3 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">AI Chat + Docs Viewer</h3>
+              <p class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">open-webui + fumadocs</p>
+            </header>
+            <p class="text-body-md text-on-surface-muted" data-design-text-token="body-md">
+              Streaming chat sidebar wired directly to an interactive MDX documentation pane.
+            </p>
+            <footer class="flex items-center justify-between pt-3 border-t border-outline">
+              <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">2 repos · 142ms boot</span>
+              <button type="button" onclick="loadTemplate([&#39;open-webui&#39;, &#39;fumadocs&#39;])" class="inline-flex items-center justify-center px-3 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span data-design-text-token="label-md">Remix</span>
+              </button>
+            </footer>
+          </article>
+
+          <!-- Template Card 2 -->
+          <!-- COMPONENT: card-action -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full p-5 rounded-md bg-surface/85 border border-outline flex flex-col justify-between gap-4 transition-colors duration-state-change ease-state-change hover:border-outline-strong">
+            <header class="flex flex-col gap-1.5">
+              <h3 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">SaaS Dashboard + Auth</h3>
+              <p class="font-mono text-mono-sm text-on-primary-soft" data-design-text-token="mono-sm">shadcn/ui + better-auth</p>
+            </header>
+            <p class="text-body-md text-on-surface-muted" data-design-text-token="body-md">
+              Full analytics table layout paired with client-side session and role switcher mocks.
+            </p>
+            <footer class="flex items-center justify-between pt-3 border-t border-outline">
+              <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">2 repos · 118ms boot</span>
+              <button type="button" onclick="loadTemplate([&#39;shadcn/ui&#39;, &#39;better-auth&#39;])" class="inline-flex items-center justify-center px-3 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span data-design-text-token="label-md">Remix</span>
+              </button>
+            </footer>
+          </article>
+
+          <!-- Template Card 3 -->
+          <!-- COMPONENT: card-action -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full p-5 rounded-md bg-surface/85 border border-outline flex flex-col justify-between gap-4 transition-colors duration-state-change ease-state-change hover:border-outline-strong">
+            <header class="flex flex-col gap-1.5">
+              <h3 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Design System Playground</h3>
+              <p class="font-mono text-mono-sm text-secondary" data-design-text-token="mono-sm">radix-ui + tailwindcss</p>
+            </header>
+            <p class="text-body-md text-on-surface-muted" data-design-text-token="body-md">
+              Inspect accessible primitives and live theme tokens side by side in one sandbox.
+            </p>
+            <footer class="flex items-center justify-between pt-3 border-t border-outline">
+              <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">2 repos · 96ms boot</span>
+              <button type="button" onclick="loadTemplate([&#39;radix-ui&#39;, &#39;tailwindcss&#39;])" class="inline-flex items-center justify-center px-3 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                <span data-design-text-token="label-md">Remix</span>
+              </button>
+            </footer>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <!-- Minimal Footer -->
+    <footer class="border-t border-outline bg-background/90 relative z-10">
+      <div class="max-w-[1200px] mx-auto px-gutter-lg py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <span class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">RepoStitch · MIT Open Source</span>
+        <div class="flex items-center gap-gutter-lg">
+          <a href="#templates" class="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors duration-state-change ease-state-change" data-design-text-token="label-md">Templates</a>
+          <a href="#preview" class="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors duration-state-change ease-state-change" data-design-text-token="label-md">Architecture</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    function removeRepoChip(button) {
+      const chip = button.closest('[data-repo-chip]');
+      if (chip) chip.remove();
+    }
+
+    function createRepoChip(slug, index) {
+      const dotColor = index % 2 === 0 ? 'bg-primary' : 'bg-secondary';
+      const span = document.createElement('span');
+      span.setAttribute('data-component-id', 'chip-input');
+      span.setAttribute('data-component-type', 'chip');
+      span.setAttribute('data-component-variant', 'input');
+      span.setAttribute('data-repo-chip', slug);
+      span.className = 'inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded bg-surface-elevated text-on-surface border border-outline-strong font-mono text-mono-md';
+      span.innerHTML = `
+        <span class="w-2 h-2 rounded-full ${dotColor} shrink-0" aria-hidden="true"></span>
+        <span data-design-text-token="mono-md"></span>
+        <button type="button" aria-label="Remove ${slug}" onclick="removeRepoChip(this)" class="inline-flex items-center justify-center w-5 h-5 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+        </button>
+      `;
+      span.querySelector('[data-design-text-token="mono-md"]').textContent = slug;
+      return span;
+    }
+
+    function loadTemplate(repos) {
+      const container = document.getElementById('repo-chip-container');
+      const input = document.getElementById('repo-url-input');
+      container.querySelectorAll('[data-repo-chip]').forEach((el) => el.remove());
+      repos.forEach((repo, idx) => {
+        container.insertBefore(createRepoChip(repo, idx), input);
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.getElementById('repo-url-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && this.value.trim()) {
+        e.preventDefault();
+        let val = this.value.trim().replace(/^https?:\/\/(www\.)?github\.com\//, '').replace(/\/$/, '');
+        if (val) {
+          const container = document.getElementById('repo-chip-container');
+          const count = container.querySelectorAll('[data-repo-chip]').length;
+          container.insertBefore(createRepoChip(val, count), this);
+          this.value = '';
+        }
+      }
+    });
+  </script>
+
+
+</body></html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#8b5cf6" />
+
+    <title>RepoStitch — Stitch Open-Source Repos into One Live Frontend</title>
+    <meta
+      name="description"
+      content="Paste GitHub repositories, stitch their components onto a canvas, and run the combined Vite + React + Tailwind app in your browser. Local-first, MIT licensed, open-core."
+    />
+    <meta
+      name="keywords"
+      content="RepoStitch, open source, GitHub, React, WebContainers, frontend scaffolding, design system, stitch repositories"
+    />
+    <meta name="author" content="RepoStitch Contributors" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://repostitch.dev/" />
+
+    <!-- Icons & PWA -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RepoStitch" />
+    <meta property="og:url" content="https://repostitch.dev/" />
+    <meta property="og:title" content="RepoStitch — Stitch open-source repos into one live frontend" />
+    <meta
+      property="og:description"
+      content="Paste repos, stitch components, and run the combined frontend in your browser. Local-first, MIT licensed, open-core."
+    />
+    <meta property="og:image" content="https://repostitch.dev/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="RepoStitch — stitch open-source repos into one live frontend" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@repostitch" />
+    <meta name="twitter:title" content="RepoStitch — Stitch open-source repos into one live frontend" />
+    <meta
+      name="twitter:description"
+      content="Browser-native repo stitching with WebContainers. Live preview, export, and an open design system."
+    />
+    <meta name="twitter:image" content="https://repostitch.dev/og.png" />
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
+      rel="stylesheet"
+    />
+
+    <!-- Structured data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "RepoStitch",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web",
+        "url": "https://repostitch.dev/",
+        "description": "Stitch open-source GitHub repositories into one live, playable frontend in the browser.",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": [
+          { "@type": "Offer", "name": "Free", "price": "0", "priceCurrency": "USD" },
+          { "@type": "Offer", "name": "Pro", "price": "19", "priceCurrency": "USD" },
+          { "@type": "Offer", "name": "Team", "price": "39", "priceCurrency": "USD" },
+          { "@type": "Offer", "name": "Enterprise", "price": "0", "priceCurrency": "USD", "description": "Custom pricing" }
+        ],
+        "sameAs": ["https://github.com/repostitch"]
+      }
+    </script>
+  </head>
+  <body class="bg-background text-on-background font-body antialiased selection:bg-primary selection:text-on-primary">
+    <div id="root"></div>
+    <noscript>
+      <div style="max-width: 42rem; margin: 4rem auto; padding: 0 1.5rem; font-family: system-ui, sans-serif; line-height: 1.6;">
+        <h1 style="font-size: 1.75rem;">RepoStitch needs JavaScript</h1>
+        <p>
+          RepoStitch runs entirely in your browser using WebContainers, so JavaScript must be enabled.
+          The source is MIT licensed at
+          <a href="https://github.com/repostitch">github.com/repostitch</a>.
+        </p>
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

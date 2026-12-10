@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://repostitch.dev/docs
+    about: Guides for stitching, self-hosting, the API, and enterprise identity.
+  - name: Security vulnerability
+    url: https://repostitch.dev/security
+    about: Please report vulnerabilities privately — never in a public issue.
+  - name: Questions & ideas
+    url: https://github.com/repostitch/repostitch/discussions
+    about: Ask for help or discuss direction with the community.
+  - name: Contributing guide
+    url: https://github.com/repostitch/repostitch/blob/main/CONTRIBUTING.md
+    about: Setup, standards, and the path from issue to merge.

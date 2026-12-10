@@ -1,0 +1,93 @@
+name: Bug report
+description: Something is broken or behaves unexpectedly.
+title: '[Bug]: '
+labels: ['bug', 'triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please search existing issues first.
+        **Do not report security vulnerabilities here** — see SECURITY.md.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and its impact.
+      placeholder: The preview pane stays blank after clicking "Run Stitch".
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to /workspace
+        2. Add repos shadcn/ui and vercel/ai-chatbot
+        3. Click Run Stitch
+        4. See error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Landing page
+        - Workspace / canvas
+        - Live preview / WebContainer
+        - Templates
+        - Auth / dashboard / settings
+        - Billing / plans
+        - SSO / SCIM / audit
+        - Docs / marketing site
+        - Design system
+        - Build / CI / self-hosting
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser & version
+      placeholder: Chrome 131, Safari 18, Firefox 133
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node version, hosted or self-hosted.
+      placeholder: macOS 15, Node 20.11, hosted
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console or network logs
+      description: Paste relevant output. Remove tokens and private data first.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-flight checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true
+        - label: I removed secrets and private data from the logs above.
+          required: true

@@ -1,0 +1,112 @@
+{
+  "$schema": "https://design-tokens.github.io/specification/v1/schema.json",
+  "version": "1.0.0",
+  "name": "RepoStitch Obsidian Design System",
+  "description": "A dark-mode developer tool design system built on deep obsidian surfaces, crisp 1px zinc borders, electric violet and cyan accents, and geometric-plus-monospace typography.",
+  "color": {
+    "background": { "value": "#09090B", "type": "color", "description": "Deep obsidian ground" },
+    "onBackground": { "value": "#FAFAFA", "type": "color", "description": "Primary text on background" },
+    "surface": { "value": "#18181B", "type": "color", "description": "Dark slate cards" },
+    "onSurface": { "value": "#F4F4F5", "type": "color", "description": "Primary text on surface" },
+    "surfaceElevated": { "value": "#202026", "type": "color", "description": "Elevated slate for interactive elements" },
+    "onSurfaceElevated": { "value": "#FAFAFA", "type": "color", "description": "Primary text on elevated surface" },
+    "surfaceMuted": { "value": "#121215", "type": "color", "description": "Subtle surface for inputs and muted areas" },
+    "onSurfaceMuted": { "value": "#A1A1AA", "type": "color", "description": "Muted text on surface" },
+    "primary": { "value": "#8B5CF6", "type": "color", "description": "Electric violet for primary actions, active repo chips, primary node connections" },
+    "onPrimary": { "value": "#09090B", "type": "color", "description": "Text on primary" },
+    "primarySoft": { "value": "#23005C", "type": "color", "description": "Soft violet background for active states" },
+    "onPrimarySoft": { "value": "#E9DDFF", "type": "color", "description": "Text on soft violet" },
+    "secondary": { "value": "#06B6D4", "type": "color", "description": "Cyan glow accent for live preview, secondary node edges, status highlights" },
+    "onSecondary": { "value": "#09090B", "type": "color", "description": "Text on secondary" },
+    "secondarySoft": { "value": "#003640", "type": "color", "description": "Soft cyan background" },
+    "onSecondarySoft": { "value": "#ACEDFF", "type": "color", "description": "Text on soft cyan" },
+    "electricViolet": { "value": "#8B5CF6", "type": "color", "description": "Alias for primary" },
+    "cyanGlow": { "value": "#06B6D4", "type": "color", "description": "Alias for secondary" },
+    "outline": { "value": "#27272A", "type": "color", "description": "Hairline 1px borders" },
+    "outlineStrong": { "value": "#3F3F46", "type": "color", "description": "Stronger borders for interactive elements" },
+    "success": { "value": "#22C55E", "type": "color", "description": "Success states" },
+    "onSuccess": { "value": "#09090B", "type": "color", "description": "Text on success" },
+    "warning": { "value": "#F59E0B", "type": "color", "description": "Warning states, star badges" },
+    "onWarning": { "value": "#09090B", "type": "color", "description": "Text on warning" },
+    "error": { "value": "#EF4444", "type": "color", "description": "Error states" },
+    "onError": { "value": "#1C1C1C", "type": "color", "description": "Text on error" }
+  },
+  "borderRadius": {
+    "sm": { "value": "6px", "type": "dimension", "description": "Small radius for badges, compact chips" },
+    "DEFAULT": { "value": "8px", "type": "dimension", "description": "Default radius for buttons, repo chips" },
+    "md": { "value": "12px", "type": "dimension", "description": "Medium radius for input bars, compact template cards" },
+    "lg": { "value": "16px", "type": "dimension", "description": "Large radius for framed node-canvas preview window" },
+    "xl": { "value": "20px", "type": "dimension", "description": "Extra large radius" },
+    "full": { "value": "9999px", "type": "dimension", "description": "Pill radius for status badges, star counts" }
+  },
+  "spacing": {
+    "gutterXs": { "value": "4px", "type": "dimension", "description": "Half-step for compact chip and badge interiors" },
+    "gutterSm": { "value": "8px", "type": "dimension", "description": "Base unit" },
+    "gutterMd": { "value": "16px", "type": "dimension", "description": "Standard spacing" },
+    "gutterLg": { "value": "24px", "type": "dimension", "description": "Large spacing" },
+    "gutterXl": { "value": "32px", "type": "dimension", "description": "Extra large spacing" },
+    "section": { "value": "64px", "type": "dimension", "description": "Section vertical rhythm" },
+    "pageMargin": { "value": "24px", "type": "dimension", "description": "Page horizontal margin" }
+  },
+  "typography": {
+    "fontFamily": {
+      "display": { "value": ["Inter", "sans-serif"], "type": "fontFamily", "description": "Display headlines" },
+      "headline": { "value": ["Inter", "sans-serif"], "type": "fontFamily", "description": "Headlines" },
+      "title": { "value": ["Inter", "sans-serif"], "type": "fontFamily", "description": "Titles" },
+      "body": { "value": ["Inter", "sans-serif"], "type": "fontFamily", "description": "Body copy" },
+      "label": { "value": ["Inter", "sans-serif"], "type": "fontFamily", "description": "Labels, buttons" },
+      "mono": { "value": ["JetBrains Mono", "monospace"], "type": "fontFamily", "description": "Repository slugs, branch badges, star counts, technical metadata" }
+    },
+    "fontSize": {
+      "displayLg": { "value": "56px", "type": "dimension", "lineHeight": "64px", "letterSpacing": "-1.5px", "fontWeight": "700" },
+      "displayLgMobile": { "value": "32px", "type": "dimension", "lineHeight": "38px", "letterSpacing": "-0.75px", "fontWeight": "700" },
+      "headlineLg": { "value": "36px", "type": "dimension", "lineHeight": "44px", "letterSpacing": "-0.75px", "fontWeight": "700" },
+      "headlineLgMobile": { "value": "28px", "type": "dimension", "lineHeight": "34px", "letterSpacing": "-0.5px", "fontWeight": "700" },
+      "headlineMd": { "value": "24px", "type": "dimension", "lineHeight": "32px", "letterSpacing": "-0.4px", "fontWeight": "600" },
+      "titleMd": { "value": "18px", "type": "dimension", "lineHeight": "26px", "letterSpacing": "-0.2px", "fontWeight": "600" },
+      "bodyLg": { "value": "18px", "type": "dimension", "lineHeight": "28px", "letterSpacing": "0px", "fontWeight": "400" },
+      "bodyMd": { "value": "15px", "type": "dimension", "lineHeight": "24px", "letterSpacing": "0px", "fontWeight": "400" },
+      "labelLg": { "value": "14px", "type": "dimension", "lineHeight": "20px", "letterSpacing": "0px", "fontWeight": "600" },
+      "labelMd": { "value": "13px", "type": "dimension", "lineHeight": "18px", "letterSpacing": "0px", "fontWeight": "500" },
+      "monoMd": { "value": "13px", "type": "dimension", "lineHeight": "18px", "letterSpacing": "-0.1px", "fontWeight": "500" },
+      "monoSm": { "value": "12px", "type": "dimension", "lineHeight": "16px", "letterSpacing": "0px", "fontWeight": "500" }
+    }
+  },
+  "motion": {
+    "stateChange": { "duration": "150ms", "delay": "0ms", "timingFunction": "ease-out", "description": "Button hovers, chip removals, border highlights" },
+    "surfaceEnter": { "duration": "250ms", "delay": "0ms", "timingFunction": "cubic-bezier(0.2, 0, 0, 1)", "description": "Surface enter transitions" },
+    "surfaceExit": { "duration": "150ms", "delay": "0ms", "timingFunction": "cubic-bezier(0.3, 0, 1, 1)", "description": "Surface exit transitions" }
+  },
+  "shadow": {
+    "glowPrimary": { "value": "0 0 24px rgba(139, 92, 246, 0.5)", "type": "shadow", "description": "Primary CTA glow" },
+    "glowPrimarySubtle": { "value": "0 0 16px rgba(139, 92, 246, 0.28)", "type": "shadow", "description": "Subtle primary glow for logo" },
+    "glowSecondary": { "value": "0 0 8px rgba(6, 182, 212, 0.8)", "type": "shadow", "description": "Secondary glow for live indicators" },
+    "cardPrimary": { "value": "0 0 20px rgba(139, 92, 246, 0.1)", "type": "shadow", "description": "Card shadow with primary tint" },
+    "cardSecondary": { "value": "0 0 20px rgba(6, 182, 212, 0.1)", "type": "shadow", "description": "Card shadow with secondary tint" },
+    "preview": { "value": "0 24px 80px rgba(0,0,0,0.65), 0 0 48px rgba(6,182,212,0.12)", "type": "shadow", "description": "Preview card shadow" },
+    "ambientTop": { "value": "0 0 120px rgba(139, 92, 246, 0.15)", "type": "shadow", "description": "Ambient top glow" },
+    "ambientTopSecondary": { "value": "0 0 110px rgba(6, 182, 212, 0.1)", "type": "shadow", "description": "Ambient top secondary glow" }
+  },
+  "breakpoints": {
+    "sm": { "value": "640px", "type": "dimension" },
+    "md": { "value": "768px", "type": "dimension" },
+    "lg": { "value": "1024px", "type": "dimension" },
+    "xl": { "value": "1280px", "type": "dimension" },
+    "2xl": { "value": "1536px", "type": "dimension" }
+  },
+  "container": {
+    "maxWidth": { "value": "1200px", "type": "dimension", "description": "Fixed max-width grid on desktop" }
+  },
+  "zIndex": {
+    "sticky": { "value": "30", "type": "number", "description": "Sticky header" },
+    "modal": { "value": "50", "type": "number", "description": "Modal overlay" },
+    "tooltip": { "value": "60", "type": "number", "description": "Tooltip" },
+    "toast": { "value": "70", "type": "number", "description": "Toast notifications" }
+  },
+  "opacity": {
+    "disabled": { "value": "0.5", "type": "number" },
+    "hover": { "value": "0.9", "type": "number" },
+    "overlay": { "value": "0.8", "type": "number" },
+    "backdrop": { "value": "0.95", "type": "number" }
+  }
+}
