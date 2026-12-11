@@ -143,9 +143,38 @@ function apiJson(status, payload, extraHeaders = {}) {
   };
 }
 
+const ALL_SCOPES = [
+  'projects:read',
+  'projects:write',
+  'stitch:run',
+  'org:read',
+  'org:write',
+  'audit:read',
+];
+
+const VALID_SCOPES = new Set(ALL_SCOPES);
+const VALID_ROLES = new Set(['owner', 'admin', 'member', 'viewer']);
+const VALID_MEMBER_STATUSES = new Set(['active', 'invited', 'suspended']);
+
+const ROLE_SCOPES = {
+  viewer: ['projects:read'],
+  member: ['projects:read', 'projects:write', 'stitch:run'],
+  admin: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  owner: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+};
+
+function extractBearerToken(headers) {
+  const rawAuth = headers?.authorization || headers?.Authorization || '';
+  const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const token = match[1].trim();
+  return token || null;
+}
+
 function publicUser(user) {
   return {
     id: user.id,
+    orgId: user.orgId,
     name: user.name,
     email: user.email,
     provider: user.provider,
@@ -154,24 +183,31 @@ function publicUser(user) {
   };
 }
 
+function findUserMembership(db, user, orgId) {
+  return db.data.members.find(
+    (m) => m.orgId === orgId && (m.userId === user.id || m.email === user.email)
+  );
+}
+
 function resolveAuth(headers, db) {
-  const rawAuth = headers?.authorization || headers?.Authorization || '';
-  const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
-  if (!match) return null;
-  const token = match[1].trim();
+  const token = extractBearerToken(headers);
   if (!token) return null;
 
   if (token.startsWith('rsk_')) {
     const hash = crypto.createHash('sha256').update(token).digest('hex');
     const apiKey = db.data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
-    if (!apiKey) return null;
+    if (!apiKey || !apiKey.orgId) return null;
+    const org = db.data.orgs.find((o) => o.id === apiKey.orgId);
+    if (!org) return null;
     apiKey.lastUsedAt = new Date().toISOString();
     db.save();
     return {
       kind: 'apiKey',
+      orgId: apiKey.orgId,
+      role: null,
       actor: `key:${apiKey.name}`,
-      scopes: new Set(apiKey.scopes),
-      user: db.data.users[0] ? publicUser(db.data.users[0]) : null,
+      scopes: new Set(Array.isArray(apiKey.scopes) ? apiKey.scopes : []),
+      user: null,
     };
   }
 
@@ -179,17 +215,22 @@ function resolveAuth(headers, db) {
   if (!session) return null;
   const user = db.data.users.find((u) => u.id === session.userId);
   if (!user) return null;
+  const orgId = session.orgId || user.orgId;
+  if (!orgId) return null;
+  const org = db.data.orgs.find((o) => o.id === orgId);
+  if (!org) return null;
+
+  const member = findUserMembership(db, user, orgId);
+  if (!member || member.status !== 'active') return null;
+
+  const grantedScopes = ROLE_SCOPES[member.role] || [];
   return {
     kind: 'session',
+    orgId,
+    role: member.role,
+    memberId: member.id,
     actor: user.email,
-    scopes: new Set([
-      'projects:read',
-      'projects:write',
-      'stitch:run',
-      'org:read',
-      'org:write',
-      'audit:read',
-    ]),
+    scopes: new Set(grantedScopes),
     token,
     user: publicUser(user),
   };
@@ -201,6 +242,16 @@ function requireScope(auth, scope) {
   }
   if (!auth.scopes.has(scope)) {
     return apiError(403, 'insufficient_scope', `This token needs ${scope}.`);
+  }
+  return null;
+}
+
+function requireOwner(auth, message) {
+  if (!auth) {
+    return apiError(401, 'unauthorized', 'Missing or invalid bearer token.');
+  }
+  if (auth.role !== 'owner') {
+    return apiError(403, 'owner_required', message);
   }
   return null;
 }
@@ -472,6 +523,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
   if (!db.data.webhooks || db.data.webhooks.length === 0) return [];
   const fetchImpl = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
   const timeoutMs = options.timeoutMs ?? WEBHOOK_FETCH_TIMEOUT_MS;
+  const targetOrgId = options.orgId ?? null;
   const payload = JSON.stringify({
     id: uid('evt'),
     type,
@@ -481,6 +533,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
   const results = [];
 
   for (const hook of db.data.webhooks) {
+    if (targetOrgId && hook.orgId !== targetOrgId) continue;
     if (!hook.events.includes(type)) continue;
     const signature = signWebhookPayload(hook.secret, payload);
 
@@ -498,6 +551,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
     });
     if (!validation.ok) {
       db.appendAudit({
+        orgId: hook.orgId ?? targetOrgId,
         actor: 'system',
         action: 'webhook.delivery_blocked',
         target: hook.url,
@@ -525,6 +579,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
         results.push({ id: hook.id, status: 'delivered' });
       } catch (err) {
         db.appendAudit({
+          orgId: hook.orgId ?? targetOrgId,
           actor: 'system',
           action: 'webhook.delivery_failed',
           target: hook.url,
@@ -573,8 +628,6 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       counts: {
         projects: db.data.projects.length,
         builds: db.data.builds.length,
-        members: db.data.members.length,
-        audit: db.data.audit.length,
       },
     });
   }
@@ -605,6 +658,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       createdAt: new Date().toISOString(),
     });
     db.appendAudit({
+      orgId: null,
       actor: email,
       action: 'contact.submitted',
       target: refId,
@@ -629,23 +683,70 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (db.data.users.some((u) => u.email === email)) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
+
+    const now = new Date().toISOString();
+    const orgId = uid('org');
+    const requestedOrgName =
+      typeof jsonBody.orgName === 'string' && jsonBody.orgName.trim()
+        ? jsonBody.orgName.trim()
+        : `${name}'s Workspace`;
+    const baseSlug = slugify(requestedOrgName);
+    const orgSlug = db.data.orgs.some((o) => o.slug === baseSlug)
+      ? `${baseSlug}-${crypto.randomBytes(2).toString('hex')}`
+      : baseSlug;
+
+    const org = {
+      id: orgId,
+      name: requestedOrgName,
+      slug: orgSlug,
+      plan,
+      billingCycle: 'monthly',
+      seats: plan === 'team' ? 25 : plan === 'pro' ? 5 : 1,
+      region: process.env.REPOSTITCH_REGION || 'us-east-1',
+      createdAt: now,
+      sso: {
+        enabled: false,
+        enforced: false,
+        provider: 'saml',
+        domain: '',
+        metadataUrl: '',
+      },
+      scim: {
+        enabled: false,
+        endpoint: '/api/v1/scim/v2',
+      },
+    };
+    db.data.orgs.push(org);
+
     const user = {
       id: uid('acct'),
+      orgId,
       name,
       email,
       passwordHash: hashPasswordScrypt(password),
       provider: 'email',
       plan,
-      createdAt: new Date().toISOString(),
+      createdAt: now,
     };
     db.data.users.push(user);
+
+    const member = {
+      id: uid('mem'),
+      orgId,
+      userId: user.id,
+      name: user.name,
+      email: user.email,
+      role: 'owner',
+      status: 'active',
+      joinedAt: now,
+      lastActiveAt: now,
+    };
+    db.data.members.push(member);
+
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
-    if (plan !== 'free') {
-      db.data.org.plan = plan;
-    }
-    db.appendAudit({ actor: email, action: 'user.signed_up', target: email, severity: 'info' });
-    return apiJson(201, { token, user: publicUser(user) });
+    db.data.sessions[token] = { userId: user.id, orgId, createdAt: now };
+    db.appendAudit({ orgId, actor: email, action: 'user.signed_up', target: email, severity: 'info' });
+    return apiJson(201, { token, user: publicUser(user), org });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/login') {
@@ -655,9 +756,22 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (!user || !verifyPasswordScrypt(password, user.passwordHash)) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
     }
+    const orgId = user.orgId;
+    const member = orgId ? findUserMembership(db, user, orgId) : null;
+    if (!member || member.status !== 'active') {
+      return apiError(403, 'membership_inactive', 'Your organization membership is not active.');
+    }
+    const now = new Date().toISOString();
+    member.lastActiveAt = now;
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
-    db.appendAudit({ actor: email, action: 'user.signed_in', target: email, severity: 'info' });
+    db.data.sessions[token] = { userId: user.id, orgId: member.orgId, createdAt: now };
+    db.appendAudit({
+      orgId: member.orgId,
+      actor: email,
+      action: 'user.signed_in',
+      target: email,
+      severity: 'info',
+    });
     return apiJson(200, { token, user: publicUser(user) });
   }
 
@@ -665,12 +779,19 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
-    return apiJson(200, { user: auth.user, kind: auth.kind });
+    return apiJson(200, {
+      user: auth.user,
+      kind: auth.kind,
+      orgId: auth.orgId,
+      role: auth.role,
+      scopes: [...auth.scopes],
+    });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/logout') {
-    if (auth?.token) {
-      delete db.data.sessions[auth.token];
+    const rawToken = auth?.token || extractBearerToken(headers);
+    if (rawToken && db.data.sessions[rawToken]) {
+      delete db.data.sessions[rawToken];
       db.save();
     }
     return apiJson(200, { ok: true });
@@ -680,7 +801,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'GET' && pathname === '/v1/projects') {
     const denied = requireScope(auth, 'projects:read');
     if (denied) return denied;
-    return apiJson(200, { data: db.data.projects, next_cursor: null });
+    const projects = db.data.projects.filter((p) => p.orgId === auth.orgId);
+    return apiJson(200, { data: projects, next_cursor: null });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/projects') {
@@ -696,6 +818,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const repoSlugs = rawRepos.map((s) => String(s).trim()).filter(Boolean);
     const project = {
       id: uid('proj'),
+      orgId: auth.orgId,
       name,
       slug: slugify(name),
       description: String(jsonBody.description || '').trim(),
@@ -709,6 +832,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     };
     db.data.projects.unshift(project);
     db.appendAudit({
+      orgId: auth.orgId,
       actor: auth.actor,
       action: 'project.created',
       target: project.slug,
@@ -725,7 +849,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       const decoded = decodePathParam(projectMatch[1]);
       if (decoded.error) return decoded.error;
       const projectId = decoded.value;
-      const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
+      const idx = db.data.projects.findIndex(
+        (p) => p.orgId === auth.orgId && (p.id === projectId || p.slug === projectId)
+      );
       if (idx === -1) return apiError(404, 'not_found', 'Project not found.');
       return apiJson(200, { data: db.data.projects[idx] });
     }
@@ -735,7 +861,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       const decoded = decodePathParam(projectMatch[1]);
       if (decoded.error) return decoded.error;
       const projectId = decoded.value;
-      const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
+      const idx = db.data.projects.findIndex(
+        (p) => p.orgId === auth.orgId && (p.id === projectId || p.slug === projectId)
+      );
       if (idx === -1) return apiError(404, 'not_found', 'Project not found.');
       const existing = db.data.projects[idx];
       const nextSlugs = Array.isArray(jsonBody.repoSlugs)
@@ -743,6 +871,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         : existing.repoSlugs;
       db.data.projects[idx] = {
         ...existing,
+        orgId: existing.orgId,
         ...(jsonBody.name ? { name: String(jsonBody.name).trim() } : {}),
         ...(jsonBody.description !== undefined
           ? { description: String(jsonBody.description).trim() }
@@ -762,10 +891,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       const decoded = decodePathParam(projectMatch[1]);
       if (decoded.error) return decoded.error;
       const projectId = decoded.value;
-      const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
+      const idx = db.data.projects.findIndex(
+        (p) => p.orgId === auth.orgId && (p.id === projectId || p.slug === projectId)
+      );
       if (idx === -1) return apiError(404, 'not_found', 'Project not found.');
       const [removed] = db.data.projects.splice(idx, 1);
       db.appendAudit({
+        orgId: auth.orgId,
         actor: auth.actor,
         action: 'project.deleted',
         target: removed.slug,
@@ -783,7 +915,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const decoded = decodePathParam(stitchMatch[1]);
     if (decoded.error) return decoded.error;
     const projectId = decoded.value;
-    const project = db.data.projects.find((p) => p.id === projectId || p.slug === projectId);
+    const project = db.data.projects.find(
+      (p) => p.orgId === auth.orgId && (p.id === projectId || p.slug === projectId)
+    );
     if (!project) return apiError(404, 'not_found', 'Project not found.');
     const repos = Array.isArray(jsonBody.repos) && jsonBody.repos.length > 0
       ? jsonBody.repos.map(String)
@@ -791,6 +925,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const preset = String(jsonBody.preset || project.presetId || 'framer');
     const build = {
       id: uid('bld'),
+      orgId: auth.orgId,
       project_id: project.id,
       status: 'ready',
       repos,
@@ -806,12 +941,18 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     project.presetId = preset;
     project.updatedAt = new Date().toISOString();
     db.appendAudit({
+      orgId: auth.orgId,
       actor: auth.actor,
       action: 'stitch.completed',
       target: project.slug,
       severity: 'info',
     });
-    await emitWebhookEvent(db, 'build.ready', { build_id: build.id, project_id: project.id });
+    await emitWebhookEvent(
+      db,
+      'build.ready',
+      { build_id: build.id, project_id: project.id },
+      { orgId: auth.orgId }
+    );
     return apiJson(201, build);
   }
 
@@ -821,7 +962,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (denied) return denied;
     const decoded = decodePathParam(buildMatch[1]);
     if (decoded.error) return decoded.error;
-    const build = db.data.builds.find((b) => b.id === decoded.value);
+    const build = db.data.builds.find((b) => b.orgId === auth.orgId && b.id === decoded.value);
     if (!build) return apiError(404, 'not_found', 'Build not found.');
     return apiJson(200, build);
   }
@@ -832,9 +973,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (denied) return denied;
     const decoded = decodePathParam(buildExportMatch[1]);
     if (decoded.error) return decoded.error;
-    const build = db.data.builds.find((b) => b.id === decoded.value);
+    const build = db.data.builds.find((b) => b.orgId === auth.orgId && b.id === decoded.value);
     if (!build) return apiError(404, 'not_found', 'Build not found.');
-    const project = db.data.projects.find((p) => p.id === build.project_id) || {
+    const project = db.data.projects.find(
+      (p) => p.orgId === auth.orgId && p.id === build.project_id
+    ) || {
       id: build.project_id,
       name: 'RepoStitch Export',
       repoSlugs: build.repos,
@@ -859,33 +1002,46 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'GET' && pathname === '/v1/org') {
     const denied = requireScope(auth, 'org:read');
     if (denied) return denied;
-    return apiJson(200, { data: db.data.org });
+    const org = db.data.orgs.find((o) => o.id === auth.orgId);
+    if (!org) return apiError(404, 'not_found', 'Organization not found.');
+    return apiJson(200, { data: org });
   }
 
   if (upperMethod === 'PATCH' && pathname === '/v1/org') {
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
-    db.data.org = {
-      ...db.data.org,
+    const orgIdx = db.data.orgs.findIndex((o) => o.id === auth.orgId);
+    if (orgIdx === -1) return apiError(404, 'not_found', 'Organization not found.');
+    if (jsonBody.plan !== undefined || jsonBody.billingCycle !== undefined) {
+      const ownerDenied = requireOwner(auth, 'Only organization owners can update billing settings.');
+      if (ownerDenied) return ownerDenied;
+    }
+    const existing = db.data.orgs[orgIdx];
+    const updated = {
+      ...existing,
+      id: existing.id,
       ...(jsonBody.name ? { name: String(jsonBody.name) } : {}),
       ...(jsonBody.slug ? { slug: slugify(jsonBody.slug) } : {}),
       ...(jsonBody.region ? { region: String(jsonBody.region) } : {}),
       ...(jsonBody.plan ? { plan: jsonBody.plan } : {}),
       ...(jsonBody.billingCycle ? { billingCycle: jsonBody.billingCycle } : {}),
     };
+    db.data.orgs[orgIdx] = updated;
     db.appendAudit({
+      orgId: auth.orgId,
       actor: auth.actor,
       action: 'org.updated',
-      target: db.data.org.slug,
+      target: updated.slug,
       severity: 'info',
     });
-    return apiJson(200, { data: db.data.org });
+    return apiJson(200, { data: updated });
   }
 
   if (upperMethod === 'GET' && pathname === '/v1/org/members') {
     const denied = requireScope(auth, 'org:read');
     if (denied) return denied;
-    return apiJson(200, { data: db.data.members });
+    const members = db.data.members.filter((m) => m.orgId === auth.orgId);
+    return apiJson(200, { data: members });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/org/members') {
@@ -893,15 +1049,20 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (denied) return denied;
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const name = String(jsonBody.name || email.split('@')[0]).trim();
-    const role = ['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role) ? jsonBody.role : 'member';
+    const role = VALID_ROLES.has(jsonBody.role) ? jsonBody.role : 'member';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return apiError(422, 'validation_error', 'Enter a valid email address.');
     }
-    if (db.data.members.some((m) => m.email === email)) {
+    if (role === 'owner') {
+      const ownerDenied = requireOwner(auth, 'Only organization owners can invite owners.');
+      if (ownerDenied) return ownerDenied;
+    }
+    if (db.data.members.some((m) => m.orgId === auth.orgId && m.email === email)) {
       return apiError(409, 'conflict', 'That person is already a member.');
     }
     const member = {
       id: uid('mem'),
+      orgId: auth.orgId,
       name,
       email,
       role,
@@ -910,7 +1071,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       lastActiveAt: new Date().toISOString(),
     };
     db.data.members.push(member);
-    db.appendAudit({ actor: auth.actor, action: 'member.invited', target: email, severity: 'info' });
+    db.appendAudit({
+      orgId: auth.orgId,
+      actor: auth.actor,
+      action: 'member.invited',
+      target: email,
+      severity: 'info',
+    });
     return apiJson(201, { data: member });
   }
 
@@ -921,10 +1088,24 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       if (denied) return denied;
       const decoded = decodePathParam(memberMatch[1]);
       if (decoded.error) return decoded.error;
-      const idx = db.data.members.findIndex((m) => m.id === decoded.value);
+      const idx = db.data.members.findIndex(
+        (m) => m.orgId === auth.orgId && m.id === decoded.value
+      );
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
+      const existing = db.data.members[idx];
+      if (jsonBody.role !== undefined && !VALID_ROLES.has(jsonBody.role)) {
+        return apiError(422, 'validation_error', 'Invalid member role.');
+      }
+      if (jsonBody.status !== undefined && !VALID_MEMBER_STATUSES.has(jsonBody.status)) {
+        return apiError(422, 'validation_error', 'Invalid member status.');
+      }
+      if (existing.role === 'owner' || jsonBody.role === 'owner') {
+        const ownerDenied = requireOwner(auth, 'Only organization owners can modify owner memberships.');
+        if (ownerDenied) return ownerDenied;
+      }
       db.data.members[idx] = {
-        ...db.data.members[idx],
+        ...existing,
+        orgId: existing.orgId,
         ...(jsonBody.role ? { role: jsonBody.role } : {}),
         ...(jsonBody.status ? { status: jsonBody.status } : {}),
       };
@@ -936,10 +1117,23 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       if (denied) return denied;
       const decoded = decodePathParam(memberMatch[1]);
       if (decoded.error) return decoded.error;
-      const idx = db.data.members.findIndex((m) => m.id === decoded.value);
+      const idx = db.data.members.findIndex(
+        (m) => m.orgId === auth.orgId && m.id === decoded.value
+      );
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
+      const existing = db.data.members[idx];
+      if (existing.role === 'owner') {
+        const ownerDenied = requireOwner(auth, 'Only organization owners can remove owners.');
+        if (ownerDenied) return ownerDenied;
+      }
       const [removed] = db.data.members.splice(idx, 1);
-      db.appendAudit({ actor: auth.actor, action: 'member.removed', target: removed.email, severity: 'warning' });
+      db.appendAudit({
+        orgId: auth.orgId,
+        actor: auth.actor,
+        action: 'member.removed',
+        target: removed.email,
+        severity: 'warning',
+      });
       return apiJson(200, { deleted: true, id: removed.id });
     }
   }
@@ -949,7 +1143,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const denied = requireScope(auth, 'org:read');
     if (denied) return denied;
     return apiJson(200, {
-      data: db.data.apiKeys.map(({ tokenHash: _hash, ...rest }) => rest),
+      data: db.data.apiKeys
+        .filter((k) => k.orgId === auth.orgId)
+        .map(({ tokenHash: _hash, ...rest }) => rest),
     });
   }
 
@@ -961,9 +1157,18 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       ? jsonBody.scopes.map(String)
       : ['projects:read', 'stitch:run'];
     if (!name) return apiError(422, 'validation_error', 'Key name is required.');
+    for (const scope of scopes) {
+      if (!VALID_SCOPES.has(scope)) {
+        return apiError(422, 'validation_error', `Invalid API key scope: ${scope}`);
+      }
+      if (!auth.scopes.has(scope)) {
+        return apiError(403, 'insufficient_scope', `Cannot grant scope ${scope} you do not hold.`);
+      }
+    }
     const rawToken = `rsk_live_${crypto.randomBytes(18).toString('hex')}`;
     const record = {
       id: uid('key'),
+      orgId: auth.orgId,
       name,
       prefix: `${rawToken.slice(0, 14)}…`,
       tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
@@ -973,7 +1178,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       revoked: false,
     };
     db.data.apiKeys.unshift(record);
-    db.appendAudit({ actor: auth.actor, action: 'apikey.created', target: name, severity: 'info' });
+    db.appendAudit({
+      orgId: auth.orgId,
+      actor: auth.actor,
+      action: 'apikey.created',
+      target: name,
+      severity: 'info',
+    });
     const { tokenHash: _hash, ...safe } = record;
     return apiJson(201, { data: safe, token: rawToken });
   }
@@ -984,10 +1195,16 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (denied) return denied;
     const decoded = decodePathParam(apiKeyMatch[1]);
     if (decoded.error) return decoded.error;
-    const key = db.data.apiKeys.find((k) => k.id === decoded.value);
+    const key = db.data.apiKeys.find((k) => k.orgId === auth.orgId && k.id === decoded.value);
     if (!key) return apiError(404, 'not_found', 'API key not found.');
     key.revoked = true;
-    db.appendAudit({ actor: auth.actor, action: 'apikey.revoked', target: key.name, severity: 'warning' });
+    db.appendAudit({
+      orgId: auth.orgId,
+      actor: auth.actor,
+      action: 'apikey.revoked',
+      target: key.name,
+      severity: 'warning',
+    });
     return apiJson(200, { revoked: true, id: key.id });
   }
 
@@ -998,7 +1215,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const severity = parsedUrl.searchParams.get('severity');
     const limit = Math.min(200, Math.max(1, Number(parsedUrl.searchParams.get('limit') || 50)));
     const items = db.data.audit
-      .filter((entry) => !severity || entry.severity === severity)
+      .filter((entry) => entry.orgId === auth.orgId && (!severity || entry.severity === severity))
       .slice(0, limit);
     return apiJson(200, { data: items });
   }
@@ -1008,7 +1225,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const denied = requireScope(auth, 'org:read');
     if (denied) return denied;
     return apiJson(200, {
-      data: db.data.webhooks.map(({ secret: _secret, ...rest }) => rest),
+      data: db.data.webhooks
+        .filter((w) => w.orgId === auth.orgId)
+        .map(({ secret: _secret, ...rest }) => rest),
     });
   }
 
@@ -1027,6 +1246,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const secret = `whsec_${crypto.randomBytes(16).toString('hex')}`;
     const hook = {
       id: uid('wh'),
+      orgId: auth.orgId,
       url: targetUrl,
       events,
       secret,
@@ -1036,7 +1256,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       lastSignature: null,
     };
     db.data.webhooks.push(hook);
-    db.appendAudit({ actor: auth.actor, action: 'webhook.created', target: targetUrl, severity: 'warning' });
+    db.appendAudit({
+      orgId: auth.orgId,
+      actor: auth.actor,
+      action: 'webhook.created',
+      target: targetUrl,
+      severity: 'warning',
+    });
     return apiJson(201, { data: hook });
   }
 

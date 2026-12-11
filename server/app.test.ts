@@ -11,7 +11,7 @@ import {
   isBlockedIp,
   validateWebhookTarget,
 } from './app.mjs';
-import { RepoStitchDb, signWebhookPayload } from './db.mjs';
+import { RepoStitchDb, hashPasswordScrypt, signWebhookPayload } from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
@@ -61,9 +61,12 @@ describe('RepoStitch full-stack HTTP API', () => {
       db
     );
     expect(signup.status).toBe(201);
-    const { token, user } = JSON.parse(signup.body as string);
+    const { token, user, org } = JSON.parse(signup.body as string);
     expect(user.email).toBe('grace@navy.mil');
-    expect(db.data.org.plan).toBe('pro');
+    expect(org.id).not.toBe('org_acme');
+    expect(org.plan).toBe('pro');
+    const acmeOrg = db.data.orgs.find((o: { id: string }) => o.id === 'org_acme');
+    expect(acmeOrg.plan).toBe('team');
 
     const me = await dispatchApiRequest(
       {
@@ -769,5 +772,430 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Tenant isolation, RBAC enforcement, and v1 migration', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  async function loginAs(db: RepoStitchDb, email: string, password: string) {
+    const res = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email, password }),
+      },
+      db
+    );
+    return { status: res.status, json: JSON.parse(res.body as string) };
+  }
+
+  function addOrgMemberUser(
+    db: RepoStitchDb,
+    opts: { orgId: string; name: string; email: string; password: string; role: string; status?: string }
+  ) {
+    const now = new Date().toISOString();
+    const userId = `acct_${opts.role}_${Math.random().toString(36).slice(2, 8)}`;
+    db.data.users.push({
+      id: userId,
+      orgId: opts.orgId,
+      name: opts.name,
+      email: opts.email,
+      passwordHash: hashPasswordScrypt(opts.password),
+      provider: 'email',
+      plan: 'team',
+      createdAt: now,
+    });
+    const memberId = `mem_${opts.role}_${Math.random().toString(36).slice(2, 8)}`;
+    db.data.members.push({
+      id: memberId,
+      orgId: opts.orgId,
+      userId,
+      name: opts.name,
+      email: opts.email,
+      role: opts.role,
+      status: opts.status ?? 'active',
+      joinedAt: now,
+      lastActiveAt: now,
+    });
+    return { userId, memberId };
+  }
+
+  it('isolates newly self-registered users in their own organization with zero cross-tenant access', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+
+    // Create a build in org_acme so we can verify cross-tenant build isolation too
+    const demoLogin = await loginAs(db, 'demo@repostitch.dev', 'demo1234');
+    expect(demoLogin.status).toBe(200);
+    const demoHeaders = { Authorization: `Bearer ${demoLogin.json.token}` };
+    const acmeStitch = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_1/stitch',
+        headers: demoHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    expect(acmeStitch.status).toBe(201);
+    const acmeBuildId = JSON.parse(acmeStitch.body as string).id;
+
+    // Self-signup attacker / new tenant (attempts to pass spoofed orgId/role/scopes)
+    const signup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Test User',
+          email: 'marker-user@example.test',
+          password: 'TestPassword123!',
+          orgId: 'org_acme',
+          role: 'owner',
+          scopes: ['org:write'],
+        }),
+      },
+      db
+    );
+    expect(signup.status).toBe(201);
+    const signupJson = JSON.parse(signup.body as string);
+    const headers = { Authorization: `Bearer ${signupJson.token}` };
+    expect(signupJson.org.id).not.toBe('org_acme');
+
+    // List endpoints must not expose any seeded org_acme resources
+    const projects = JSON.parse(
+      (await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db)).body as string
+    );
+    expect(projects.data).toEqual([]);
+
+    const members = JSON.parse(
+      (await dispatchApiRequest({ method: 'GET', url: '/api/v1/org/members', headers }, db)).body as string
+    );
+    expect(members.data).toHaveLength(1);
+    expect(members.data[0].email).toBe('marker-user@example.test');
+    expect(members.data[0].role).toBe('owner');
+    expect(members.data.some((m: { email: string }) => m.email === 'maya@acme.dev')).toBe(false);
+
+    const audit = JSON.parse(
+      (await dispatchApiRequest({ method: 'GET', url: '/api/v1/audit', headers }, db)).body as string
+    );
+    expect(audit.data.some((a: { id: string }) => a.id === 'aud_1')).toBe(false);
+    expect(audit.data.every((a: { orgId: string }) => a.orgId === signupJson.org.id)).toBe(true);
+
+    const apiKeys = JSON.parse(
+      (await dispatchApiRequest({ method: 'GET', url: '/api/v1/api-keys', headers }, db)).body as string
+    );
+    expect(apiKeys.data).toEqual([]);
+
+    // PATCH /api/v1/org mutates only the new user's org, leaving org_acme untouched
+    const orgPatch = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers,
+        body: JSON.stringify({ name: 'Marker Org Check' }),
+      },
+      db
+    );
+    expect(orgPatch.status).toBe(200);
+    expect(JSON.parse(orgPatch.body as string).data.name).toBe('Marker Org Check');
+    const acmeOrg = db.data.orgs.find((o: { id: string }) => o.id === 'org_acme');
+    expect(acmeOrg.name).toBe('Acme Labs');
+
+    // Direct cross-tenant lookups by resource ID must return HTTP 404
+    const crossTenantRequests = [
+      { method: 'GET', url: '/api/v1/projects/proj_1' },
+      { method: 'PATCH', url: '/api/v1/projects/proj_1', body: JSON.stringify({ name: 'Hijacked' }) },
+      { method: 'DELETE', url: '/api/v1/projects/proj_1' },
+      { method: 'POST', url: '/api/v1/projects/proj_1/stitch', body: JSON.stringify({}) },
+      { method: 'GET', url: `/api/v1/builds/${acmeBuildId}` },
+      { method: 'GET', url: `/api/v1/builds/${acmeBuildId}/export` },
+      { method: 'PATCH', url: '/api/v1/org/members/mem_2', body: JSON.stringify({ role: 'viewer' }) },
+      { method: 'DELETE', url: '/api/v1/org/members/mem_2' },
+      { method: 'DELETE', url: '/api/v1/api-keys/key_1' },
+    ];
+    for (const reqSpec of crossTenantRequests) {
+      const res = await dispatchApiRequest({ ...reqSpec, headers }, db);
+      expect(res.status, `expected 404 for ${reqSpec.method} ${reqSpec.url}`).toBe(404);
+    }
+  });
+
+  it('enforces RBAC scopes for viewer, member, admin, and owner roles', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    addOrgMemberUser(db, {
+      orgId: 'org_acme',
+      name: 'Victor Viewer',
+      email: 'viewer@acme.dev',
+      password: 'Password123!',
+      role: 'viewer',
+    });
+    addOrgMemberUser(db, {
+      orgId: 'org_acme',
+      name: 'Mina Member',
+      email: 'member@acme.dev',
+      password: 'Password123!',
+      role: 'member',
+    });
+    addOrgMemberUser(db, {
+      orgId: 'org_acme',
+      name: 'Alex Admin',
+      email: 'admin@acme.dev',
+      password: 'Password123!',
+      role: 'admin',
+    });
+
+    const viewerHeaders = {
+      Authorization: `Bearer ${(await loginAs(db, 'viewer@acme.dev', 'Password123!')).json.token}`,
+    };
+    const memberHeaders = {
+      Authorization: `Bearer ${(await loginAs(db, 'member@acme.dev', 'Password123!')).json.token}`,
+    };
+    const adminHeaders = {
+      Authorization: `Bearer ${(await loginAs(db, 'admin@acme.dev', 'Password123!')).json.token}`,
+    };
+
+    // Viewer can read projects, but cannot write projects or run stitches
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: viewerHeaders }, db)).status).toBe(200);
+    expect(
+      (await dispatchApiRequest({ method: 'POST', url: '/api/v1/projects', headers: viewerHeaders, body: JSON.stringify({ name: 'No' }) }, db)).status
+    ).toBe(403);
+    expect(
+      (await dispatchApiRequest({ method: 'POST', url: '/api/v1/projects/proj_1/stitch', headers: viewerHeaders, body: JSON.stringify({}) }, db)).status
+    ).toBe(403);
+
+    // Member can create projects and run stitches
+    const memberCreate = await dispatchApiRequest(
+      { method: 'POST', url: '/api/v1/projects', headers: memberHeaders, body: JSON.stringify({ name: 'Member App' }) },
+      db
+    );
+    expect(memberCreate.status).toBe(201);
+    const memberProjectId = JSON.parse(memberCreate.body as string).data.id;
+    expect(
+      (await dispatchApiRequest({ method: 'POST', url: `/api/v1/projects/${memberProjectId}/stitch`, headers: memberHeaders, body: JSON.stringify({}) }, db)).status
+    ).toBe(201);
+
+    // Both viewer and member receive 403 on privileged org, api-keys, audit, and webhook endpoints
+    const privilegedReqs = [
+      { method: 'PATCH', url: '/api/v1/org', body: JSON.stringify({ name: 'Renamed' }) },
+      { method: 'POST', url: '/api/v1/org/members', body: JSON.stringify({ email: 'new@acme.dev', role: 'viewer' }) },
+      { method: 'POST', url: '/api/v1/api-keys', body: JSON.stringify({ name: 'Key', scopes: ['projects:read'] }) },
+      { method: 'GET', url: '/api/v1/audit' },
+      { method: 'POST', url: '/api/v1/webhooks', body: JSON.stringify({ url: 'https://hooks.example.com/a', dryRun: true }) },
+    ];
+    for (const reqSpec of privilegedReqs) {
+      expect(
+        (await dispatchApiRequest({ ...reqSpec, headers: viewerHeaders }, db)).status,
+        `viewer ${reqSpec.method} ${reqSpec.url}`
+      ).toBe(403);
+      expect(
+        (await dispatchApiRequest({ ...reqSpec, headers: memberHeaders }, db)).status,
+        `member ${reqSpec.method} ${reqSpec.url}`
+      ).toBe(403);
+    }
+
+    // Admin can manage org name, invite non-owners, read audit, and create webhooks
+    expect(
+      (await dispatchApiRequest({ method: 'PATCH', url: '/api/v1/org', headers: adminHeaders, body: JSON.stringify({ name: 'Acme Labs Inc' }) }, db)).status
+    ).toBe(200);
+    expect(
+      (await dispatchApiRequest({ method: 'GET', url: '/api/v1/audit', headers: adminHeaders }, db)).status
+    ).toBe(200);
+
+    // Admin cannot mutate billing (plan/billingCycle) or owner memberships
+    expect(
+      (await dispatchApiRequest({ method: 'PATCH', url: '/api/v1/org', headers: adminHeaders, body: JSON.stringify({ plan: 'enterprise' }) }, db)).status
+    ).toBe(403);
+    expect(
+      (await dispatchApiRequest({ method: 'POST', url: '/api/v1/org/members', headers: adminHeaders, body: JSON.stringify({ email: 'co-owner@acme.dev', role: 'owner' }) }, db)).status
+    ).toBe(403);
+    expect(
+      (await dispatchApiRequest({ method: 'PATCH', url: '/api/v1/org/members/mem_1', headers: adminHeaders, body: JSON.stringify({ role: 'member' }) }, db)).status
+    ).toBe(403);
+    expect(
+      (await dispatchApiRequest({ method: 'DELETE', url: '/api/v1/org/members/mem_1', headers: adminHeaders }, db)).status
+    ).toBe(403);
+  });
+
+  it('immediately rejects suspended or removed members on active sessions and login', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const { memberId } = addOrgMemberUser(db, {
+      orgId: 'org_acme',
+      name: 'Sam Staff',
+      email: 'sam@acme.dev',
+      password: 'Password123!',
+      role: 'member',
+    });
+
+    const login = await loginAs(db, 'sam@acme.dev', 'Password123!');
+    expect(login.status).toBe(200);
+    const samHeaders = { Authorization: `Bearer ${login.json.token}` };
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: samHeaders }, db)).status).toBe(200);
+
+    // Owner suspends Sam
+    const ownerLogin = await loginAs(db, 'demo@repostitch.dev', 'demo1234');
+    const ownerHeaders = { Authorization: `Bearer ${ownerLogin.json.token}` };
+    const suspend = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: `/api/v1/org/members/${memberId}`,
+        headers: ownerHeaders,
+        body: JSON.stringify({ status: 'suspended' }),
+      },
+      db
+    );
+    expect(suspend.status).toBe(200);
+
+    // Existing session token fails immediately
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: samHeaders }, db)).status).toBe(401);
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/auth/me', headers: samHeaders }, db)).status).toBe(401);
+
+    // Fresh login also fails while suspended
+    const retryLogin = await loginAs(db, 'sam@acme.dev', 'Password123!');
+    expect(retryLogin.status).toBe(403);
+
+    // Re-activate then remove member
+    await dispatchApiRequest(
+      { method: 'PATCH', url: `/api/v1/org/members/${memberId}`, headers: ownerHeaders, body: JSON.stringify({ status: 'active' }) },
+      db
+    );
+    const relogin = await loginAs(db, 'sam@acme.dev', 'Password123!');
+    expect(relogin.status).toBe(200);
+    const freshHeaders = { Authorization: `Bearer ${relogin.json.token}` };
+
+    const removed = await dispatchApiRequest(
+      { method: 'DELETE', url: `/api/v1/org/members/${memberId}`, headers: ownerHeaders },
+      db
+    );
+    expect(removed.status).toBe(200);
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: freshHeaders }, db)).status).toBe(401);
+  });
+
+  it('binds API keys to their owning org without falling back to users[0]', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const signup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({ name: 'Tenant B', email: 'b@tenant.test', password: 'Password123!' }),
+      },
+      db
+    );
+    const { token: sessToken, org: tenantBOrg } = JSON.parse(signup.body as string);
+    const keyRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/api-keys',
+        headers: { Authorization: `Bearer ${sessToken}` },
+        body: JSON.stringify({ name: 'Tenant B Key', scopes: ['projects:read', 'org:read'] }),
+      },
+      db
+    );
+    expect(keyRes.status).toBe(201);
+    const keyToken = JSON.parse(keyRes.body as string).token;
+    const keyHeaders = { Authorization: `Bearer ${keyToken}` };
+
+    // /v1/auth/me must NOT return db.data.users[0] (Demo Builder)
+    const me = await dispatchApiRequest({ method: 'GET', url: '/api/v1/auth/me', headers: keyHeaders }, db);
+    expect(me.status).toBe(200);
+    const meJson = JSON.parse(me.body as string);
+    expect(meJson.kind).toBe('apiKey');
+    expect(meJson.user).toBeNull();
+    expect(meJson.orgId).toBe(tenantBOrg.id);
+
+    // Tenant B API key cannot see org_acme projects
+    const projRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: keyHeaders }, db);
+    expect(projRes.status).toBe(200);
+    expect(JSON.parse(projRes.body as string).data).toEqual([]);
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects/proj_1', headers: keyHeaders }, db)).status).toBe(404);
+  });
+
+  it('migrates legacy version 1 single-org JSON database files to version 2 with org_acme', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-v1-migrate-'));
+    tempDirs.push(dir);
+    const filePath = path.join(dir, 'legacy.db.json');
+
+    const legacyV1 = {
+      version: 1,
+      users: [
+        {
+          id: 'acct_demo',
+          name: 'Demo Builder',
+          email: 'demo@repostitch.dev',
+          passwordHash: hashPasswordScrypt('demo1234'),
+          provider: 'email',
+          plan: 'team',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      sessions: {
+        rs_sess_legacy: { userId: 'acct_demo', createdAt: '2026-01-02T00:00:00.000Z' },
+      },
+      org: {
+        id: 'org_acme',
+        name: 'Legacy Acme',
+        slug: 'legacy-acme',
+        plan: 'team',
+        billingCycle: 'annual',
+        seats: 25,
+        region: 'us-east-1',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      members: [
+        {
+          id: 'mem_1',
+          name: 'Demo Builder',
+          email: 'demo@repostitch.dev',
+          role: 'owner',
+          status: 'active',
+          joinedAt: '2026-01-01T00:00:00.000Z',
+          lastActiveAt: '2026-01-02T00:00:00.000Z',
+        },
+      ],
+      projects: [{ id: 'proj_legacy', name: 'Legacy App', slug: 'legacy-app', repoSlugs: ['shadcn/ui'] }],
+      builds: [{ id: 'bld_legacy', project_id: 'proj_legacy', status: 'ready', repos: ['shadcn/ui'], preset: 'framer' }],
+      apiKeys: [{ id: 'key_legacy', name: 'Legacy CI', prefix: 'rsk_live_abc', tokenHash: 'abc', scopes: ['projects:read'], revoked: false }],
+      audit: [{ id: 'aud_legacy', actor: 'demo@repostitch.dev', action: 'project.created', target: 'legacy-app', severity: 'info', at: '2026-01-02T00:00:00.000Z' }],
+      contacts: [],
+      webhooks: [{ id: 'wh_legacy', url: 'https://hooks.example.com/legacy', events: ['build.ready'], secret: 'whsec_1', dryRun: true }],
+    };
+
+    fs.writeFileSync(filePath, JSON.stringify(legacyV1, null, 2), 'utf8');
+
+    const db = new RepoStitchDb({ filePath });
+    expect(db.data.version).toBe(2);
+    expect(db.data.orgs).toHaveLength(1);
+    expect(db.data.orgs[0].id).toBe('org_acme');
+    expect(db.data.users[0].orgId).toBe('org_acme');
+    expect(db.data.sessions.rs_sess_legacy.orgId).toBe('org_acme');
+    expect(db.data.members[0].orgId).toBe('org_acme');
+    expect(db.data.projects[0].orgId).toBe('org_acme');
+    expect(db.data.builds[0].orgId).toBe('org_acme');
+    expect(db.data.apiKeys[0].orgId).toBe('org_acme');
+    expect(db.data.audit[0].orgId).toBe('org_acme');
+    expect(db.data.webhooks[0].orgId).toBe('org_acme');
+
+    // Legacy session continues working seamlessly
+    const projRes = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/projects', headers: { Authorization: 'Bearer rs_sess_legacy' } },
+      db
+    );
+    expect(projRes.status).toBe(200);
+    expect(JSON.parse(projRes.body as string).data).toHaveLength(1);
+  });
+
+  it('omits sensitive member and audit counts from public GET /v1/health', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const health = await dispatchApiRequest({ method: 'GET', url: '/api/v1/health' }, db);
+    expect(health.status).toBe(200);
+    const json = JSON.parse(health.body as string);
+    expect(json.counts).toEqual({ projects: 3, builds: 0 });
+    expect(json.counts.members).toBeUndefined();
+    expect(json.counts.audit).toBeUndefined();
   });
 });

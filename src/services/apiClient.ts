@@ -14,8 +14,6 @@ export interface BackendHealth {
   counts: {
     projects: number;
     builds: number;
-    members: number;
-    audit: number;
   };
 }
 

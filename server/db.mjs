@@ -77,12 +77,15 @@ export const TEMPLATE_LIST = [
   },
 ];
 
+export const DEFAULT_ORG_ID = 'org_acme';
+
 export function createSeedState() {
   return {
-    version: 1,
+    version: 2,
     users: [
       {
         id: 'acct_demo',
+        orgId: DEFAULT_ORG_ID,
         name: 'Demo Builder',
         email: 'demo@repostitch.dev',
         passwordHash: hashPasswordScrypt('demo1234'),
@@ -92,30 +95,34 @@ export function createSeedState() {
       },
     ],
     sessions: {},
-    org: {
-      id: 'org_acme',
-      name: 'Acme Labs',
-      slug: 'acme-labs',
-      plan: 'team',
-      billingCycle: 'annual',
-      seats: 25,
-      region: process.env.REPOSTITCH_REGION || 'us-east-1',
-      createdAt: daysAgo(210),
-      sso: {
-        enabled: false,
-        enforced: false,
-        provider: 'saml',
-        domain: 'acme.dev',
-        metadataUrl: '',
+    orgs: [
+      {
+        id: DEFAULT_ORG_ID,
+        name: 'Acme Labs',
+        slug: 'acme-labs',
+        plan: 'team',
+        billingCycle: 'annual',
+        seats: 25,
+        region: process.env.REPOSTITCH_REGION || 'us-east-1',
+        createdAt: daysAgo(210),
+        sso: {
+          enabled: false,
+          enforced: false,
+          provider: 'saml',
+          domain: 'acme.dev',
+          metadataUrl: '',
+        },
+        scim: {
+          enabled: false,
+          endpoint: '/api/v1/scim/v2',
+        },
       },
-      scim: {
-        enabled: false,
-        endpoint: '/api/v1/scim/v2',
-      },
-    },
+    ],
     members: [
       {
         id: 'mem_1',
+        orgId: DEFAULT_ORG_ID,
+        userId: 'acct_demo',
         name: 'Demo Builder',
         email: 'demo@repostitch.dev',
         role: 'owner',
@@ -125,6 +132,7 @@ export function createSeedState() {
       },
       {
         id: 'mem_2',
+        orgId: DEFAULT_ORG_ID,
         name: 'Maya Chen',
         email: 'maya@acme.dev',
         role: 'admin',
@@ -134,6 +142,7 @@ export function createSeedState() {
       },
       {
         id: 'mem_3',
+        orgId: DEFAULT_ORG_ID,
         name: 'Sofia Ramos',
         email: 'sofia@acme.dev',
         role: 'member',
@@ -145,6 +154,7 @@ export function createSeedState() {
     projects: [
       {
         id: 'proj_1',
+        orgId: DEFAULT_ORG_ID,
         name: 'AI Agent Studio',
         slug: 'ai-agent-studio',
         description: 'Streaming chat, tool calls and a visual canvas stitched from 3 repos.',
@@ -158,6 +168,7 @@ export function createSeedState() {
       },
       {
         id: 'proj_2',
+        orgId: DEFAULT_ORG_ID,
         name: 'Billing Portal',
         slug: 'billing-portal',
         description: 'Customer-facing billing portal with role-based access and invoices.',
@@ -171,6 +182,7 @@ export function createSeedState() {
       },
       {
         id: 'proj_3',
+        orgId: DEFAULT_ORG_ID,
         name: 'Docs Playground',
         slug: 'docs-playground',
         description: 'MDX documentation with an interactive component playground.',
@@ -187,6 +199,7 @@ export function createSeedState() {
     apiKeys: [
       {
         id: 'key_1',
+        orgId: DEFAULT_ORG_ID,
         name: 'CI / GitHub Actions',
         prefix: 'rsk_live_7f2a',
         tokenHash: crypto.createHash('sha256').update('rsk_live_demo_ci_token').digest('hex'),
@@ -199,6 +212,7 @@ export function createSeedState() {
     audit: [
       {
         id: 'aud_1',
+        orgId: DEFAULT_ORG_ID,
         actor: 'maya@acme.dev',
         action: 'project.created',
         target: 'billing-portal',
@@ -208,6 +222,7 @@ export function createSeedState() {
       },
       {
         id: 'aud_2',
+        orgId: DEFAULT_ORG_ID,
         actor: 'demo@repostitch.dev',
         action: 'apikey.created',
         target: 'CI / GitHub Actions',
@@ -217,6 +232,7 @@ export function createSeedState() {
       },
       {
         id: 'aud_3',
+        orgId: DEFAULT_ORG_ID,
         actor: 'system',
         action: 'stitch.completed',
         target: 'ai-agent-studio',
@@ -227,6 +243,102 @@ export function createSeedState() {
     ],
     contacts: [],
     webhooks: [],
+  };
+}
+
+/**
+ * Migrate legacy version 1 single-org database JSON to version 2 multi-tenant schema.
+ */
+export function migrateDbState(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+
+  if (parsed.version === 2 && Array.isArray(parsed.orgs)) {
+    return {
+      ...parsed,
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+      orgs: parsed.orgs,
+      members: Array.isArray(parsed.members) ? parsed.members : [],
+      projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+      builds: Array.isArray(parsed.builds) ? parsed.builds : [],
+      apiKeys: Array.isArray(parsed.apiKeys) ? parsed.apiKeys : [],
+      audit: Array.isArray(parsed.audit) ? parsed.audit : [],
+      contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+      webhooks: Array.isArray(parsed.webhooks) ? parsed.webhooks : [],
+    };
+  }
+
+  if (parsed.version !== 1) return null;
+
+  const seed = createSeedState();
+  const legacyOrg =
+    parsed.org && typeof parsed.org === 'object'
+      ? { ...seed.orgs[0], ...parsed.org, id: parsed.org.id || DEFAULT_ORG_ID }
+      : seed.orgs[0];
+  const defaultOrgId = legacyOrg.id || DEFAULT_ORG_ID;
+
+  const orgs = Array.isArray(parsed.orgs) && parsed.orgs.length > 0 ? parsed.orgs : [legacyOrg];
+  const users = (Array.isArray(parsed.users) ? parsed.users : []).map((u) => ({
+    ...u,
+    orgId: u.orgId || defaultOrgId,
+  }));
+  const userOrgMap = new Map(users.map((u) => [u.id, u.orgId]));
+
+  const sessions = {};
+  if (parsed.sessions && typeof parsed.sessions === 'object') {
+    for (const [token, session] of Object.entries(parsed.sessions)) {
+      if (session && typeof session === 'object') {
+        sessions[token] = {
+          ...session,
+          orgId: session.orgId || userOrgMap.get(session.userId) || defaultOrgId,
+        };
+      }
+    }
+  }
+
+  const members = (Array.isArray(parsed.members) ? parsed.members : []).map((m) => ({
+    ...m,
+    orgId: m.orgId || defaultOrgId,
+  }));
+
+  const projects = (Array.isArray(parsed.projects) ? parsed.projects : []).map((p) => ({
+    ...p,
+    orgId: p.orgId || defaultOrgId,
+  }));
+  const projectOrgMap = new Map(projects.map((p) => [p.id, p.orgId]));
+
+  const builds = (Array.isArray(parsed.builds) ? parsed.builds : []).map((b) => ({
+    ...b,
+    orgId: b.orgId || projectOrgMap.get(b.project_id) || defaultOrgId,
+  }));
+
+  const apiKeys = (Array.isArray(parsed.apiKeys) ? parsed.apiKeys : []).map((k) => ({
+    ...k,
+    orgId: k.orgId || defaultOrgId,
+  }));
+
+  const audit = (Array.isArray(parsed.audit) ? parsed.audit : []).map((a) => ({
+    ...a,
+    orgId: a.orgId !== undefined ? a.orgId : defaultOrgId,
+  }));
+
+  const webhooks = (Array.isArray(parsed.webhooks) ? parsed.webhooks : []).map((w) => ({
+    ...w,
+    orgId: w.orgId || defaultOrgId,
+  }));
+
+  return {
+    version: 2,
+    users,
+    sessions,
+    orgs,
+    members,
+    projects,
+    builds,
+    apiKeys,
+    audit,
+    contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
+    webhooks,
   };
 }
 
@@ -251,8 +363,13 @@ export class RepoStitchDb {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 1) {
-          return parsed;
+        const migrated = migrateDbState(parsed);
+        if (migrated) {
+          if (parsed.version !== 2) {
+            this.data = migrated;
+            this.save();
+          }
+          return migrated;
         }
       }
     } catch {
@@ -273,9 +390,10 @@ export class RepoStitchDb {
     fs.renameSync(tmpPath, this.filePath);
   }
 
-  appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
+  appendAudit({ orgId = null, actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
     const entry = {
       id: uid('aud'),
+      orgId,
       actor,
       action,
       target,
