@@ -103,3 +103,270 @@ describe('useStitchStore lazy initialization', () => {
     }
   });
 });
+
+describe('useStitchStore fetch error preservation, retry, and token auto-retry', () => {
+  it('preserves real fetch error messages in statusNotice and recovers via retryRepoFetch', async () => {
+    vi.resetModules();
+
+    const actualGithub = await vi.importActual<typeof import('../services/github')>(
+      '../services/github'
+    );
+    const fetchGitHubRepoMock = vi.fn();
+
+    vi.doMock('../services/github', () => ({
+      ...actualGithub,
+      fetchGitHubRepo: fetchGitHubRepoMock,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const errorMessage = 'Repository acme/private-ui not found or is private (HTTP 404)';
+      fetchGitHubRepoMock.mockRejectedValueOnce(new Error(errorMessage));
+
+      await isolatedStore.getState().addRepoToCanvas('acme/private-ui');
+
+      const failedWorkspaceRepo = isolatedStore
+        .getState()
+        .workspaceRepos.find((r) => r.slug === 'acme/private-ui');
+      const failedLibraryRepo = isolatedStore
+        .getState()
+        .libraryRepos.find((r) => r.slug === 'acme/private-ui');
+
+      expect(failedWorkspaceRepo).toBeDefined();
+      expect(failedWorkspaceRepo?.fetchStatus).toBe('error');
+      expect(failedWorkspaceRepo?.fetchError).toBe(errorMessage);
+      expect(failedWorkspaceRepo?.statusNotice).toBe(errorMessage);
+      expect(failedWorkspaceRepo?.statusNotice).not.toBe('No UI components found');
+      expect(failedLibraryRepo?.statusNotice).toBe(errorMessage);
+
+      // Now retry and succeed
+      const recoveredRepo = {
+        ...failedWorkspaceRepo!,
+        fetchStatus: 'live' as const,
+        fetchError: undefined,
+        statusNotice: undefined,
+        isRateLimited: false,
+        description: 'Recovered private UI repo',
+        components: [
+          {
+            id: 'comp-1',
+            name: 'DataTable',
+            filePath: 'src/DataTable.tsx',
+            sizeKb: 12,
+            selected: true,
+            category: 'ui' as const,
+            propsContract: {},
+          },
+        ],
+      };
+      fetchGitHubRepoMock.mockResolvedValueOnce(recoveredRepo);
+
+      await isolatedStore.getState().retryRepoFetch(failedWorkspaceRepo!.id);
+
+      const retriedWorkspaceRepo = isolatedStore
+        .getState()
+        .workspaceRepos.find((r) => r.id === failedWorkspaceRepo!.id);
+      const retriedLibraryRepo = isolatedStore
+        .getState()
+        .libraryRepos.find((r) => r.id === failedWorkspaceRepo!.id);
+
+      expect(retriedWorkspaceRepo?.fetchStatus).toBe('live');
+      expect(retriedWorkspaceRepo?.fetchError).toBeUndefined();
+      expect(retriedWorkspaceRepo?.components).toHaveLength(1);
+      expect(retriedLibraryRepo?.fetchStatus).toBe('live');
+      expect(retriedLibraryRepo?.components).toHaveLength(1);
+    } finally {
+      vi.doUnmock('../services/github');
+    }
+  });
+
+  it('preserves real fetch error messages in launchWorkspaceWithRepos', async () => {
+    vi.resetModules();
+
+    const actualGithub = await vi.importActual<typeof import('../services/github')>(
+      '../services/github'
+    );
+    const fetchGitHubRepoMock = vi.fn().mockRejectedValue(new Error('Network timeout fetching repo'));
+
+    vi.doMock('../services/github', () => ({
+      ...actualGithub,
+      fetchGitHubRepo: fetchGitHubRepoMock,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      await isolatedStore.getState().launchWorkspaceWithRepos(['acme/broken-repo']);
+
+      const repo = isolatedStore
+        .getState()
+        .workspaceRepos.find((r) => r.slug === 'acme/broken-repo');
+      expect(repo?.fetchStatus).toBe('error');
+      expect(repo?.statusNotice).toBe('Network timeout fetching repo');
+      expect(repo?.fetchError).toBe('Network timeout fetching repo');
+    } finally {
+      vi.doUnmock('../services/github');
+    }
+  });
+
+  it('automatically retries errored and rate-limited canvas repos when connectGitHubToken succeeds', async () => {
+    vi.resetModules();
+
+    const actualGithub = await vi.importActual<typeof import('../services/github')>(
+      '../services/github'
+    );
+    const fetchGitHubRepoMock = vi.fn();
+    const validateGitHubTokenMock = vi.fn().mockResolvedValue({
+      login: 'octocat',
+      name: 'Octocat',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
+      rateLimitRemaining: 4999,
+    });
+    const fetchUserPrivateReposMock = vi.fn().mockResolvedValue([]);
+
+    vi.doMock('../services/github', () => ({
+      ...actualGithub,
+      fetchGitHubRepo: fetchGitHubRepoMock,
+      validateGitHubToken: validateGitHubTokenMock,
+      fetchUserPrivateRepos: fetchUserPrivateReposMock,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+
+      // Add a rate-limited repo and an errored repo
+      fetchGitHubRepoMock
+        .mockRejectedValueOnce(new Error('GitHub API rate limit exceeded (403)'))
+        .mockRejectedValueOnce(new Error('Repository not found (404)'));
+
+      await isolatedStore.getState().addRepoToCanvas('acme/rate-limited');
+      await isolatedStore.getState().addRepoToCanvas('acme/private-repo');
+
+      const rateLimitedRepo = isolatedStore
+        .getState()
+        .workspaceRepos.find((r) => r.slug === 'acme/rate-limited')!;
+      const privateRepo = isolatedStore
+        .getState()
+        .workspaceRepos.find((r) => r.slug === 'acme/private-repo')!;
+
+      expect(rateLimitedRepo.isRateLimited).toBe(true);
+      expect(privateRepo.fetchStatus).toBe('error');
+
+      fetchGitHubRepoMock.mockImplementation(async (slug: string, opts?: { token?: string | null }) => ({
+        ...actualGithub.createPlaceholderRepo(slug, 'primary'),
+        fetchStatus: 'live' as const,
+        isRateLimited: false,
+        fetchError: undefined,
+        statusNotice: undefined,
+        description: `Fetched with token ${opts?.token}`,
+        components: [
+          {
+            id: `${slug}-comp`,
+            name: 'HeroCard',
+            filePath: 'src/HeroCard.tsx',
+            sizeKb: 8,
+            selected: true,
+            category: 'ui' as const,
+            propsContract: {},
+          },
+        ],
+      }));
+
+      await isolatedStore.getState().connectGitHubToken('ghp_test_token_12345');
+
+      const updatedRateLimited = isolatedStore
+        .getState()
+        .workspaceRepos.find((r) => r.id === rateLimitedRepo.id);
+      const updatedPrivate = isolatedStore
+        .getState()
+        .workspaceRepos.find((r) => r.id === privateRepo.id);
+
+      expect(updatedRateLimited?.fetchStatus).toBe('live');
+      expect(updatedRateLimited?.isRateLimited).toBe(false);
+      expect(updatedPrivate?.fetchStatus).toBe('live');
+      expect(updatedPrivate?.description).toContain('ghp_test_token_12345');
+    } finally {
+      vi.doUnmock('../services/github');
+    }
+  });
+});
+
+describe('useStitchStore canvas undo/redo history', () => {
+  it('restores workspaceRepos, connections, and nodePositions after remove, clear, and removeInvalid', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+
+    const initialRepos = isolatedStore.getState().workspaceRepos;
+    const initialConnections = isolatedStore.getState().connections;
+    const initialPositions = { ...isolatedStore.getState().nodePositions };
+    const firstRepo = initialRepos[0];
+
+    // 1. Remove single repo -> Undo -> Redo -> Undo
+    isolatedStore.getState().removeRepoFromCanvas(firstRepo.id);
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(initialRepos.length - 1);
+    expect(isolatedStore.getState().canvasUndoStack).toHaveLength(1);
+    expect(isolatedStore.getState().canvasUndoToast?.message).toContain(firstRepo.slug);
+
+    isolatedStore.getState().undoCanvas();
+    expect(isolatedStore.getState().workspaceRepos.map((r) => r.id)).toEqual(
+      initialRepos.map((r) => r.id)
+    );
+    expect(isolatedStore.getState().connections.map((c) => c.id)).toEqual(
+      initialConnections.map((c) => c.id)
+    );
+    expect(isolatedStore.getState().nodePositions).toEqual(initialPositions);
+    expect(isolatedStore.getState().canvasRedoStack).toHaveLength(1);
+
+    isolatedStore.getState().redoCanvas();
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(initialRepos.length - 1);
+
+    // 2. Clear all -> Undo restores previous state
+    isolatedStore.getState().clearCanvasRepos();
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(0);
+    expect(isolatedStore.getState().connections).toHaveLength(0);
+    // New mutation clears redo stack
+    expect(isolatedStore.getState().canvasRedoStack).toHaveLength(0);
+
+    isolatedStore.getState().undoCanvas();
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(initialRepos.length - 1);
+    expect(isolatedStore.getState().connections).toHaveLength(initialConnections.length - 1);
+
+    // 3. Remove invalid nodes -> Undo restores them
+    const erroredRepo = {
+      ...firstRepo,
+      id: 'acme/errored',
+      slug: 'acme/errored',
+      fetchStatus: 'error' as const,
+      fetchError: '404 Not Found',
+      components: [],
+    };
+    isolatedStore.setState((s) => ({
+      workspaceRepos: [...s.workspaceRepos, erroredRepo],
+    }));
+    const countWithErrored = isolatedStore.getState().workspaceRepos.length;
+
+    isolatedStore.getState().removeInvalidCanvasRepos();
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(countWithErrored - 1);
+
+    isolatedStore.getState().undoCanvas();
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(countWithErrored);
+    expect(isolatedStore.getState().workspaceRepos.some((r) => r.id === 'acme/errored')).toBe(true);
+  });
+
+  it('caps canvasUndoStack at 20 snapshots', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+    const sampleRepo = isolatedStore.getState().workspaceRepos[0];
+
+    for (let i = 0; i < 25; i++) {
+      isolatedStore.setState((s) => ({
+        workspaceRepos: [
+          ...s.workspaceRepos,
+          { ...sampleRepo, id: `repo-${i}`, slug: `acme/repo-${i}` },
+        ],
+      }));
+      isolatedStore.getState().removeRepoFromCanvas(`repo-${i}`);
+    }
+
+    expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
+  });
+});
