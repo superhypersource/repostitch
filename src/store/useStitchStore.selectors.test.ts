@@ -72,7 +72,7 @@ const { GeminiKeyModal } = await import('../components/modals/GeminiKeyModal');
 const { ProductBriefModal } = await import('../components/modals/ProductBriefModal');
 
 type HookSlot = {
-  kind: 'state' | 'ref' | 'memo' | 'callback' | 'effect' | 'syncExternalStore';
+  kind: 'state' | 'ref' | 'memo' | 'callback' | 'effect' | 'syncExternalStore' | 'id';
   value?: unknown;
   deps?: readonly unknown[];
   unsubscribe?: () => void;
@@ -186,6 +186,13 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
           slots[idx].getSnapshot = getSnapshot;
         }
         return snapshot;
+      },
+      useId() {
+        const idx = hookIndex++;
+        if (!slots[idx]) {
+          slots[idx] = { kind: 'id', value: `:r${idx}:` };
+        }
+        return slots[idx].value as string;
       },
       useDebugValue() {},
     };

@@ -1,4 +1,4 @@
-import { useEffect, type FormEvent } from 'react';
+import { useId, type FormEvent } from 'react';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -8,6 +8,7 @@ import {
 } from '../../services/llmProvider';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Dialog } from '../../design-system';
 import type {
   DesignPresetId,
   ProductGoalPreset,
@@ -59,6 +60,7 @@ const SCREEN_OPTIONS: Array<{
 ];
 
 export function ProductBriefModal() {
+  const formId = useId();
   const {
     isBriefModalOpen,
     closeBriefModal,
@@ -88,17 +90,6 @@ export function ProductBriefModal() {
       isGeneratingDesign: s.isGeneratingDesign,
     }))
   );
-
-  useEffect(() => {
-    if (!isBriefModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeBriefModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isBriefModalOpen, closeBriefModal]);
-
-  if (!isBriefModalOpen) return null;
 
   const toggleScreen = (screen: SurfaceMode) => {
     const exists = productBrief.selectedScreens.includes(screen);
@@ -143,57 +134,60 @@ export function ProductBriefModal() {
       : Boolean(geminiApiKey?.trim());
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeBriefModal();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="product-brief-title"
-        className="w-full max-w-[680px] max-h-[90vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.18)] flex flex-col overflow-hidden"
-      >
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
-                design_services
-              </span>
-            </span>
-            <div className="min-w-0">
-              <h1 id="product-brief-title" className="font-headline text-title-md text-on-background truncate">
-                AI Product &amp; Screen Brief
-              </h1>
-              <p className="font-mono text-mono-sm text-on-surface-muted truncate">
-                Define what to build from {workspaceRepos.length} stitched repos across multiple screens
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => proposeBriefFromRepos()}
-              className="px-2.5 py-1.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary"
-            >
-              AI Propose from Repos
-            </button>
+    <Dialog
+      open={isBriefModalOpen}
+      onClose={closeBriefModal}
+      size="lg"
+      className="max-w-[680px] bg-surface-muted/95 backdrop-blur-xl border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.18)]"
+      headerLeading={
+        <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
+          <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
+            design_services
+          </span>
+        </span>
+      }
+      title="AI Product & Screen Brief"
+      description={`Define what to build from ${workspaceRepos.length} stitched repos across multiple screens`}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => proposeBriefFromRepos()}
+          className="px-2.5 py-1.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary"
+        >
+          AI Propose from Repos
+        </button>
+      }
+      closeLabel="Close Product Brief modal"
+      bodyClassName="p-gutter-lg"
+      footerClassName="flex-wrap justify-between px-gutter-lg py-3.5 bg-surface/60"
+      footer={
+        <>
+          <span className="font-mono text-[11px] text-on-surface-muted">
+            {hasKeyForSelected
+              ? `Using ${productBrief.preferredProvider === 'openrouter' ? productBrief.preferredModel : DEFAULT_GEMINI_MODEL}`
+              : 'No API key set — local multi-screen synthesizer ready'}
+          </span>
+          <div className="flex items-center gap-gutter-sm">
             <button
               type="button"
               onClick={closeBriefModal}
-              aria-label="Close Product Brief modal"
-              className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
+              className="px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md hover:border-outline-strong"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
+              Save Brief
+            </button>
+            <button
+              type="submit"
+              form={formId}
+              disabled={isSynthesizing || isGeneratingDesign}
+              className="px-5 py-2 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md hover:opacity-90 shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-60"
+            >
+              {`Generate All ${productBrief.selectedScreens.length} Selected Screens →`}
             </button>
           </div>
-        </header>
-
-        <form onSubmit={(e) => void handleBuildAll(e)} className="p-gutter-lg overflow-y-auto flex flex-col gap-4">
+        </>
+      }
+    >
+      <form id={formId} onSubmit={(e) => void handleBuildAll(e)} className="flex flex-col gap-4">
           {/* 1. Product Idea / Goal */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -410,31 +404,7 @@ export function ProductBriefModal() {
             />
           </div>
 
-          <footer className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-on-surface-muted">
-              {hasKeyForSelected
-                ? `Using ${productBrief.preferredProvider === 'openrouter' ? productBrief.preferredModel : DEFAULT_GEMINI_MODEL}`
-                : 'No API key set — local multi-screen synthesizer ready'}
-            </span>
-            <div className="flex items-center gap-gutter-sm">
-              <button
-                type="button"
-                onClick={closeBriefModal}
-                className="px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md hover:border-outline-strong"
-              >
-                Save Brief
-              </button>
-              <button
-                type="submit"
-                disabled={isSynthesizing || isGeneratingDesign}
-                className="px-5 py-2 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md hover:opacity-90 shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-60"
-              >
-                {`Generate All ${productBrief.selectedScreens.length} Selected Screens →`}
-              </button>
-            </div>
-          </footer>
-        </form>
-      </section>
-    </div>
+      </form>
+    </Dialog>
   );
 }
