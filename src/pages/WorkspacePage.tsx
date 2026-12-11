@@ -47,6 +47,7 @@ export function WorkspacePage() {
     openBriefModal,
     hydrateGitHubSession,
     bootWebContainer,
+    ensureWorkspaceInitialized,
     restoreFromShareHashOrStorage,
   } = useStitchStore(
     useShallow((s) => ({
@@ -72,6 +73,7 @@ export function WorkspacePage() {
       openBriefModal: s.openBriefModal,
       hydrateGitHubSession: s.hydrateGitHubSession,
       bootWebContainer: s.bootWebContainer,
+      ensureWorkspaceInitialized: s.ensureWorkspaceInitialized,
       restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
     }))
   );
@@ -81,9 +83,18 @@ export function WorkspacePage() {
 
   useEffect(() => {
     void hydrateGitHubSession();
-    void restoreFromShareHashOrStorage();
+    void restoreFromShareHashOrStorage().then((restored) => {
+      if (!restored) {
+        void ensureWorkspaceInitialized();
+      }
+    });
     void bootWebContainer();
-  }, [hydrateGitHubSession, restoreFromShareHashOrStorage, bootWebContainer]);
+  }, [
+    hydrateGitHubSession,
+    restoreFromShareHashOrStorage,
+    ensureWorkspaceInitialized,
+    bootWebContainer,
+  ]);
 
   useEffect(() => {
     if (isEmbed) {

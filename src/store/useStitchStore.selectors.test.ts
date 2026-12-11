@@ -243,7 +243,8 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(violations).toEqual([]);
   });
 
-  it('isolates re-renders across node drag, log streaming, and sidebar search', () => {
+  it('isolates re-renders across node drag, log streaming, and sidebar search', async () => {
+    await useStitchStore.getState().ensureWorkspaceInitialized();
     injectSpy.mockClear();
 
     const workspace = mountWithHooks(WorkspacePage);
