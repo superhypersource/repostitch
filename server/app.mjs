@@ -244,8 +244,9 @@ function resolveAuth(headers, db) {
   if (!token) return null;
 
   if (token.startsWith('rsk_')) {
-    const hash = crypto.createHash('sha256').update(token).digest('hex');
-    const apiKey = db.data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
+    const apiKey = db.data.apiKeys.find(
+      (k) => !k.revoked && verifyPasswordScrypt(token, k.tokenHash)
+    );
     if (!apiKey) return null;
     apiKey.lastUsedAt = new Date().toISOString();
     db.save();
@@ -1100,7 +1101,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       id: uid('key'),
       name,
       prefix: `${rawToken.slice(0, 14)}…`,
-      tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      tokenHash: hashPasswordScrypt(rawToken),
       scopes,
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
