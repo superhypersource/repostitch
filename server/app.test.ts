@@ -1,7 +1,18 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
-import { dispatchApiRequest } from './app.mjs';
-import { RepoStitchDb, signWebhookPayload } from './db.mjs';
+import { describe, expect, it, vi } from 'vitest';
+import { createRequestListener, dispatchApiRequest } from './app.mjs';
+import {
+  RepoStitchDb,
+  createSeedState,
+  hashPasswordScrypt,
+  signWebhookPayload,
+  verifyPasswordScrypt,
+} from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
@@ -11,6 +22,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(health.status).toBe(200);
     const healthJson = JSON.parse(health.body as string);
     expect(healthJson.status).toBe('ok');
+    expect(healthJson.storage).toBe('memory');
     expect(healthJson.counts.projects).toBe(3);
 
     const tpl = await dispatchApiRequest({ method: 'GET', url: '/api/v1/templates' }, db);
@@ -31,50 +43,76 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(contact.status).toBe(201);
     expect(JSON.parse(contact.body as string).reference).toMatch(/^RS-/);
-    expect(db.data.contacts).toHaveLength(1);
+    expect(db.listContacts()).toHaveLength(1);
+    db.close();
   });
 
-  it('hashes passwords with scrypt and manages auth sessions', async () => {
+  it('hashes passwords asynchronously with scrypt and manages auth sessions', async () => {
+    const scryptSyncSpy = vi.spyOn(crypto, 'scryptSync');
     const db = new RepoStitchDb({ inMemory: true });
 
-    const signup = await dispatchApiRequest(
-      {
-        method: 'POST',
-        url: '/api/v1/auth/signup',
-        body: JSON.stringify({
-          name: 'Grace Hopper',
-          email: 'grace@navy.mil',
-          password: 'password123',
-          plan: 'pro',
-        }),
-      },
-      db
-    );
-    expect(signup.status).toBe(201);
-    const { token, user } = JSON.parse(signup.body as string);
-    expect(user.email).toBe('grace@navy.mil');
-    expect(db.data.org.plan).toBe('pro');
+    try {
+      const hashPromise = hashPasswordScrypt('secret-passphrase');
+      expect(hashPromise).toBeInstanceOf(Promise);
+      const hashed = await hashPromise;
+      expect(hashed).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+      expect(await verifyPasswordScrypt('secret-passphrase', hashed)).toBe(true);
+      expect(await verifyPasswordScrypt('wrong-passphrase', hashed)).toBe(false);
 
-    const me = await dispatchApiRequest(
-      {
-        method: 'GET',
-        url: '/api/v1/auth/me',
-        headers: { Authorization: `Bearer ${token}` },
-      },
-      db
-    );
-    expect(me.status).toBe(200);
-    expect(JSON.parse(me.body as string).user.email).toBe('grace@navy.mil');
+      const signup = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/auth/signup',
+          body: JSON.stringify({
+            name: 'Grace Hopper',
+            email: 'grace@navy.mil',
+            password: 'password123',
+            plan: 'pro',
+          }),
+        },
+        db
+      );
+      expect(signup.status).toBe(201);
+      const { token, user } = JSON.parse(signup.body as string);
+      expect(user.email).toBe('grace@navy.mil');
+      expect(db.getOrg().plan).toBe('pro');
 
-    const badLogin = await dispatchApiRequest(
-      {
-        method: 'POST',
-        url: '/api/v1/auth/login',
-        body: JSON.stringify({ email: 'grace@navy.mil', password: 'wrong' }),
-      },
-      db
-    );
-    expect(badLogin.status).toBe(401);
+      const me = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/auth/me',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+        db
+      );
+      expect(me.status).toBe(200);
+      expect(JSON.parse(me.body as string).user.email).toBe('grace@navy.mil');
+
+      const goodLogin = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/auth/login',
+          body: JSON.stringify({ email: 'grace@navy.mil', password: 'password123' }),
+        },
+        db
+      );
+      expect(goodLogin.status).toBe(200);
+
+      const badLogin = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/auth/login',
+          body: JSON.stringify({ email: 'grace@navy.mil', password: 'wrong' }),
+        },
+        db
+      );
+      expect(badLogin.status).toBe(401);
+
+      expect(scryptSyncSpy).not.toHaveBeenCalled();
+    } finally {
+      scryptSyncSpy.mockRestore();
+      db.close();
+    }
   });
 
   it('enforces scoped API keys, runs stitch builds, exports zip, and signs webhooks', async () => {
@@ -136,7 +174,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(stitch.status).toBe(201);
     const build = JSON.parse(stitch.body as string);
     expect(build.status).toBe('ready');
-    expect(db.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
+    expect(db.listWebhooks()[0].lastSignature).toMatch(/^sha256=/);
     expect(signWebhookPayload(webhookSecret, '{"test":1}')).toMatch(/^sha256=/);
 
     // Export build as a real ZIP archive
@@ -176,5 +214,236 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(deniedAudit.status).toBe(403);
     expect(JSON.parse(deniedAudit.body as string).error.code).toBe('insufficient_scope');
+    db.close();
+  });
+
+  it('persists data in SQLite WAL mode, throttles apiKey.lastUsedAt, and caps audit log at 500', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-sqlite-'));
+    const dbPath = path.join(tmpDir, 'repostitch.sqlite');
+
+    try {
+      const db1 = new RepoStitchDb({ filePath: dbPath, apiKeyTouchIntervalMs: 60_000 });
+      expect(db1.getJournalMode().toLowerCase()).toBe('wal');
+
+      const health1 = await dispatchApiRequest({ method: 'GET', url: '/api/v1/health' }, db1);
+      expect(health1.status).toBe(200);
+      expect(JSON.parse(health1.body as string).storage).toBe('sqlite');
+
+      // Throttle apiKey.lastUsedAt updates
+      expect(db1.touchApiKeyLastUsed('key_1', 1_000_000)).toBe(true);
+      expect(db1.touchApiKeyLastUsed('key_1', 1_010_000)).toBe(false);
+      expect(db1.touchApiKeyLastUsed('key_1', 1_061_000)).toBe(true);
+
+      // Verify transactional audit pruning caps at 500 entries
+      for (let i = 0; i < 515; i += 1) {
+        db1.appendAudit({
+          actor: 'ci@acme.dev',
+          action: 'test.event',
+          target: `item_${i}`,
+          severity: 'info',
+        });
+      }
+      expect(db1.getCounts().audit).toBe(500);
+      const latestAudit = db1.listAudit({ limit: 1 });
+      expect(latestAudit[0].target).toBe('item_514');
+
+      // Create a project and reopen database to verify durability
+      const login = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/auth/login',
+          body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+        },
+        db1
+      );
+      const { token } = JSON.parse(login.body as string);
+
+      const created = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/projects',
+          headers: { Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ name: 'Persistent App', repos: ['shadcn/ui'] }),
+        },
+        db1
+      );
+      expect(created.status).toBe(201);
+      const createdId = JSON.parse(created.body as string).data.id;
+      db1.close();
+
+      const db2 = new RepoStitchDb({ filePath: dbPath });
+      const fetched = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: `/api/v1/projects/${createdId}`,
+          headers: { Authorization: `Bearer ${token}` },
+        },
+        db2
+      );
+      expect(fetched.status).toBe(200);
+      expect(JSON.parse(fetched.body as string).data.name).toBe('Persistent App');
+      expect(db2.getCounts().audit).toBe(500);
+      db2.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('migrates legacy version 1 repostitch.db.json on first boot without deleting or overwriting it', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-migrate-'));
+    const legacyPath = path.join(tmpDir, 'repostitch.db.json');
+
+    try {
+      const legacy = createSeedState();
+      const customHash = await hashPasswordScrypt('legacyPass123');
+      legacy.users.push({
+        id: 'acct_legacy',
+        name: 'Legacy User',
+        email: 'legacy@acme.dev',
+        passwordHash: customHash,
+        provider: 'email',
+        plan: 'pro',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      });
+      legacy.sessions = {
+        rs_sess_legacy_token: {
+          userId: 'acct_legacy',
+          createdAt: '2026-01-02T00:00:00.000Z',
+        },
+      };
+      legacy.org.name = 'Legacy Corp';
+      legacy.projects.unshift({
+        id: 'proj_legacy',
+        name: 'Migrated Project',
+        slug: 'migrated-project',
+        description: 'Imported from JSON',
+        repos: 1,
+        repoSlugs: ['shadcn/ui'],
+        presetId: 'framer',
+        status: 'live',
+        hue: 120,
+        updatedAt: '2026-01-03T00:00:00.000Z',
+        createdAt: '2026-01-03T00:00:00.000Z',
+      });
+      legacy.builds.unshift({
+        id: 'bld_legacy',
+        project_id: 'proj_legacy',
+        status: 'ready',
+        repos: ['shadcn/ui'],
+        preset: 'framer',
+        preview_url: '/workspace?project=proj_legacy',
+        duration_ms: 560,
+        created_at: '2026-01-03T01:00:00.000Z',
+      });
+      legacy.contacts.unshift({
+        id: 'cnt_legacy',
+        reference: 'RS-LEGACY',
+        name: 'Legacy Contact',
+        email: 'contact@acme.dev',
+        company: 'Acme',
+        teamSize: '11-50',
+        intent: 'enterprise',
+        message: 'Hello from legacy JSON',
+        createdAt: '2026-01-04T00:00:00.000Z',
+      });
+      legacy.webhooks.push({
+        id: 'wh_legacy',
+        url: 'https://hooks.acme.dev/legacy',
+        events: ['build.ready'],
+        secret: 'whsec_legacy',
+        dryRun: true,
+        createdAt: '2026-01-04T00:00:00.000Z',
+        lastDeliveryAt: '2026-01-04T01:00:00.000Z',
+        lastSignature: 'sha256=legacy',
+      });
+
+      const originalJson = JSON.stringify(legacy, null, 2);
+      fs.writeFileSync(legacyPath, originalJson, 'utf8');
+
+      // Passing the legacy .json path automatically creates sibling .sqlite without overwriting .json
+      const db = new RepoStitchDb({ filePath: legacyPath });
+      expect(db.filePath).toBe(path.join(tmpDir, 'repostitch.db.sqlite'));
+      expect(fs.existsSync(legacyPath)).toBe(true);
+      expect(fs.readFileSync(legacyPath, 'utf8')).toBe(originalJson);
+
+      // Existing session works immediately
+      const me = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/auth/me',
+          headers: { Authorization: 'Bearer rs_sess_legacy_token' },
+        },
+        db
+      );
+      expect(me.status).toBe(200);
+      expect(JSON.parse(me.body as string).user.email).toBe('legacy@acme.dev');
+
+      // Existing password hash verifies via async scrypt
+      const login = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/auth/login',
+          body: JSON.stringify({ email: 'legacy@acme.dev', password: 'legacyPass123' }),
+        },
+        db
+      );
+      expect(login.status).toBe(200);
+
+      // All migrated entities are intact
+      expect(db.getOrg().name).toBe('Legacy Corp');
+      expect(db.listProjects()[0].id).toBe('proj_legacy');
+      expect(db.findBuildById('bld_legacy')?.project_id).toBe('proj_legacy');
+      expect(db.listContacts()[0].reference).toBe('RS-LEGACY');
+      expect(db.listWebhooks()[0].lastSignature).toBe('sha256=legacy');
+      expect(db.getCounts().projects).toBe(4);
+      expect(db.getCounts().builds).toBe(1);
+
+      db.close();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('serves static assets and SPA fallback asynchronously without fs.existsSync or fs.statSync', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-static-'));
+    fs.writeFileSync(path.join(tmpDir, 'index.html'), '<!doctype html><html><body>SPA</body></html>');
+    fs.mkdirSync(path.join(tmpDir, 'assets'));
+    fs.writeFileSync(path.join(tmpDir, 'assets', 'app.js'), 'console.log("ok");');
+
+    const db = new RepoStitchDb({ inMemory: true });
+    const listener = createRequestListener({ db, distDir: tmpDir, serveStatic: true });
+    const server = http.createServer((req, res) => {
+      void listener(req, res);
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    const existsSyncSpy = vi.spyOn(fs, 'existsSync');
+    const statSyncSpy = vi.spyOn(fs, 'statSync');
+
+    try {
+      const assetRes = await fetch(`http://127.0.0.1:${port}/assets/app.js`);
+      expect(assetRes.status).toBe(200);
+      expect(await assetRes.text()).toBe('console.log("ok");');
+
+      const spaRes = await fetch(`http://127.0.0.1:${port}/workspace/demo`);
+      expect(spaRes.status).toBe(200);
+      expect(await spaRes.text()).toContain('SPA');
+
+      const dirRes = await fetch(`http://127.0.0.1:${port}/assets`);
+      expect(dirRes.status).toBe(200);
+      expect(await dirRes.text()).toContain('SPA');
+
+      expect(existsSyncSpy).not.toHaveBeenCalled();
+      expect(statSyncSpy).not.toHaveBeenCalled();
+    } finally {
+      existsSyncSpy.mockRestore();
+      statSyncSpy.mockRestore();
+      server.close();
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
