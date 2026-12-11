@@ -771,3 +771,434 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
     }
   });
 });
+
+describe('RepoStitchDb transactions, cascade deletes, and decoupled webhook persistence', () => {
+  const tempDirs: string[] = [];
+
+  function createFileBackedDb() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-tx-'));
+    tempDirs.push(dir);
+    const filePath = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({ filePath });
+    return { db, filePath, dir };
+  }
+
+  async function loginDemo(db: RepoStitchDb) {
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(login.status).toBe(200);
+    const { token } = JSON.parse(login.body as string);
+    return { Authorization: `Bearer ${token}` };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('commits atomically with one save() and rolls back db.data on callback or disk errors', () => {
+    const { db, filePath } = createFileBackedDb();
+    const saveSpy = vi.spyOn(db, 'save');
+
+    // Successful transaction defers appendAudit() save and calls save() once
+    db.transaction((data) => {
+      data.org.name = 'Atomic Labs';
+      db.appendAudit({ actor: 'demo@repostitch.dev', action: 'org.updated', target: 'atomic-labs' });
+    });
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(db.data.org.name).toBe('Atomic Labs');
+    expect(JSON.parse(fs.readFileSync(filePath, 'utf8')).org.name).toBe('Atomic Labs');
+
+    // Rollback when callback throws
+    const beforeCallbackErr = structuredClone(db.data);
+    saveSpy.mockClear();
+    expect(() =>
+      db.transaction((data) => {
+        data.org.name = 'Corrupted Labs';
+        db.appendAudit({ actor: 'demo@repostitch.dev', action: 'org.updated', target: 'corrupted' });
+        throw new Error('boom');
+      })
+    ).toThrow('boom');
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.data).toEqual(beforeCallbackErr);
+    expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual(beforeCallbackErr);
+  });
+
+  it('rolls back POST /v1/auth/signup when fs.writeFileSync fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { db, filePath } = createFileBackedDb();
+    const beforeData = structuredClone(db.data);
+    const beforeDisk = fs.readFileSync(filePath, 'utf8');
+
+    vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    });
+
+    const res = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Ada Lovelace',
+          email: 'ada@acme.dev',
+          password: 'password123',
+          plan: 'pro',
+        }),
+      },
+      db
+    );
+
+    expect(res.status).toBe(500);
+    expect(JSON.parse(res.body as string).error.code).toBe('internal_error');
+    expect(db.data).toEqual(beforeData);
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(beforeDisk);
+  });
+
+  it('rolls back POST /v1/projects/:id/stitch when fs.renameSync fails and does not fire webhooks', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { db, filePath } = createFileBackedDb();
+    const authHeaders = await loginDemo(db);
+
+    const whRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/webhooks',
+        headers: authHeaders,
+        body: JSON.stringify({
+          url: 'https://hooks.example.com/stitch',
+          events: ['build.ready'],
+          dryRun: true,
+        }),
+      },
+      db
+    );
+    expect(whRes.status).toBe(201);
+
+    const beforeData = structuredClone(db.data);
+    const beforeDisk = fs.readFileSync(filePath, 'utf8');
+
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    });
+
+    const stitchRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_3/stitch',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+
+    expect(stitchRes.status).toBe(500);
+    expect(JSON.parse(stitchRes.body as string).error.code).toBe('internal_error');
+    expect(db.data).toEqual(beforeData);
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(beforeDisk);
+    expect(db.data.webhooks[0].lastDeliveryAt).toBeNull();
+    expect(db.data.webhooks[0].lastSignature).toBeNull();
+  });
+
+  it('cascades DELETE /v1/projects/:id to builds and returns 404 on missing-project build export', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    const stitchA = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_1/stitch',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    const buildA = JSON.parse(stitchA.body as string);
+
+    const stitchB = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_2/stitch',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    const buildB = JSON.parse(stitchB.body as string);
+
+    const delRes = await dispatchApiRequest(
+      {
+        method: 'DELETE',
+        url: '/api/v1/projects/proj_1',
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(delRes.status).toBe(200);
+    expect(db.data.projects.some((p) => p.id === 'proj_1')).toBe(false);
+    expect(db.data.builds.some((b) => b.project_id === 'proj_1')).toBe(false);
+    expect(db.data.builds.some((b) => b.id === buildB.id)).toBe(true);
+
+    // Export for deleted build returns 404
+    const exportDeleted = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: `/api/v1/builds/${buildA.id}/export`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(exportDeleted.status).toBe(404);
+    expect(JSON.parse(exportDeleted.body as string).error.code).toBe('not_found');
+
+    // Even if an orphaned build exists on disk without its parent project, export returns 404 (no synthetic fallback)
+    db.data.builds.push({
+      id: 'bld_orphan',
+      project_id: 'proj_missing',
+      status: 'ready',
+      repos: ['shadcn/ui'],
+      preset: 'framer',
+      preview_url: '/workspace?project=proj_missing',
+      duration_ms: 560,
+      created_at: new Date().toISOString(),
+    });
+    const exportOrphan = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/builds/bld_orphan/export',
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(exportOrphan.status).toBe(404);
+    expect(JSON.parse(exportOrphan.body as string).error.code).toBe('not_found');
+  });
+
+  it('revokes user accounts and sessions on DELETE /v1/org/members/:id while guarding last owner and API keys', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const adminHeaders = await loginDemo(db);
+
+    // Create an org API key to verify member removal never revokes API keys
+    const keyRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/api-keys',
+        headers: adminHeaders,
+        body: JSON.stringify({ name: 'Deploy Bot', scopes: ['projects:read'] }),
+      },
+      db
+    );
+    expect(keyRes.status).toBe(201);
+    const apiKeyToken = JSON.parse(keyRes.body as string).token;
+
+    // Sign up a member and establish two active sessions
+    const signupRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Alice Engineer',
+          email: 'alice@acme.dev',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    expect(signupRes.status).toBe(201);
+    const { token: aliceToken1, user: aliceUser } = JSON.parse(signupRes.body as string);
+
+    const loginRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'alice@acme.dev', password: 'password123' }),
+      },
+      db
+    );
+    expect(loginRes.status).toBe(200);
+    const { token: aliceToken2 } = JSON.parse(loginRes.body as string);
+
+    const aliceMember = db.data.members.find((m) => m.email === 'alice@acme.dev');
+    expect(aliceMember).toBeTruthy();
+
+    // Remove Alice from the org
+    const removeRes = await dispatchApiRequest(
+      {
+        method: 'DELETE',
+        url: `/api/v1/org/members/${aliceMember!.id}`,
+        headers: adminHeaders,
+      },
+      db
+    );
+    expect(removeRes.status).toBe(200);
+    expect(db.data.members.some((m) => m.email === 'alice@acme.dev')).toBe(false);
+    expect(db.data.users.some((u) => u.id === aliceUser.id)).toBe(false);
+    expect(db.data.sessions[aliceToken1]).toBeUndefined();
+    expect(db.data.sessions[aliceToken2]).toBeUndefined();
+
+    // Both old bearer tokens immediately return 401 unauthorized
+    for (const oldToken of [aliceToken1, aliceToken2]) {
+      const meRes = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/auth/me',
+          headers: { Authorization: `Bearer ${oldToken}` },
+        },
+        db
+      );
+      expect(meRes.status).toBe(401);
+      expect(JSON.parse(meRes.body as string).error.code).toBe('unauthorized');
+    }
+
+    // Org API keys remain unrevoked and valid
+    const projectsWithKey = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${apiKeyToken}` },
+      },
+      db
+    );
+    expect(projectsWithKey.status).toBe(200);
+
+    // Guardrail: cannot remove or demote the last active owner (mem_1)
+    const delOwner = await dispatchApiRequest(
+      {
+        method: 'DELETE',
+        url: '/api/v1/org/members/mem_1',
+        headers: adminHeaders,
+      },
+      db
+    );
+    expect(delOwner.status).toBe(409);
+    expect(JSON.parse(delOwner.body as string).error.code).toBe('conflict');
+    expect(db.data.members.some((m) => m.id === 'mem_1')).toBe(true);
+
+    const demoteOwner = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org/members/mem_1',
+        headers: adminHeaders,
+        body: JSON.stringify({ role: 'member' }),
+      },
+      db
+    );
+    expect(demoteOwner.status).toBe(409);
+    expect(db.data.members.find((m) => m.id === 'mem_1')?.role).toBe('owner');
+  });
+
+  it('enforces active org membership in resolveAuth() as defense in depth', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const adminHeaders = await loginDemo(db);
+
+    const signupRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Bob Builder',
+          email: 'bob@acme.dev',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    const { token: bobToken } = JSON.parse(signupRes.body as string);
+    const bobMember = db.data.members.find((m) => m.email === 'bob@acme.dev')!;
+
+    // Deactivate Bob's membership without deleting his session
+    const patchRes = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: `/api/v1/org/members/${bobMember.id}`,
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'suspended' }),
+      },
+      db
+    );
+    expect(patchRes.status).toBe(200);
+
+    const meRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: `Bearer ${bobToken}` },
+      },
+      db
+    );
+    expect(meRes.status).toBe(401);
+    expect(JSON.parse(meRes.body as string).error.code).toBe('unauthorized');
+  });
+
+  it('persists stitch build in one save() and isolates webhook metadata persistence', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/webhooks',
+        headers: authHeaders,
+        body: JSON.stringify({
+          url: 'https://hooks.example.com/build-ready',
+          events: ['build.ready'],
+          dryRun: true,
+        }),
+      },
+      db
+    );
+
+    const saveSpy = vi.spyOn(db, 'save');
+    const stitchRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_3/stitch',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    expect(stitchRes.status).toBe(201);
+    // 1st save: build + project + audit; 2nd save: isolated webhook metadata transaction
+    expect(saveSpy).toHaveBeenCalledTimes(2);
+    expect(db.data.webhooks[0].lastDeliveryAt).toBeTruthy();
+    expect(db.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
+
+    // If webhook metadata save() fails, the committed build is NOT rolled back
+    db.data.webhooks[0].lastDeliveryAt = null;
+    db.data.webhooks[0].lastSignature = null;
+    saveSpy.mockClear();
+    let callCount = 0;
+    saveSpy.mockImplementation(() => {
+      callCount += 1;
+      if (callCount === 2) {
+        throw new Error('EIO: webhook metadata write failed');
+      }
+    });
+
+    const stitchRes2 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_3/stitch',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    expect(stitchRes2.status).toBe(201);
+    const build2 = JSON.parse(stitchRes2.body as string);
+    expect(db.data.builds.some((b) => b.id === build2.id)).toBe(true);
+    // Failed webhook transaction rolled back its own metadata fields
+    expect(db.data.webhooks[0].lastDeliveryAt).toBeNull();
+    expect(db.data.webhooks[0].lastSignature).toBeNull();
+  });
+});

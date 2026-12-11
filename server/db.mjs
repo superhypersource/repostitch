@@ -234,6 +234,8 @@ export function createSeedState() {
  * File-backed (or in-memory) database store with atomic disk writes.
  */
 export class RepoStitchDb {
+  #txDepth = 0;
+
   constructor(options = {}) {
     this.inMemory = Boolean(options.inMemory);
     this.filePath =
@@ -265,15 +267,44 @@ export class RepoStitchDb {
   }
 
   save() {
-    if (this.inMemory) return;
+    if (this.inMemory || this.#txDepth > 0) return;
     const dir = path.dirname(this.filePath);
     fs.mkdirSync(dir, { recursive: true });
     const tmpPath = `${this.filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
-    fs.renameSync(tmpPath, this.filePath);
+    try {
+      fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
+      fs.renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpPath)) {
+          fs.unlinkSync(tmpPath);
+        }
+      } catch {
+        // Ignore temp file cleanup errors so the original I/O failure propagates
+      }
+      throw err;
+    }
   }
 
-  appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
+  transaction(fn) {
+    const snapshot = structuredClone(this.data);
+    const prevDepth = this.#txDepth;
+    this.#txDepth = prevDepth + 1;
+    try {
+      const result = fn(this.data);
+      this.#txDepth = prevDepth;
+      if (prevDepth === 0) {
+        this.save();
+      }
+      return result;
+    } catch (err) {
+      this.#txDepth = prevDepth;
+      this.data = snapshot;
+      throw err;
+    }
+  }
+
+  appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }, options = {}) {
     const entry = {
       id: uid('aud'),
       actor,
@@ -287,7 +318,9 @@ export class RepoStitchDb {
     if (this.data.audit.length > 500) {
       this.data.audit.length = 500;
     }
-    this.save();
+    if (!options.deferSave && this.#txDepth === 0) {
+      this.save();
+    }
     return entry;
   }
 }
