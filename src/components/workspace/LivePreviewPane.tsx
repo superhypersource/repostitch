@@ -9,6 +9,7 @@ import {
   getOrBuildRepoDossier,
 } from '../../services/slashGraphDossier';
 import { useShallow } from 'zustand/react/shallow';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -91,6 +92,12 @@ export function LivePreviewPane() {
   const [copiedContract, setCopiedContract] = useState(false);
   const [copiedDossier, setCopiedDossier] = useState(false);
   const [copiedArchitecture, setCopiedArchitecture] = useState(false);
+  const [copyFallback, setCopyFallback] = useState<{
+    drawer: 'contract' | 'dossier' | 'architecture';
+    label: string;
+    text: string;
+    error: string;
+  } | null>(null);
   const [refinePrompt, setRefinePrompt] = useState('');
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
@@ -130,31 +137,54 @@ export function LivePreviewPane() {
     swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? [];
 
   const handleCopyContract = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(designContract, null, 2));
-    } catch {
-      // ignore
+    const text = JSON.stringify(designContract, null, 2);
+    const result = await copyTextToClipboard(text);
+    if (!result.ok) {
+      setCopiedContract(false);
+      setCopyFallback({
+        drawer: 'contract',
+        label: 'Design Contract JSON',
+        text,
+        error: result.error ?? 'Could not copy to clipboard. Copy the JSON below manually.',
+      });
+      return;
     }
+    setCopyFallback((prev) => (prev?.drawer === 'contract' ? null : prev));
     setCopiedContract(true);
     setTimeout(() => setCopiedContract(false), 1600);
   };
 
   const handleCopyDossier = async () => {
-    try {
-      await navigator.clipboard.writeText(combinedDossierSummary);
-    } catch {
-      // ignore
+    const result = await copyTextToClipboard(combinedDossierSummary);
+    if (!result.ok) {
+      setCopiedDossier(false);
+      setCopyFallback({
+        drawer: 'dossier',
+        label: 'Architecture Dossier',
+        text: combinedDossierSummary,
+        error: result.error ?? 'Could not copy to clipboard. Copy the dossier below manually.',
+      });
+      return;
     }
+    setCopyFallback((prev) => (prev?.drawer === 'dossier' ? null : prev));
     setCopiedDossier(true);
     setTimeout(() => setCopiedDossier(false), 1600);
   };
 
   const handleCopyArchitecture = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(liveProjectArchitecture, null, 2));
-    } catch {
-      // ignore
+    const text = JSON.stringify(liveProjectArchitecture, null, 2);
+    const result = await copyTextToClipboard(text);
+    if (!result.ok) {
+      setCopiedArchitecture(false);
+      setCopyFallback({
+        drawer: 'architecture',
+        label: 'Live Project Architecture JSON',
+        text,
+        error: result.error ?? 'Could not copy to clipboard. Copy the JSON below manually.',
+      });
+      return;
     }
+    setCopyFallback((prev) => (prev?.drawer === 'architecture' ? null : prev));
     setCopiedArchitecture(true);
     setTimeout(() => setCopiedArchitecture(false), 1600);
   };
@@ -840,6 +870,35 @@ export function LivePreviewPane() {
               </button>
             </div>
 
+            {copyFallback?.drawer === 'contract' && (
+              <div
+                role="alert"
+                className="p-2.5 rounded bg-error/10 border border-error/50 flex flex-col gap-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-mono text-[11px] text-error">
+                    Copy failed: {copyFallback.error}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCopyFallback(null)}
+                    aria-label="Dismiss copy notice"
+                    className="text-on-surface-muted hover:text-on-surface shrink-0"
+                  >
+                    ×
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={3}
+                  aria-label={`Manual copy: ${copyFallback.label}`}
+                  value={copyFallback.text}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full rounded bg-background border border-outline-strong px-2 py-1 font-mono text-[10px] text-on-surface select-all focus:outline-none focus:border-primary resize-none"
+                />
+              </div>
+            )}
+
             {/* Palette Swatches */}
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(designContract.paletteTokens).map(([key, hex]) => (
@@ -904,6 +963,35 @@ export function LivePreviewPane() {
                 {copiedDossier ? 'Copied!' : 'Copy Dossier'}
               </button>
             </div>
+
+            {copyFallback?.drawer === 'dossier' && (
+              <div
+                role="alert"
+                className="p-2.5 rounded bg-error/10 border border-error/50 flex flex-col gap-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-mono text-[11px] text-error">
+                    Copy failed: {copyFallback.error}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCopyFallback(null)}
+                    aria-label="Dismiss copy notice"
+                    className="text-on-surface-muted hover:text-on-surface shrink-0"
+                  >
+                    ×
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={3}
+                  aria-label={`Manual copy: ${copyFallback.label}`}
+                  value={copyFallback.text}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full rounded bg-background border border-outline-strong px-2 py-1 font-mono text-[10px] text-on-surface select-all focus:outline-none focus:border-primary resize-none"
+                />
+              </div>
+            )}
 
             {/* 4-Zone Architecture Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1056,6 +1144,35 @@ export function LivePreviewPane() {
                 {copiedArchitecture ? 'Copied!' : 'Copy Arch JSON'}
               </button>
             </div>
+
+            {copyFallback?.drawer === 'architecture' && (
+              <div
+                role="alert"
+                className="p-2.5 rounded bg-error/10 border border-error/50 flex flex-col gap-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-mono text-[11px] text-error">
+                    Copy failed: {copyFallback.error}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCopyFallback(null)}
+                    aria-label="Dismiss copy notice"
+                    className="text-on-surface-muted hover:text-on-surface shrink-0"
+                  >
+                    ×
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={3}
+                  aria-label={`Manual copy: ${copyFallback.label}`}
+                  value={copyFallback.text}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full rounded bg-background border border-outline-strong px-2 py-1 font-mono text-[10px] text-on-surface select-all focus:outline-none focus:border-primary resize-none"
+                />
+              </div>
+            )}
 
             {/* Project Tree & Repo-to-Role Wiring */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

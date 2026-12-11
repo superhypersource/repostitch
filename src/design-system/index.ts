@@ -90,6 +90,10 @@ export {
   type DialogProps,
   type DialogSectionProps,
 } from './components/Dialog';
+export {
+  ConfirmDialog,
+  type ConfirmDialogProps,
+} from './components/ConfirmDialog';
 
 // Layout & typography
 export {

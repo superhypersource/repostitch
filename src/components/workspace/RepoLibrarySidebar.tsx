@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'r
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
+import { ConfirmDialog } from '../../design-system';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
 
 const TRENDING_REPOS: RepoItem[] = [
@@ -58,6 +59,7 @@ export function RepoLibrarySidebar() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const filteredRepos = useMemo(() => {
     const sourceList =
@@ -305,7 +307,7 @@ export function RepoLibrarySidebar() {
           <button
             type="button"
             disabled={workspaceRepos.length === 0}
-            onClick={clearCanvasRepos}
+            onClick={() => setConfirmClearOpen(true)}
             title="Clear all repository nodes from canvas"
             className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
           >
@@ -339,6 +341,18 @@ export function RepoLibrarySidebar() {
           <span>{importing ? 'Importing...' : 'Import from GitHub'}</span>
         </button>
       </div>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        onClose={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          clearCanvasRepos();
+          setConfirmClearOpen(false);
+        }}
+        title="Clear all canvas repositories?"
+        description={`This removes all ${workspaceRepos.length} repository ${workspaceRepos.length === 1 ? 'node' : 'nodes'} and their connections from your current canvas. You can re-import repositories later, but unsaved layout changes will be lost.`}
+        confirmLabel="Clear canvas"
+      />
     </aside>
   );
 }

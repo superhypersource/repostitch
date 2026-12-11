@@ -5,6 +5,7 @@ import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
 import { LivePreviewPane } from '../components/workspace/LivePreviewPane';
+import { GitHubRecoveryBanner } from '../components/workspace/GitHubRecoveryBanner';
 import { InspectorModal } from '../components/modals/InspectorModal';
 import { ExportShareModal } from '../components/modals/ExportShareModal';
 import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
@@ -35,6 +36,9 @@ export function WorkspacePage() {
     webContainerStatus,
     webContainerPhase,
     githubUser,
+    githubNotice,
+    dismissGitHubNotice,
+    retryGitHubNotice,
     geminiApiKey,
     openRouterApiKey,
     llmProvider,
@@ -61,6 +65,9 @@ export function WorkspacePage() {
       webContainerStatus: s.webContainerStatus,
       webContainerPhase: s.webContainerPhase,
       githubUser: s.githubUser,
+      githubNotice: s.githubNotice,
+      dismissGitHubNotice: s.dismissGitHubNotice,
+      retryGitHubNotice: s.retryGitHubNotice,
       geminiApiKey: s.geminiApiKey,
       openRouterApiKey: s.openRouterApiKey,
       llmProvider: s.llmProvider,
@@ -301,6 +308,15 @@ export function WorkspacePage() {
           </button>
         </div>
       </header>
+
+      {githubNotice && (
+        <GitHubRecoveryBanner
+          notice={githubNotice}
+          onRetry={() => void retryGitHubNotice()}
+          onReconnect={openGitHubModal}
+          onDismiss={dismissGitHubNotice}
+        />
+      )}
 
       {/* Main 3-Pane Workspace */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">

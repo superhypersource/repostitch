@@ -19,6 +19,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   Dialog,
   Input,
   Mono,
@@ -115,6 +116,7 @@ function AccountTab() {
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [saved, setSaved] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   if (!user) return null;
 
@@ -180,21 +182,31 @@ function AccountTab() {
           <Button
             variant="danger"
             size="sm"
-            onClick={() => {
-              try {
-                localStorage.removeItem('repostitch.auth.v1');
-                localStorage.removeItem('repostitch.org.v1');
-              } catch {
-                /* ignore */
-              }
-              window.location.href = '/';
-            }}
+            onClick={() => setConfirmResetOpen(true)}
           >
             Reset demo data
           </Button>
           <Mono className="text-[11px]">Removes local account, org and audit data.</Mono>
         </div>
       </SectionCard>
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        onConfirm={() => {
+          setConfirmResetOpen(false);
+          try {
+            localStorage.removeItem('repostitch.auth.v1');
+            localStorage.removeItem('repostitch.org.v1');
+          } catch {
+            /* ignore */
+          }
+          window.location.href = '/';
+        }}
+        title="Reset demo data?"
+        description="This permanently clears your local account, organization, projects, and audit history from this browser and returns you to the home page. This action cannot be undone."
+        confirmLabel="Reset demo data"
+      />
     </div>
   );
 }
@@ -207,6 +219,7 @@ function TeamTab() {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('member');
   const [error, setError] = useState<string | null>(null);
+  const [pendingRemoveMember, setPendingRemoveMember] = useState<Member | null>(null);
 
   const seatLimit = getLimit(org.plan, 'seats');
   const seatBlock = checkSeatLimit(org.plan, members.length);
@@ -299,7 +312,7 @@ function TeamTab() {
                           Suspend
                         </Button>
                       )}
-                      <Button variant="ghost" size="sm" onClick={() => removeMember(m.id)}>
+                      <Button variant="ghost" size="sm" onClick={() => setPendingRemoveMember(m)}>
                         Remove
                       </Button>
                     </div>
@@ -352,6 +365,23 @@ function TeamTab() {
           />
         </div>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(pendingRemoveMember)}
+        onClose={() => setPendingRemoveMember(null)}
+        onConfirm={() => {
+          if (!pendingRemoveMember) return;
+          removeMember(pendingRemoveMember.id);
+          setPendingRemoveMember(null);
+        }}
+        title={pendingRemoveMember ? `Remove "${pendingRemoveMember.name}"?` : 'Remove team member?'}
+        description={
+          pendingRemoveMember
+            ? `This removes ${pendingRemoveMember.name} (${pendingRemoveMember.email}) from ${org.name} and immediately revokes their workspace access.`
+            : ''
+        }
+        confirmLabel="Remove member"
+      />
     </div>
   );
 }
@@ -643,6 +673,7 @@ function AuditTab() {
   const { audit, clearAudit } = useOrgStore();
   const [severity, setSeverity] = useState<'all' | 'info' | 'warning' | 'critical'>('all');
   const [query, setQuery] = useState('');
+  const [confirmClearAuditOpen, setConfirmClearAuditOpen] = useState(false);
 
   const filtered = audit.filter((e) => {
     if (severity !== 'all' && e.severity !== severity) return false;
@@ -659,7 +690,7 @@ function AuditTab() {
         title="Audit log"
         description="Retained for 90 days on Team, unlimited on Enterprise."
         actions={
-          <Button variant="danger" size="sm" onClick={clearAudit} disabled={audit.length === 0}>
+          <Button variant="danger" size="sm" onClick={() => setConfirmClearAuditOpen(true)} disabled={audit.length === 0}>
             Clear log
           </Button>
         }
@@ -727,6 +758,18 @@ function AuditTab() {
           </table>
         </div>
       </SectionCard>
+
+      <ConfirmDialog
+        open={confirmClearAuditOpen}
+        onClose={() => setConfirmClearAuditOpen(false)}
+        onConfirm={() => {
+          clearAudit();
+          setConfirmClearAuditOpen(false);
+        }}
+        title="Clear audit log?"
+        description={`This permanently removes all ${audit.length} recorded security and activity ${audit.length === 1 ? 'event' : 'events'} from this workspace. This action cannot be undone.`}
+        confirmLabel="Clear audit log"
+      />
     </div>
   );
 }
