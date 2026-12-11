@@ -101,7 +101,7 @@ export function WorkspacePage() {
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
       {/* Top Toolbar (48px height) */}
-      <header className="h-12 shrink-0 border-b border-outline bg-surface-muted px-gutter-md flex items-center justify-between gap-gutter-md z-30">
+      <header className="h-12 shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-gutter-md flex items-center justify-between gap-gutter-md z-30">
         {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
         <div className="flex items-center gap-gutter-sm min-w-0">
           <Link

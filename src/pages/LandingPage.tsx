@@ -362,30 +362,34 @@ export function LandingPage() {
 
       <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 focus:outline-none">
         {/* 2. Hero + studio entry bar */}
-        <section className="pt-14 pb-10">
+        <section className="pt-14 pb-12">
           <Container className="flex flex-col items-center gap-gutter-lg">
-            <div className="mx-auto flex flex-col items-center gap-gutter-sm text-center max-w-2xl framer-reveal">
-              <Badge variant="outline" tone="secondary" icon={<StatusDot tone="secondary" pulse />}>
-                Full-Stack Open Source · Live Browser Studio
+            <div className="mx-auto flex flex-col items-center gap-gutter-sm text-center max-w-3xl framer-reveal">
+              <Badge variant="soft" tone="success" icon={<StatusDot tone="success" pulse />}>
+                WebContainer v2 · Zero-Backend Live Runtime
               </Badge>
               <Display>
-                Stitch open-source repos into one live frontend.
+                Stitch open-source repos into{' '}
+                <span className="bg-gradient-to-r from-on-background via-primary to-secondary bg-clip-text text-transparent">
+                  one live frontend.
+                </span>
               </Display>
-              <Body className="text-body-lg max-w-xl text-pretty">
-                Describe what you want to build or paste GitHub repos and sheets, pick a visual
-                aesthetic, and run the combined product live in your browser.
+              <Body className="text-body-lg max-w-2xl text-pretty">
+                Mount multiple GitHub repositories or sheets into a browser-native WebContainer with
+                AST-level component stitching, visual aesthetic presets, and instant Vite HMR.
               </Body>
             </div>
 
-            {/* Studio entry bar */}
+            {/* Elevated Hero Command Studio Card */}
             <div className="w-full max-w-4xl mx-auto relative mt-2 text-left">
               <div
-                className="pointer-events-none absolute -inset-px rounded-lg bg-gradient-to-r from-primary/35 via-secondary/25 to-primary/35 opacity-60 blur-[1px]"
+                className="pointer-events-none absolute -inset-px rounded-xl bg-gradient-to-r from-primary/35 via-secondary/25 to-primary/35 opacity-60 blur-[1px]"
                 aria-hidden="true"
               />
-              <div className="relative rounded-lg bg-surface/90 backdrop-blur-md border border-outline-strong p-3.5 flex flex-col gap-3 shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
+              <div className="relative rounded-xl studio-glass border border-outline-strong p-4 md:p-5 flex flex-col gap-3.5 shadow-[0_24px_72px_rgba(0,0,0,0.6)]">
+                <div className="pointer-events-none absolute inset-x-8 top-0 h-px studio-top-highlight" aria-hidden="true" />
                 {/* Row 1: prompt */}
-                <div className="flex flex-col gap-2 px-2 py-2 rounded bg-background/60 border border-outline">
+                <div className="flex flex-col gap-2 px-3 py-2.5 rounded-lg bg-background/70 border border-outline focus-within:border-primary/70 transition-colors">
                   <div className="flex items-center gap-2">
                     <span className="hidden sm:inline text-primary shrink-0" aria-hidden="true">
                       <SparklesIcon className="w-[18px] h-[18px]" />
@@ -427,9 +431,12 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                {/* Row 2: repos + actions */}
+                {/* Row 2: mounted repos + actions */}
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 pt-2 border-t border-outline/60">
-                  <div className="flex-1 flex flex-wrap items-center gap-2 px-2 py-1 rounded bg-background/40 border border-outline/60">
+                  <div className="flex-1 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-elevated/60 border border-outline focus-within:border-primary/70">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted mr-0.5">
+                      Mounted:
+                    </span>
                     {landingRepos.map((slug, idx) => (
                       <Chip
                         key={slug}
@@ -471,8 +478,9 @@ export function LandingPage() {
                       size="md"
                       onClick={() => handleLaunchWorkspace(true)}
                       endIcon={<ArrowRightIcon />}
+                      className="shadow-[0_0_24px_rgba(139,92,246,0.45)]"
                     >
-                      Generate &amp; preview
+                      Stitch &amp; Preview
                     </Button>
                   </div>
                 </div>
@@ -514,10 +522,10 @@ export function LandingPage() {
           </Container>
         </section>
 
-        {/* 3. Live preview */}
+        {/* 3. Framed 3-Pane Architecture Showcase */}
         <Section id="preview" className="pt-0 pb-20">
           <Container>
-            <div className="rounded-lg border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.6)]">
+            <div className="rounded-xl border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-surface/80">
               {/* Window chrome */}
               <div className="px-gutter-md py-2.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-gutter-md">
                 <div className="flex items-center gap-2">
@@ -525,10 +533,14 @@ export function LandingPage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
                   <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
                   <Mono className="ml-2 text-mono-sm">
-                    Live sandbox · {DESIGN_PRESETS[selectedPreset].name}
+                    repostitch-studio · {DESIGN_PRESETS[selectedPreset].name}
                   </Mono>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
+                  <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-[11px] text-success">
+                    <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
+                    Vite HMR · Live
+                  </span>
                   <div className="flex items-center p-0.5 rounded bg-surface border border-outline" role="tablist" aria-label="Preview surface">
                     {(
                       [
@@ -561,57 +573,76 @@ export function LandingPage() {
 
               {/* Canvas + embedded UI */}
               <div className="canvas-dot-grid p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative text-left">
-                <div className="lg:col-span-4 flex flex-col justify-center gap-3 relative z-10">
-                  {previewRepos.slice(0, 3).map((repo, idx) => (
-                    <Card
-                      key={repo.id}
-                      variant="elevated"
-                      padding="sm"
-                      className="p-3.5 shadow-[0_0_20px_rgba(139,92,246,0.08)]"
-                    >
-                      <CardHeader>
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${idx % 2 === 0 ? 'bg-primary' : 'bg-secondary'}`}
-                            aria-hidden="true"
-                          />
-                          <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
-                        </div>
-                        <span className="font-mono text-[10px] text-secondary shrink-0">{repo.framework}</span>
-                      </CardHeader>
-                      <CardDescription lines={2} className="mt-1.5">
-                        {repo.description}
-                      </CardDescription>
-                    </Card>
-                  ))}
+                <div className="lg:col-span-4 flex flex-col justify-between gap-3 relative z-10">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-muted">
+                      Repo Library
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] text-secondary">
+                      AST Graph · Synced
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-2.5 flex-1 justify-center">
+                    {previewRepos.slice(0, 3).map((repo, idx) => (
+                      <Card
+                        key={repo.id}
+                        variant="elevated"
+                        padding="sm"
+                        className="p-3.5 shadow-[0_0_20px_rgba(139,92,246,0.08)] border-l-2"
+                        style={{
+                          borderLeftColor: idx % 2 === 0 ? '#8B5CF6' : '#06B6D4',
+                        }}
+                      >
+                        <CardHeader>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${idx % 2 === 0 ? 'bg-primary' : 'bg-secondary'}`}
+                              aria-hidden="true"
+                            />
+                            <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
+                          </div>
+                          <span className="font-mono text-[10px] text-secondary shrink-0">{repo.framework}</span>
+                        </CardHeader>
+                        <CardDescription lines={2} className="mt-1.5">
+                          {repo.description}
+                        </CardDescription>
+                      </Card>
+                    ))}
+                  </div>
                   <Button
                     variant="secondary"
                     size="md"
                     fullWidth
                     onClick={() => handleLaunchWorkspace(true)}
-                    className="mt-2"
+                    className="mt-1"
                     endIcon={<ArrowRightIcon />}
                   >
                     Open full studio
                   </Button>
                 </div>
 
-                {/* Live iframe preview */}
-                <div className="lg:col-span-8 rounded-md bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[480px]">
+                {/* Live iframe preview + WebContainer console footer */}
+                <div className="lg:col-span-8 rounded-lg bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[480px]">
                   <iframe
                     key={`${selectedPreset}-${previewSurface}-${previewRepos.map((r) => r.slug).join(',')}-${promptInput}`}
                     srcDoc={liveLandingPreviewHtml}
                     title="RepoStitch interactive preview"
                     sandbox="allow-scripts allow-forms allow-modals"
-                    className="w-full h-full flex-1 border-0 bg-background min-h-[480px]"
+                    className="w-full h-full flex-1 border-0 bg-background min-h-[440px]"
                   />
+                  <div className="px-3 py-2 border-t border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                    <span className="text-on-surface-muted">
+                      <span className="text-secondary">~/repostitch</span> $ npm run dev
+                    </span>
+                    <span className="text-success">[vite] hmr ready · {previewRepos.length} modules stitched</span>
+                  </div>
                 </div>
               </div>
             </div>
           </Container>
         </Section>
 
-        {/* 4. Open design principles */}
+        {/* 4. Open design principles (4-column Capabilities Strip) */}
         <Section className="pt-0 pb-20">
           <Container>
             <SectionHeader
@@ -619,10 +650,10 @@ export function LandingPage() {
               title="Built in the open, from tokens to runtime."
               description="A landing page you can inspect, a design system you can fork, and a runtime that ships entirely in the browser."
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md p-5 rounded-xl bg-surface/75 border border-outline">
               {PRINCIPLES.map((p) => (
-                <Card key={p.title} variant="minimal" padding="lg" className="flex flex-col gap-3">
-                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-sm bg-surface border border-outline-strong text-primary">
+                <Card key={p.title} variant="minimal" padding="md" className="flex flex-col gap-3 framer-card-hover hover:border-outline-strong">
+                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-surface-elevated border border-outline-strong text-primary">
                     {p.icon}
                   </span>
                   <Title className="text-title-md text-on-surface">{p.title}</Title>
@@ -672,7 +703,7 @@ export function LandingPage() {
                   key={tpl.title}
                   variant="action"
                   padding="lg"
-                  className="h-full justify-between gap-4"
+                  className="h-full justify-between gap-4 framer-card-hover hover:border-primary/50"
                   footer={
                     <CardFooter>
                       <Mono className="tabular-nums">{tpl.meta}</Mono>

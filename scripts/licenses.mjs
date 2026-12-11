@@ -51,7 +51,7 @@ async function main() {
   const lines = [
     '# Third-Party Notices',
     '',
-    `Generated ${new Date().toISOString().slice(0, 10)} from installed packages.`,
+    'Generated from `package-lock.json` by `npm run licenses`.',
     '',
     'RepoStitch itself is MIT licensed. The following dependencies retain their',
     'own licenses. This file is informational; each package ships its full text.',

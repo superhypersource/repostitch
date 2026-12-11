@@ -76,22 +76,26 @@ export function SiteHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-outline bg-background/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-outline bg-surface/85 backdrop-blur-md">
       <Container className="h-16 flex items-center justify-between gap-gutter-md">
         <Link
           to="/"
           className="inline-flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           aria-label="RepoStitch home"
         >
-          <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]">
+          <span className="w-8 h-8 rounded-lg bg-surface-elevated border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)] relative overflow-hidden">
+            <span className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/20 to-secondary/15" aria-hidden="true" />
             <RepoStitchLogo size={18} />
           </span>
-          <span className="font-headline text-title-md text-on-background tracking-tight">RepoStitch</span>
+          <span className="font-headline text-title-md text-on-background tracking-tight font-bold">RepoStitch</span>
         </Link>
 
         <nav aria-label="Primary" className="hidden lg:flex items-center gap-gutter-lg">
-          {NAV_LINKS.map((link) =>
-            isHashLink(link.to) ? (
+          {NAV_LINKS.map((link) => {
+            const active =
+              !isHashLink(link.to) &&
+              (location.pathname === link.to || location.pathname.startsWith(`${link.to}/`));
+            return isHashLink(link.to) ? (
               <a
                 key={link.label}
                 href={link.to}
@@ -107,12 +111,16 @@ export function SiteHeader() {
               <Link
                 key={link.label}
                 to={link.to}
-                className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
+                className={`font-label text-label-lg transition-colors whitespace-nowrap pb-0.5 ${
+                  active
+                    ? 'text-primary border-b-2 border-primary'
+                    : 'text-on-surface-muted hover:text-on-background'
+                }`}
               >
                 {link.label}
               </Link>
-            )
-          )}
+            );
+          })}
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -193,8 +201,13 @@ export function SiteHeader() {
               <Button variant="ghost" size="sm" onClick={() => navigate('/login')} className="hidden sm:inline-flex">
                 Sign in
               </Button>
-              <Button variant="primary" size="sm" onClick={() => navigate('/signup')}>
-                Start free
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => navigate('/workspace')}
+                className="shadow-[0_0_20px_rgba(139,92,246,0.35)]"
+              >
+                Launch Canvas →
               </Button>
             </>
           )}

@@ -10,6 +10,9 @@
 
 RepoStitch lets frontend engineers, OSS maintainers, and AI builders paste any GitHub repository URLs, inspect detected `.tsx`/`.jsx` components, wire them onto an interactive node canvas, and run the combined Vite + React + Tailwind app directly inside the browser via [`@webcontainer/api`](https://webcontainers.io/).
 
+**Canonical repository:** [`superhypersource/repostitch`](https://github.com/superhypersource/repostitch)  
+**Live demo:** [superhypersource.github.io/repostitch](https://superhypersource.github.io/repostitch/)
+
 ---
 
 ## Architecture Overview
