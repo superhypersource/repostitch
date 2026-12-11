@@ -22,7 +22,7 @@ export function ChangelogPage() {
         description="We publish what changed, why it matters, and the security notes — no vague “performance improvements”."
         actions={
           <a
-            href="https://github.com"
+            href="https://github.com/superhypersource/repostitch"
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-2 px-4 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md hover:border-primary transition-colors"

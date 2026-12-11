@@ -1,5 +1,6 @@
 # RepoStitch
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-8B5CF6?style=flat-square&logo=github)](https://superhypersource.github.io/repostitch/)
 [![Vite](https://img.shields.io/badge/Vite-6.x-8B5CF6?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![React](https://img.shields.io/badge/React-18-06B6D4?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -11,7 +12,11 @@
 RepoStitch lets frontend engineers, OSS maintainers, and AI builders paste any GitHub repository URLs, inspect detected `.tsx`/`.jsx` components, wire them onto an interactive node canvas, and run the combined Vite + React + Tailwind app directly inside the browser via [`@webcontainer/api`](https://webcontainers.io/).
 
 **Canonical repository:** [`superhypersource/repostitch`](https://github.com/superhypersource/repostitch)  
-**Live demo:** [superhypersource.github.io/repostitch](https://superhypersource.github.io/repostitch/)
+**Live studio:** [superhypersource.github.io/repostitch](https://superhypersource.github.io/repostitch/)
+
+<div align="center">
+  <img src="./docs/stitch-studio-preview.png" alt="RepoStitch v2 — Obsidian Studio & Canvas Stitch Preview" width="900" />
+</div>
 
 ---
 
@@ -42,7 +47,8 @@ The UI is built on a token-first, open design system:
 - **Tokens** — `design-tokens.json` (canonical), `src/design-system/tokens.ts` (typed runtime), and `tailwind.config.js` (utilities).
 - **Primitives** — `src/design-system/components/*` (`Button`, `Card`, `Chip`, `Input`, `Badge`, `Dialog`, layout + typography).
 - **Public API** — import from `src/design-system`.
-- **Living style guide** — run the app and visit [`/design`](http://localhost:5173/design) to inspect every token and component.
+- **Living style guide** — open [`/design`](https://superhypersource.github.io/repostitch/design) (or `http://localhost:5173/design` locally) to inspect every token and component.
+- **Stitch Design System** — synced with Google Stitch (`Obsidian DevTool Studio` / `repostitch_design_system.md`).
 - **Documentation** — [`docs/design-system.md`](./docs/design-system.md).
 
 The landing page and workspace consume the same primitives, so the visual language stays consistent and accessible (focus rings, ARIA roles, keyboard-operable chips, focus-trapped dialogs, reduced-motion support).
@@ -181,7 +187,7 @@ npm run assets      # rasterize og/icon PNGs from public/*.svg
 npm run licenses    # generate THIRD_PARTY_NOTICES.md
 ```
 
-CI runs typecheck, 60 unit tests, the production build, a license-notice check,
+CI runs typecheck, 60 unit tests across 11 suites, the production build, a license-notice check,
 and a container build on every push and pull request. CodeQL and dependency
 review run alongside.
 

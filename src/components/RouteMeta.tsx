@@ -125,7 +125,7 @@ function applyMeta(meta: PageMeta, pathname: string) {
   setMeta('meta[name="twitter:title"]', 'content', meta.title);
   setMeta('meta[name="twitter:description"]', 'content', meta.description);
 
-  const canonical = `https://repostitch.dev${pathname === '/' ? '/' : pathname}`;
+  const canonical = `https://superhypersource.github.io/repostitch${pathname === '/' ? '/' : pathname}`;
   setMeta('link[rel="canonical"]', 'href', canonical);
   setMeta('meta[property="og:url"]', 'content', canonical);
 }

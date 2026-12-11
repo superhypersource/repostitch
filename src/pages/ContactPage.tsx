@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { PageHero } from '../components/marketing/Marketing';
 import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
@@ -133,7 +133,7 @@ export function ContactPage() {
                 { icon: 'mail', label: 'hello@repostitch.dev', hint: 'General & sales' },
                 { icon: 'shield', label: 'security@repostitch.dev', hint: 'Vulnerability reports' },
                 { icon: 'briefcase', label: 'careers@repostitch.dev', hint: 'Hiring' },
-                { icon: 'terminal', label: 'github.com/repostitch', hint: 'Issues & PRs' },
+                { icon: 'terminal', label: 'github.com/superhypersource/repostitch', hint: 'Issues & PRs' },
               ].map((c) => (
                 <div key={c.label} className="flex items-start gap-2.5">
                   <span className="w-8 h-8 rounded bg-surface border border-outline text-on-surface-muted flex items-center justify-center shrink-0">
@@ -153,9 +153,9 @@ export function ContactPage() {
                 Skip the form and read the architecture, security posture and self-hosting guide first.
               </Body>
               <div className="flex flex-col gap-1.5">
-                <a href="/enterprise" className="font-label text-label-md text-secondary hover:underline">Enterprise overview →</a>
-                <a href="/security" className="font-label text-label-md text-secondary hover:underline">Security & compliance →</a>
-                <a href="/docs/self-hosting" className="font-label text-label-md text-secondary hover:underline">Self-hosting guide →</a>
+                <Link to="/enterprise" className="font-label text-label-md text-secondary hover:underline">Enterprise overview →</Link>
+                <Link to="/security" className="font-label text-label-md text-secondary hover:underline">Security & compliance →</Link>
+                <Link to="/docs/self-hosting" className="font-label text-label-md text-secondary hover:underline">Self-hosting guide →</Link>
               </div>
             </Card>
           </div>
