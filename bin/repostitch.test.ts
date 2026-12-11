@@ -82,6 +82,64 @@ describe('repostitch CLI security helpers', () => {
       const nullBuf = await nullZip.generateAsync({ type: 'nodebuffer' });
       await expect(extractZipBuffer(nullBuf, outDir)).rejects.toThrow(/unsafe archive entry path/i);
     });
+
+    it('rejects sibling-prefix absolute entries (<outDir>-sibling/canary.txt)', async () => {
+      const baseDir = createTempDir('repostitch-zip-abs-sibling-');
+      const outDir = path.join(baseDir, 'out');
+      const siblingEntry = `${outDir}-sibling/canary.txt`;
+
+      const zip = new JSZip();
+      zip.file('safe.txt', 'safe-marker\n');
+      zip.file(siblingEntry, 'zip-slip-marker\n');
+      const buf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      expect(fs.existsSync(siblingEntry)).toBe(false);
+      expect(fs.existsSync(path.join(outDir, 'safe.txt'))).toBe(false);
+    });
+
+    it('rejects absolute entry paths even when prefixed with outDir', async () => {
+      const baseDir = createTempDir('repostitch-zip-abs-inside-');
+      const outDir = path.join(baseDir, 'out');
+      const absInsideEntry = path.posix.join(path.resolve(outDir).replace(/\\/g, '/'), 'injected.txt');
+
+      const zip = new JSZip();
+      zip.file(absInsideEntry, 'injected');
+      const buf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      expect(fs.existsSync(path.join(outDir, 'injected.txt'))).toBe(false);
+    });
+
+    it('rejects backslash absolute and traversal paths while normalizing safe relative backslash paths', async () => {
+      const baseDir = createTempDir('repostitch-zip-backslash-');
+      const outDir = path.join(baseDir, 'out');
+
+      for (const unsafeEntry of [
+        '\\evil.txt',
+        '\\\\server\\share\\evil.txt',
+        'C:\\Windows\\evil.txt',
+        '..\\out-sibling\\canary.txt',
+        'nested\\..\\..\\out-sibling\\canary.txt',
+      ]) {
+        const unsafeZip = new JSZip();
+        unsafeZip.file(unsafeEntry, 'escaped');
+        const unsafeBuf = await unsafeZip.generateAsync({ type: 'nodebuffer' });
+        await expect(extractZipBuffer(unsafeBuf, outDir)).rejects.toThrow(
+          /escapes output directory/i
+        );
+      }
+
+      expect(fs.existsSync(path.join(baseDir, 'out-sibling', 'canary.txt'))).toBe(false);
+
+      const safeZip = new JSZip();
+      safeZip.file('sub\\nested\\file.txt', 'nested-ok\n');
+      const safeBuf = await safeZip.generateAsync({ type: 'nodebuffer' });
+      await extractZipBuffer(safeBuf, outDir);
+      expect(fs.readFileSync(path.join(outDir, 'sub', 'nested', 'file.txt'), 'utf8')).toBe(
+        'nested-ok\n'
+      );
+    });
   });
 
   describe('writeConfig', () => {
