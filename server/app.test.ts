@@ -446,4 +446,98 @@ describe('RepoStitch full-stack HTTP API', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('hashes and verifies API keys with async scrypt and indexed prefix lookup', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    try {
+      // Seeded demo API key authenticates via scrypt
+      const demoRes = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+        },
+        db
+      );
+      expect(demoRes.status).toBe(200);
+
+      // Unknown prefix is rejected
+      const badPrefixRes = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: 'Bearer rsk_live_unknown_token_value' },
+        },
+        db
+      );
+      expect(badPrefixRes.status).toBe(401);
+
+      // Matching prefix with wrong secret is rejected
+      const wrongSecretRes = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: 'Bearer rsk_live_demo_wrong_secret' },
+        },
+        db
+      );
+      expect(wrongSecretRes.status).toBe(401);
+
+      // Newly created API key stores a salted scrypt hash and stops working once revoked
+      const login = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/auth/login',
+          body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+        },
+        db
+      );
+      const sessionToken = JSON.parse(login.body as string).token;
+      const createRes = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/api-keys',
+          headers: { Authorization: `Bearer ${sessionToken}` },
+          body: JSON.stringify({ name: 'Scrypt Key', scopes: ['projects:read'] }),
+        },
+        db
+      );
+      expect(createRes.status).toBe(201);
+      const { data: createdKey, token: rawKey } = JSON.parse(createRes.body as string);
+      const storedKey = db.findApiKeyById(createdKey.id);
+      expect(storedKey?.tokenHash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+
+      const okRes = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: `Bearer ${rawKey}` },
+        },
+        db
+      );
+      expect(okRes.status).toBe(200);
+
+      const revokeRes = await dispatchApiRequest(
+        {
+          method: 'DELETE',
+          url: `/api/v1/api-keys/${createdKey.id}`,
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        },
+        db
+      );
+      expect(revokeRes.status).toBe(200);
+
+      const revokedRes = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: `Bearer ${rawKey}` },
+        },
+        db
+      );
+      expect(revokedRes.status).toBe(401);
+    } finally {
+      db.close();
+    }
+  });
 });

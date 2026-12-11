@@ -64,7 +64,7 @@ function publicUser(user) {
   };
 }
 
-function resolveAuth(headers, db) {
+async function resolveAuth(headers, db) {
   const rawAuth = headers?.authorization || headers?.Authorization || '';
   const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
@@ -72,8 +72,15 @@ function resolveAuth(headers, db) {
   if (!token) return null;
 
   if (token.startsWith('rsk_')) {
-    const hash = crypto.createHash('sha256').update(token).digest('hex');
-    const apiKey = db.findActiveApiKeyByTokenHash(hash);
+    const prefix = `${token.slice(0, 14)}…`;
+    const candidates = db.findActiveApiKeysByPrefix(prefix);
+    let apiKey = null;
+    for (const candidate of candidates) {
+      if (await verifyPasswordScrypt(token, candidate.tokenHash)) {
+        apiKey = candidate;
+        break;
+      }
+    }
     if (!apiKey) return null;
     db.touchApiKeyLastUsed(apiKey.id);
     const primaryUser = db.getPrimaryUser();
@@ -335,7 +342,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     return apiJson(200, { token, user: publicUser(user) });
   }
 
-  const auth = resolveAuth(headers, db);
+  const auth = await resolveAuth(headers, db);
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
@@ -652,11 +659,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         : ['projects:read', 'stitch:run'];
     if (!name) return apiError(422, 'validation_error', 'Key name is required.');
     const rawToken = `rsk_live_${crypto.randomBytes(18).toString('hex')}`;
+    const tokenHash = await hashPasswordScrypt(rawToken);
     const record = {
       id: uid('key'),
       name,
       prefix: `${rawToken.slice(0, 14)}…`,
-      tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      tokenHash,
       scopes,
       createdAt: new Date().toISOString(),
       lastUsedAt: null,

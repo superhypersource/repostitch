@@ -10,6 +10,10 @@ const scryptAsync = promisify(crypto.scrypt);
 const DEMO_PASSWORD_HASH =
   'a1b2c3d4e5f60718293a4b5c6d7e8f90:1fdcdf88d81885b426406b133f9994fe3b73d6e13842deee2cedb1cb2469844aeb1f67ba4104f659f451eb3b69b7f255c6c416a57e07b8e900c057bc40ad58d0';
 
+// Precomputed scrypt hash for the default seeded demo API key ("rsk_live_demo_ci_token").
+const DEMO_API_KEY_HASH =
+  'f0e1d2c3b4a5968778695a4b3c2d1e0f:e20732511a13e0ef9e3c72e0bd48420d4bc79ac3d42a1a000587a3b3759738125f39e22a8c0cd2e7234eaa8dcc034db885023ed06ec49eeeb8fba48f7fbeeb09';
+
 const AUDIT_RETENTION_LIMIT = 500;
 
 /**
@@ -198,8 +202,8 @@ export function createSeedState() {
       {
         id: 'key_1',
         name: 'CI / GitHub Actions',
-        prefix: 'rsk_live_7f2a',
-        tokenHash: crypto.createHash('sha256').update('rsk_live_demo_ci_token').digest('hex'),
+        prefix: 'rsk_live_demo_…',
+        tokenHash: DEMO_API_KEY_HASH,
         scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
         createdAt: daysAgo(40),
         lastUsedAt: daysAgo(0.5),
@@ -554,6 +558,7 @@ export class RepoStitchDb {
         sort_order INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_api_keys_token_hash ON api_keys(token_hash);
+      CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(prefix);
 
       CREATE TABLE IF NOT EXISTS audit (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -675,6 +680,9 @@ export class RepoStitchDb {
       listApiKeys: this.db.prepare('SELECT * FROM api_keys ORDER BY sort_order DESC, rowid ASC'),
       findActiveApiKeyByTokenHash: this.db.prepare(
         'SELECT * FROM api_keys WHERE revoked = 0 AND token_hash = ? LIMIT 1'
+      ),
+      findActiveApiKeysByPrefix: this.db.prepare(
+        'SELECT * FROM api_keys WHERE revoked = 0 AND prefix = ? ORDER BY sort_order DESC, rowid ASC'
       ),
       findApiKeyById: this.db.prepare('SELECT * FROM api_keys WHERE id = ?'),
       insertApiKey: this.db.prepare(`
@@ -1148,6 +1156,10 @@ export class RepoStitchDb {
 
   findActiveApiKeyByTokenHash(tokenHash) {
     return mapApiKeyRow(this.#stmts.findActiveApiKeyByTokenHash.get(tokenHash));
+  }
+
+  findActiveApiKeysByPrefix(prefix) {
+    return this.#stmts.findActiveApiKeysByPrefix.all(prefix).map(mapApiKeyRow);
   }
 
   findApiKeyById(id) {
