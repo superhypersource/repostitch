@@ -77,9 +77,163 @@ export const TEMPLATE_LIST = [
   },
 ];
 
-export function createSeedState() {
+export const CURRENT_SCHEMA_VERSION = 1;
+
+/**
+ * Ordered forward-only schema migrations keyed by source version (v -> v + 1).
+ * Each entry is a function `(state) => nextState` that returns a state object
+ * with `version === fromVersion + 1`.
+ */
+export const SCHEMA_MIGRATIONS = Object.freeze({});
+
+export const QUARANTINE_ENV_VAR = 'REPOSTITCH_DB_QUARANTINE_ON_CORRUPT';
+
+export class DatabaseLoadError extends Error {
+  constructor(code, message, { filePath, cause } = {}) {
+    super(message, cause ? { cause } : undefined);
+    this.name = 'DatabaseLoadError';
+    this.code = code;
+    this.filePath = filePath || null;
+  }
+}
+
+function isPlainObject(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseEnvBoolean(value) {
+  if (typeof value !== 'string') return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true' || normalized === 'yes';
+}
+
+function formatFileTimestamp(date = new Date()) {
+  return date.toISOString().replace(/[:.]/g, '-');
+}
+
+function resolveUniqueArtifactPath(filePath, tag) {
+  const timestamp = formatFileTimestamp();
+  const base = `${filePath}.${tag}.${timestamp}`;
+  if (!fs.existsSync(base)) {
+    return base;
+  }
+  return `${base}.${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function fsyncDirectoryBestEffort(dirPath) {
+  let dirFd = null;
+  try {
+    dirFd = fs.openSync(dirPath, 'r');
+    fs.fsyncSync(dirFd);
+  } catch {
+    // Some platforms/filesystems do not support fsync on directory descriptors.
+  } finally {
+    if (dirFd !== null) {
+      try {
+        fs.closeSync(dirFd);
+      } catch {
+        // Ignore close errors on best-effort directory fsync.
+      }
+    }
+  }
+}
+
+/**
+ * Write content to a temporary file in the same directory, flush it to disk
+ * with fsyncSync, and atomically rename it into place.
+ */
+function writeFileAtomically(targetPath, content) {
+  const dir = path.dirname(targetPath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${targetPath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  const payload = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8');
+  let fd = null;
+  try {
+    fd = fs.openSync(tmpPath, 'w', 0o600);
+    fs.writeFileSync(fd, payload);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    fs.renameSync(tmpPath, targetPath);
+    fsyncDirectoryBestEffort(dir);
+  } catch (err) {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close error while handling write/fsync failure.
+      }
+    }
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore cleanup errors.
+    }
+    throw err;
+  }
+}
+
+const REQUIRED_ARRAY_FIELDS = [
+  'users',
+  'members',
+  'projects',
+  'builds',
+  'apiKeys',
+  'audit',
+  'contacts',
+  'webhooks',
+];
+
+const REQUIRED_OBJECT_FIELDS = ['sessions', 'org'];
+
+function validateEnvelope(parsed, filePath) {
+  if (!isPlainObject(parsed)) {
+    throw new DatabaseLoadError(
+      'DB_INVALID_STRUCTURE',
+      `Database file "${filePath}" has invalid top-level structure: expected a JSON object. Restore a valid backup or set ${QUARANTINE_ENV_VAR}=1 to quarantine the damaged file and re-seed.`,
+      { filePath }
+    );
+  }
+  if (typeof parsed.version !== 'number' || !Number.isInteger(parsed.version) || parsed.version < 1) {
+    throw new DatabaseLoadError(
+      'DB_INVALID_STRUCTURE',
+      `Database file "${filePath}" has an invalid or missing schema "version" (expected a positive integer). Restore a valid backup or set ${QUARANTINE_ENV_VAR}=1 to quarantine the damaged file and re-seed.`,
+      { filePath }
+    );
+  }
+}
+
+function validateCurrentSchema(data, filePath) {
+  if (!isPlainObject(data)) {
+    throw new DatabaseLoadError(
+      'DB_INVALID_STRUCTURE',
+      `Database file "${filePath}" has invalid top-level structure: expected a JSON object. Restore a valid backup or set ${QUARANTINE_ENV_VAR}=1 to quarantine the damaged file and re-seed.`,
+      { filePath }
+    );
+  }
+  for (const field of REQUIRED_ARRAY_FIELDS) {
+    if (!Array.isArray(data[field])) {
+      throw new DatabaseLoadError(
+        'DB_INVALID_STRUCTURE',
+        `Database file "${filePath}" failed top-level structure validation: expected "${field}" to be an array. Restore a valid backup or set ${QUARANTINE_ENV_VAR}=1 to quarantine the damaged file and re-seed.`,
+        { filePath }
+      );
+    }
+  }
+  for (const field of REQUIRED_OBJECT_FIELDS) {
+    if (!isPlainObject(data[field])) {
+      throw new DatabaseLoadError(
+        'DB_INVALID_STRUCTURE',
+        `Database file "${filePath}" failed top-level structure validation: expected "${field}" to be an object. Restore a valid backup or set ${QUARANTINE_ENV_VAR}=1 to quarantine the damaged file and re-seed.`,
+        { filePath }
+      );
+    }
+  }
+}
+
+export function createSeedState(version = CURRENT_SCHEMA_VERSION) {
   return {
-    version: 1,
+    version,
     users: [
       {
         id: 'acct_demo',
@@ -231,7 +385,8 @@ export function createSeedState() {
 }
 
 /**
- * File-backed (or in-memory) database store with atomic disk writes.
+ * File-backed (or in-memory) database store with fail-fast validation,
+ * versioned forward-only migrations, quarantine recovery, and durable atomic writes.
  */
 export class RepoStitchDb {
   constructor(options = {}) {
@@ -240,37 +395,175 @@ export class RepoStitchDb {
       options.filePath ||
       process.env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
+    this.schemaVersion =
+      options.schemaVersion !== undefined ? options.schemaVersion : CURRENT_SCHEMA_VERSION;
+    if (!Number.isInteger(this.schemaVersion) || this.schemaVersion < 1) {
+      throw new Error(`Invalid schemaVersion: ${String(this.schemaVersion)}`);
+    }
+    this.migrations = options.migrations || SCHEMA_MIGRATIONS;
+    this.quarantineOnCorrupt =
+      options.quarantineOnCorrupt !== undefined
+        ? Boolean(options.quarantineOnCorrupt)
+        : parseEnvBoolean(process.env[QUARANTINE_ENV_VAR]);
+    this.lastBackupPath = null;
+    this.lastQuarantinePath = null;
     this.data = this.#load();
   }
 
-  #load() {
-    if (this.inMemory) {
-      return createSeedState();
-    }
-    try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 1) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Fall back to clean seed state if file is unreadable/corrupted
-    }
-    const seed = createSeedState();
+  #seedAndSave() {
+    const seed = createSeedState(this.schemaVersion);
     this.data = seed;
     this.save();
     return seed;
   }
 
+  #quarantineAndSeed(reasonError) {
+    const quarantinePath = resolveUniqueArtifactPath(this.filePath, 'quarantine');
+    try {
+      fs.renameSync(this.filePath, quarantinePath);
+      fsyncDirectoryBestEffort(path.dirname(quarantinePath));
+    } catch (renameErr) {
+      throw new DatabaseLoadError(
+        'DB_QUARANTINE_ERROR',
+        `Failed to quarantine damaged database file "${this.filePath}" to "${quarantinePath}": ${renameErr.message}`,
+        { filePath: this.filePath, cause: renameErr }
+      );
+    }
+    this.lastQuarantinePath = quarantinePath;
+    console.warn(
+      `[repostitch] Quarantined damaged database file "${this.filePath}" -> "${quarantinePath}" (${reasonError.code}: ${reasonError.message}). Creating fresh seed database.`
+    );
+    return this.#seedAndSave();
+  }
+
+  #migrate(parsed, rawBuffer) {
+    const fromVersion = parsed.version;
+    const toVersion = this.schemaVersion;
+
+    // Verify all forward-only migration steps exist before writing a backup or modifying state.
+    for (let v = fromVersion; v < toVersion; v += 1) {
+      if (typeof this.migrations[v] !== 'function') {
+        throw new DatabaseLoadError(
+          'DB_MIGRATION_ERROR',
+          `Cannot migrate database file "${this.filePath}" from schema version ${fromVersion} to ${toVersion}: missing migration step for version ${v} -> ${v + 1}. The existing file was left untouched.`,
+          { filePath: this.filePath }
+        );
+      }
+    }
+
+    // Create a timestamped backup copy of the exact existing bytes before applying any migration.
+    const backupPath = resolveUniqueArtifactPath(this.filePath, `v${fromVersion}.backup`);
+    try {
+      writeFileAtomically(backupPath, rawBuffer);
+    } catch (backupErr) {
+      throw new DatabaseLoadError(
+        'DB_BACKUP_ERROR',
+        `Failed to create pre-migration backup for "${this.filePath}" at "${backupPath}": ${backupErr.message}. Migration aborted and original file left untouched.`,
+        { filePath: this.filePath, cause: backupErr }
+      );
+    }
+    this.lastBackupPath = backupPath;
+
+    // Run ordered migrations on a deep copy so failures never mutate original data.
+    let current = structuredClone(parsed);
+    for (let v = fromVersion; v < toVersion; v += 1) {
+      const migrateStep = this.migrations[v];
+      let next;
+      try {
+        next = migrateStep(current);
+      } catch (migrationErr) {
+        throw new DatabaseLoadError(
+          'DB_MIGRATION_ERROR',
+          `Migration step ${v} -> ${v + 1} failed for "${this.filePath}": ${migrationErr.message}. Pre-migration backup preserved at "${backupPath}" and original file was left untouched.`,
+          { filePath: this.filePath, cause: migrationErr }
+        );
+      }
+      if (!isPlainObject(next) || next.version !== v + 1) {
+        throw new DatabaseLoadError(
+          'DB_MIGRATION_ERROR',
+          `Migration step ${v} -> ${v + 1} for "${this.filePath}" returned invalid state (expected an object with version ${v + 1}). Pre-migration backup preserved at "${backupPath}" and original file was left untouched.`,
+          { filePath: this.filePath }
+        );
+      }
+      current = next;
+    }
+
+    validateCurrentSchema(current, this.filePath);
+    this.data = current;
+    this.save();
+    return current;
+  }
+
+  #load() {
+    if (this.inMemory) {
+      return createSeedState(this.schemaVersion);
+    }
+
+    let rawBuffer;
+    try {
+      rawBuffer = fs.readFileSync(this.filePath);
+    } catch (readErr) {
+      if (readErr && readErr.code === 'ENOENT') {
+        return this.#seedAndSave();
+      }
+      throw new DatabaseLoadError(
+        'DB_READ_ERROR',
+        `Failed to read database file "${this.filePath}": ${readErr.message}. Refusing to start to prevent data loss.`,
+        { filePath: this.filePath, cause: readErr }
+      );
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(rawBuffer.toString('utf8'));
+    } catch (parseErr) {
+      const loadErr = new DatabaseLoadError(
+        'DB_PARSE_ERROR',
+        `Failed to parse JSON in database file "${this.filePath}": ${parseErr.message}. Refusing to start to preserve the existing file. Restore a valid backup or set ${QUARANTINE_ENV_VAR}=1 to quarantine the damaged file and re-seed.`,
+        { filePath: this.filePath, cause: parseErr }
+      );
+      if (this.quarantineOnCorrupt) {
+        return this.#quarantineAndSeed(loadErr);
+      }
+      throw loadErr;
+    }
+
+    try {
+      validateEnvelope(parsed, this.filePath);
+    } catch (structureErr) {
+      if (this.quarantineOnCorrupt) {
+        return this.#quarantineAndSeed(structureErr);
+      }
+      throw structureErr;
+    }
+
+    if (parsed.version > this.schemaVersion) {
+      throw new DatabaseLoadError(
+        'DB_UNSUPPORTED_VERSION',
+        `Database file "${this.filePath}" uses schema version ${parsed.version}, which is newer than the maximum supported version ${this.schemaVersion}. Refusing to start without modifying the file. Upgrade RepoStitch to a version supporting schema ${parsed.version}.`,
+        { filePath: this.filePath }
+      );
+    }
+
+    if (parsed.version < this.schemaVersion) {
+      return this.#migrate(parsed, rawBuffer);
+    }
+
+    try {
+      validateCurrentSchema(parsed, this.filePath);
+    } catch (structureErr) {
+      if (this.quarantineOnCorrupt) {
+        return this.#quarantineAndSeed(structureErr);
+      }
+      throw structureErr;
+    }
+
+    return parsed;
+  }
+
   save() {
     if (this.inMemory) return;
-    const dir = path.dirname(this.filePath);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmpPath = `${this.filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
-    fs.renameSync(tmpPath, this.filePath);
+    writeFileAtomically(this.filePath, JSON.stringify(this.data, null, 2));
   }
 
   appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
