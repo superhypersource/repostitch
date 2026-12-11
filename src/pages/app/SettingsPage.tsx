@@ -270,6 +270,7 @@ function TeamTab() {
                   </td>
                   <td className="px-2 py-3">
                     <select
+                      aria-label={`Role for ${m.name}`}
                       value={m.role}
                       onChange={(e) => updateMemberRole(m.id, e.target.value as Role)}
                       className="bg-background/70 border border-outline rounded px-2 py-1 text-label-md text-on-surface focus:outline-none focus:border-outline-strong"

@@ -91,6 +91,34 @@ export {
   type DialogSectionProps,
 } from './components/Dialog';
 
+// Icon
+export { Icon, type IconProps } from './components/Icon';
+
+// Tabs
+export {
+  Tabs,
+  TabList,
+  Tab,
+  TabPanel,
+  type TabsProps,
+  type TabsRenderApi,
+  type TabListProps,
+  type TabProps,
+  type TabPanelProps,
+} from './components/Tabs';
+
+// Menu
+export {
+  Menu,
+  MenuTrigger,
+  MenuContent,
+  MenuItem,
+  type MenuProps,
+  type MenuTriggerProps,
+  type MenuContentProps,
+  type MenuItemProps,
+} from './components/Menu';
+
 // Layout & typography
 export {
   Container,

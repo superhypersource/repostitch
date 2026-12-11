@@ -13,6 +13,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Icon } from '../../design-system';
 import { RepoNode, type RepoFlowNode } from './RepoNode';
 import { MasterNode, type MasterFlowNode } from './MasterNode';
 import { GlowingEdge, type GlowingFlowEdge } from './GlowingEdge';
@@ -198,18 +199,21 @@ export function StitchCanvasInner() {
       {showAddPopover && (
         <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="font-label text-label-md text-on-surface">Link GitHub Repository</span>
+            <label htmlFor="canvas-add-repo-input" className="font-label text-label-md text-on-surface">
+              Link GitHub Repository
+            </label>
             <button
               type="button"
               aria-label="Close add repo popover"
               onClick={() => setShowAddPopover(false)}
               className="text-on-surface-muted hover:text-on-surface"
             >
-              <span className="material-symbols-outlined text-[16px]">close</span>
+              <Icon name="close" className="text-[16px]" />
             </button>
           </div>
           <div className="flex items-center gap-1.5">
             <input
+              id="canvas-add-repo-input"
               type="text"
               autoFocus
               value={repoInput}

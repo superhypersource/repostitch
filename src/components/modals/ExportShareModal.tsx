@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Icon } from '../../design-system';
 import { pushProjectToNewGitHubRepo } from '../../services/github';
 import {
   analyzeStitchPossibilities,
@@ -573,9 +574,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-secondary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-secondary">
-                    folder_zip
-                  </span>
+                  <Icon name="folder_zip" className="text-[18px] text-secondary" />
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="font-label text-label-lg text-on-surface">
@@ -593,9 +592,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-primary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-on-primary-soft">
-                    code
-                  </span>
+                  <Icon name="code" className="text-[18px] text-on-primary-soft" />
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="font-label text-label-lg text-on-surface">Embed Iframe</h3>
