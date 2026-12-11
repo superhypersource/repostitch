@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { SiteHeader } from './SiteHeader';
 import { SkipLink } from './SkipLink';
 import { ConnectGitHubModal } from '../modals/ConnectGitHubModal';

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router';
 import { AppShell } from '../../components/layout/AppShell';
 import { Icon } from '../../components/ui/Icon';
 import { useAuthStore } from '../../auth/authStore';

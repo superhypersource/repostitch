@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { AppShell } from '../../components/layout/AppShell';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
