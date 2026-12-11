@@ -40,7 +40,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   templates, Dependabot, CI and CodeQL workflows.
 - **Docs** — design system, architecture, self-hosting, enterprise, API, CLI,
   and FAQ.
-- **Tests** — 41 unit tests covering plans and entitlements, marketing content,
+- **Tests** - 60 unit tests covering plans and entitlements, marketing content,
   authentication, and the organization store (seats, keys, SSO/SCIM, audit).
 
 ### Changed

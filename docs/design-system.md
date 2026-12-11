@@ -123,7 +123,7 @@ import { Button, Card, CardHeader, CardTitle, Badge } from '../design-system';
 
 - Routes are code-split: the landing page does not download the workspace bundle
   (`@xyflow/react` + `@webcontainer/api`).
-- Initial JS is ~515 kB minified (~153 kB gzip) after vendor splitting; the workspace chunk loads on demand.
+- Initial JS is ~537 kB minified (~158 kB gzip) after vendor splitting; the workspace chunk loads on demand.
 - Fonts are loaded from Google Fonts with `display=swap`.
 
 ## Extending the system

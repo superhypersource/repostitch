@@ -181,7 +181,7 @@ npm run assets      # rasterize og/icon PNGs from public/*.svg
 npm run licenses    # generate THIRD_PARTY_NOTICES.md
 ```
 
-CI runs typecheck, 41 unit tests, the production build, a license-notice check,
+CI runs typecheck, 60 unit tests, the production build, a license-notice check,
 and a container build on every push and pull request. CodeQL and dependency
 review run alongside.
 
