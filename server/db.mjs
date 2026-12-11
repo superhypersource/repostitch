@@ -227,6 +227,8 @@ export function createSeedState() {
     ],
     contacts: [],
     webhooks: [],
+    webhookDeliveries: [],
+    webhookDeadLetters: [],
   };
 }
 
@@ -247,21 +249,51 @@ export class RepoStitchDb {
     if (this.inMemory) {
       return createSeedState();
     }
+
+    let raw;
     try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 1) {
-          return parsed;
-        }
+      raw = fs.readFileSync(this.filePath, 'utf8');
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        const seed = createSeedState();
+        this.data = seed;
+        this.save();
+        return seed;
       }
-    } catch {
-      // Fall back to clean seed state if file is unreadable/corrupted
+      throw new Error(
+        `Failed to read RepoStitch database at ${this.filePath}: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err }
+      );
     }
-    const seed = createSeedState();
-    this.data = seed;
-    this.save();
-    return seed;
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      throw new Error(
+        `Failed to parse RepoStitch database JSON at ${this.filePath}: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err }
+      );
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Invalid RepoStitch database format at ${this.filePath}: expected a JSON object.`);
+    }
+
+    if (parsed.version !== 1) {
+      throw new Error(
+        `Unsupported RepoStitch database schema version ${String(parsed.version)} at ${this.filePath}; expected version 1.`
+      );
+    }
+
+    if (!Array.isArray(parsed.webhookDeliveries)) {
+      parsed.webhookDeliveries = [];
+    }
+    if (!Array.isArray(parsed.webhookDeadLetters)) {
+      parsed.webhookDeadLetters = [];
+    }
+
+    return parsed;
   }
 
   save() {

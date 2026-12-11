@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createRequestListener } from './app.mjs';
+import { createRequestListener, startMaintenanceScheduler } from './app.mjs';
 import { RepoStitchDb, uid } from './db.mjs';
 
 function resolveTimeoutMs(envValue, fallbackMs) {
@@ -47,4 +47,28 @@ server.requestTimeout = requestTimeout;
 server.listen(port, host, () => {
   console.log(`RepoStitch full-stack server listening on http://${host}:${port}`);
   console.log(`Database file: ${db.filePath}`);
+});
+
+const scheduler = startMaintenanceScheduler(db);
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[repostitch] Received ${signal}, shutting down gracefully...`);
+  const closeServer = new Promise((resolve) => server.close(() => resolve()));
+  server.closeIdleConnections?.();
+  try {
+    await Promise.all([closeServer, scheduler.stop()]);
+  } catch (err) {
+    console.error('[repostitch] Error during graceful shutdown:', err);
+  }
+  process.exit(0);
+}
+
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
 });
