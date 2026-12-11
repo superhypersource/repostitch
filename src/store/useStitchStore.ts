@@ -52,26 +52,16 @@ import {
   loadLocalWorkspaceSnapshot,
   saveLocalWorkspaceSnapshot,
 } from '../services/shareState';
+import { escapeHtml, nowTime } from '../lib/format';
+import { loadWebContainerModule } from '../services/webcontainerLoader';
 
-type WebContainerModule = typeof import('../services/webcontainer');
 type ProductSynthesizerModule = typeof import('../services/productSynthesizer');
 type GenerativeUiEngineModule = typeof import('../services/generativeUiEngine');
 
-let webContainerModulePromise: Promise<WebContainerModule> | null = null;
 let productSynthesizerModule: ProductSynthesizerModule | null = null;
 let productSynthesizerPromise: Promise<ProductSynthesizerModule> | null = null;
 let generativeUiEngineModule: GenerativeUiEngineModule | null = null;
 let generativeUiEnginePromise: Promise<GenerativeUiEngineModule> | null = null;
-
-function loadWebContainerModule(): Promise<WebContainerModule> {
-  if (!webContainerModulePromise) {
-    webContainerModulePromise = import('../services/webcontainer').catch((err) => {
-      webContainerModulePromise = null;
-      throw err;
-    });
-  }
-  return webContainerModulePromise;
-}
 
 function loadProductSynthesizer(): Promise<ProductSynthesizerModule> {
   if (!productSynthesizerPromise) {
@@ -275,11 +265,6 @@ function computeDefaultPositions(repos: RepoItem[]): Record<string, { x: number;
   return positions;
 }
 
-function nowTime(): string {
-  const d = new Date();
-  return d.toTimeString().slice(0, 8);
-}
-
 function createEmptyBlueprint(projectTitle: string): ProductBlueprint {
   return {
     productName: projectTitle,
@@ -320,14 +305,6 @@ function createEmptyHtmlVersions(): Record<SurfaceMode, StitchHtmlVersion[]> {
     onboarding: [],
     pricing: [],
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function buildImmediatePreviewHtml(

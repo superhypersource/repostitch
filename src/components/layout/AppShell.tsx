@@ -8,6 +8,7 @@ import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore } from '../../org/orgStore';
 import { getLimit, PLAN_ORDER, PLANS, isUnlimited } from '../../business/plans';
 import { Badge, Button, Mono } from '../../design-system';
+import { Icon } from '../ui/Icon';
 
 type NavKey =
   | 'overview'
@@ -19,26 +20,6 @@ type NavKey =
   | 'audit'
   | 'api'
   | 'account';
-
-function Icon({ name, className = 'w-4 h-4' }: { name: string; className?: string }) {
-  const paths: Record<string, ReactNode> = {
-    grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
-    canvas: <><path d="M4 6h5l2 4h5l2-4h2" /><circle cx="6" cy="17" r="2" /><circle cx="18" cy="17" r="2" /><path d="M8 17h8" /></>,
-    layers: <><path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 13l9 5 9-5" /></>,
-    users: <><circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0112 0" /><circle cx="17" cy="9" r="2.5" /><path d="M15 20a5 5 0 015-4" /></>,
-    card: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /></>,
-    shield: <><path d="M12 3l7 3v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6l7-3z" /><path d="M9 12l2 2 4-4" /></>,
-    list: <><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="3.5" cy="6" r="1" /><circle cx="3.5" cy="12" r="1" /><circle cx="3.5" cy="18" r="1" /></>,
-    key: <><circle cx="8" cy="15" r="3.5" /><path d="M10.5 12.5L20 3M16 7l2 2M13 10l2 2" /></>,
-    user: <><circle cx="12" cy="8" r="3.5" /><path d="M4 21a8 8 0 0116 0" /></>,
-    book: <><path d="M4 5a2 2 0 012-2h13v18H6a2 2 0 01-2-2V5z" /><path d="M8 3v18" /></>,
-  };
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      {paths[name]}
-    </svg>
-  );
-}
 
 const WORKSPACE_NAV: Array<{ key: NavKey; label: string; to: string; icon: string }> = [
   { key: 'overview', label: 'Overview', to: '/dashboard', icon: 'grid' },
@@ -122,7 +103,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             : 'text-on-surface-muted hover:text-on-surface hover:bg-surface border border-transparent'
         } ${compact ? 'shrink-0' : ''}`}
       >
-        <Icon name={item.icon} className="w-4 h-4 shrink-0" />
+        <Icon name={item.icon} className="w-4 h-4 shrink-0" strokeWidth={1.6} />
         <span className="whitespace-nowrap">{item.label}</span>
       </Link>
     );
@@ -158,10 +139,10 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
               Resources
             </span>
             <Link to="/docs" className="flex items-center gap-2.5 px-3 py-2 rounded text-label-md text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors">
-              <Icon name="book" /> Docs
+              <Icon name="book" strokeWidth={1.6} /> Docs
             </Link>
             <Link to="/design" className="flex items-center gap-2.5 px-3 py-2 rounded text-label-md text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors">
-              <Icon name="layers" /> Design system
+              <Icon name="layers" strokeWidth={1.6} /> Design system
             </Link>
           </nav>
 
