@@ -15,7 +15,8 @@ import {
   PRESET_REPOS,
 } from '../services/github';
 import { buildLocalBlueprint } from '../services/productSynthesizer';
-import { useStitchStore } from '../store/useStitchStore';
+import { decodeWorkspaceSnapshot } from '../services/shareState';
+import { useSessionStore } from '../store/useSessionStore';
 import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
 import {
   Badge,
@@ -237,13 +238,12 @@ export function LandingPage() {
     addLandingRepo,
     removeLandingRepo,
     setLandingRepos,
-    launchWorkspaceWithRepos,
+    queueWorkspaceLaunch,
     llmProvider,
     openGitHubModal,
     openImportSheetModal,
     hydrateGitHubSession,
-    restoreFromShareHashOrStorage,
-  } = useStitchStore();
+  } = useSessionStore();
 
   const [inputValue, setInputValue] = useState('');
   const [promptInput, setPromptInput] = useState('');
@@ -253,11 +253,12 @@ export function LandingPage() {
   useEffect(() => {
     void hydrateGitHubSession();
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#s=')) {
-      void restoreFromShareHashOrStorage().then((restored) => {
-        if (restored) navigate('/workspace');
-      });
+      const shared = decodeWorkspaceSnapshot(window.location.hash);
+      if (shared && shared.repoSlugs.length > 0) {
+        navigate(`/workspace${window.location.hash}`);
+      }
     }
-  }, [hydrateGitHubSession, restoreFromShareHashOrStorage, navigate]);
+  }, [hydrateGitHubSession, navigate]);
 
   const resolveFinalRepos = () => {
     let finalRepos = [...landingRepos];
@@ -286,7 +287,7 @@ export function LandingPage() {
   const handleLaunchWorkspace = (autoBuild: boolean) => {
     const finalRepos = resolveFinalRepos();
     if (inputValue.trim()) setInputValue('');
-    void launchWorkspaceWithRepos(finalRepos, [], {
+    queueWorkspaceLaunch(finalRepos, [], {
       prompt: promptInput.trim() || undefined,
       presetId: selectedPreset,
       autoBuild,

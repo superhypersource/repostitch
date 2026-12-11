@@ -20,8 +20,25 @@ vi.stubGlobal('window', {
 });
 
 const { useStitchStore } = await import('../store/useStitchStore');
+const initialHtmlSnapshot = {
+  landing: useStitchStore.getState().htmlVersions.landing.length,
+  dashboard: useStitchStore.getState().htmlVersions.dashboard.length,
+  mobile: useStitchStore.getState().htmlVersions.mobile.length,
+  onboarding: useStitchStore.getState().htmlVersions.onboarding.length,
+  pricing: useStitchStore.getState().htmlVersions.pricing.length,
+};
 
 describe('useStitchStore canvas-to-preview reactivity', () => {
+  it('defers initial five-surface HTML generation until workspace initialization or mutation', () => {
+    expect(initialHtmlSnapshot).toEqual({
+      landing: 0,
+      dashboard: 0,
+      mobile: 0,
+      onboarding: 0,
+      pricing: 0,
+    });
+  });
+
   it('updates live preview HTML and refresh key when repos or connections change', () => {
     const initial = useStitchStore.getState();
     const initialRefreshKey = initial.previewRefreshKey;

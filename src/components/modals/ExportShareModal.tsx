@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
-import JSZip from 'jszip';
 import { GitHubIcon } from '../Logo';
 import { useStitchStore } from '../../store/useStitchStore';
 import { pushProjectToNewGitHubRepo } from '../../services/github';
-import { generateStandaloneThreeSurfaceAppTsx } from '../../services/webcontainer';
 import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 import {
   analyzeStitchPossibilities,
@@ -68,7 +66,7 @@ export function ExportShareModal() {
 
   const shareUrl = generatedShareUrl || `repostitch.dev/run/${slugifiedTitle}`;
 
-  const buildProjectFiles = (): Array<{ path: string; content: string }> => {
+  const buildProjectFiles = async (): Promise<Array<{ path: string; content: string }>> => {
     const pkg = {
       name: slugifiedTitle,
       private: true,
@@ -97,6 +95,7 @@ export function ExportShareModal() {
       },
     };
 
+    const { generateStandaloneThreeSurfaceAppTsx } = await import('../../services/webcontainer');
     const appSource = generateStandaloneThreeSurfaceAppTsx(
       projectTitle,
       workspaceRepos,
@@ -239,8 +238,12 @@ export function ExportShareModal() {
 
   const handleDownloadZip = async () => {
     setFeedbackMessage('Bundling 3-Surface Vite/React archive...');
+    const [{ default: JSZip }, files] = await Promise.all([
+      import('jszip'),
+      buildProjectFiles(),
+    ]);
     const zip = new JSZip();
-    for (const file of buildProjectFiles()) {
+    for (const file of files) {
       zip.file(file.path, file.content);
     }
 
@@ -282,7 +285,7 @@ export function ExportShareModal() {
     setPushError(null);
     setPushingGitHub(true);
     try {
-      const files = buildProjectFiles();
+      const files = await buildProjectFiles();
       const result = await pushProjectToNewGitHubRepo({
         token: githubToken,
         repoName: repoNameInput || slugifiedTitle,

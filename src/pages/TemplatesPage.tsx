@@ -5,11 +5,11 @@ import { PageHero, TemplateCard, CtaSection } from '../components/marketing/Mark
 import { Container } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { TEMPLATE_CATEGORIES, TEMPLATE_GALLERY, type TemplateGalleryItem } from '../business/content';
-import { useStitchStore } from '../store/useStitchStore';
+import { useSessionStore } from '../store/useSessionStore';
 
 export function TemplatesPage() {
   const navigate = useNavigate();
-  const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
+  const queueWorkspaceLaunch = useSessionStore((s) => s.queueWorkspaceLaunch);
   const [category, setCategory] = useState<(typeof TEMPLATE_CATEGORIES)[number]>('All');
   const [query, setQuery] = useState('');
 
@@ -28,7 +28,7 @@ export function TemplatesPage() {
   }, [category, query]);
 
   const remix = (template: TemplateGalleryItem) => {
-    void launchWorkspaceWithRepos(template.repos, [], {
+    queueWorkspaceLaunch(template.repos, [], {
       prompt: template.prompt,
       presetId: template.presetId,
     });

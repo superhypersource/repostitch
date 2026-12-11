@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { GitHubIcon } from '../Logo';
-import { useStitchStore } from '../../store/useStitchStore';
+import { useSessionStore } from '../../store/useSessionStore';
 
 export function ConnectGitHubModal() {
   const {
@@ -10,7 +10,7 @@ export function ConnectGitHubModal() {
     githubToken,
     connectGitHubToken,
     disconnectGitHub,
-  } = useStitchStore();
+  } = useSessionStore();
 
   const [tokenInput, setTokenInput] = useState(githubToken ?? '');
   const [showToken, setShowToken] = useState(false);

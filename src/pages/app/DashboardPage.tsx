@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AppShell } from '../../components/layout/AppShell';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
-import { useStitchStore } from '../../store/useStitchStore';
+import { useSessionStore } from '../../store/useSessionStore';
 import { checkBackendHealth } from '../../services/apiClient';
 import { getLimit, isUnlimited, PLANS } from '../../business/plans';
 import type { DesignPresetId } from '../../types/repostitch';
@@ -52,7 +52,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const { org, projects, members, audit, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
-  const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
+  const queueWorkspaceLaunch = useSessionStore((s) => s.queueWorkspaceLaunch);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -89,7 +89,7 @@ export function DashboardPage() {
     setName('');
     setDescription('');
     setReposInput('shadcn/ui, open-webui');
-    void launchWorkspaceWithRepos(repoSlugs, [], {
+    queueWorkspaceLaunch(repoSlugs, [], {
       projectTitle: project.name,
       prompt: description || project.name,
       presetId,
@@ -99,7 +99,7 @@ export function DashboardPage() {
   };
 
   const openProject = (project: Project) => {
-    void launchWorkspaceWithRepos(project.repoSlugs ?? [], [], {
+    queueWorkspaceLaunch(project.repoSlugs ?? [], [], {
       projectTitle: project.name,
       prompt: project.description || project.name,
       presetId: project.presetId,

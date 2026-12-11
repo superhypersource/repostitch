@@ -13,6 +13,7 @@ import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
 import { ProductBriefModal } from '../components/modals/ProductBriefModal';
 import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
+import { useSessionStore } from '../store/useSessionStore';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
@@ -46,6 +47,8 @@ export function WorkspacePage() {
     openBriefModal,
     hydrateGitHubSession,
     bootWebContainer,
+    launchWorkspaceWithRepos,
+    ensureWorkspaceInitialized,
     restoreFromShareHashOrStorage,
   } = useStitchStore();
 
@@ -54,9 +57,28 @@ export function WorkspacePage() {
 
   useEffect(() => {
     void hydrateGitHubSession();
-    void restoreFromShareHashOrStorage();
+    const pendingLaunch = useSessionStore.getState().consumePendingWorkspaceLaunch();
+    if (pendingLaunch) {
+      void launchWorkspaceWithRepos(
+        pendingLaunch.slugs,
+        pendingLaunch.webUrls ?? [],
+        pendingLaunch.options
+      );
+    } else {
+      void restoreFromShareHashOrStorage().then((restored) => {
+        if (!restored) {
+          ensureWorkspaceInitialized();
+        }
+      });
+    }
     void bootWebContainer();
-  }, [hydrateGitHubSession, restoreFromShareHashOrStorage, bootWebContainer]);
+  }, [
+    hydrateGitHubSession,
+    launchWorkspaceWithRepos,
+    ensureWorkspaceInitialized,
+    restoreFromShareHashOrStorage,
+    bootWebContainer,
+  ]);
 
   useEffect(() => {
     if (isEmbed) {

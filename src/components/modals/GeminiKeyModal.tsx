@@ -5,7 +5,7 @@ import {
   OPENROUTER_MODEL_PRESETS,
   type LlmProviderId,
 } from '../../services/llmProvider';
-import { useStitchStore } from '../../store/useStitchStore';
+import { useSessionStore } from '../../store/useSessionStore';
 
 export function GeminiKeyModal() {
   const {
@@ -16,7 +16,7 @@ export function GeminiKeyModal() {
     openRouterApiKey,
     openRouterModel,
     saveLlmSettings,
-  } = useStitchStore();
+  } = useSessionStore();
 
   const [provider, setProvider] = useState<LlmProviderId>(llmProvider);
   const [geminiInput, setGeminiInput] = useState(geminiApiKey ?? '');

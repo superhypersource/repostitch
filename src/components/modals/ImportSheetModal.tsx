@@ -7,7 +7,7 @@ import {
   type ExtractedRepoEntry,
 } from '../../services/sheetImporter';
 import type { ExternalContextUrl } from '../../types/repostitch';
-import { useStitchStore } from '../../store/useStitchStore';
+import { useSessionStore } from '../../store/useSessionStore';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
 
@@ -57,9 +57,8 @@ export function ImportSheetModal() {
   const {
     isImportSheetModalOpen,
     closeImportSheetModal,
-    importReposFromSheet,
-    launchWorkspaceWithRepos,
-  } = useStitchStore();
+    queueWorkspaceLaunch,
+  } = useSessionStore();
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -172,9 +171,10 @@ export function ImportSheetModal() {
 
     closeImportSheetModal();
     if (location.pathname === '/workspace') {
-      await importReposFromSheet(chosen, chosenWebUrls);
+      const { useStitchStore } = await import('../../store/useStitchStore');
+      await useStitchStore.getState().importReposFromSheet(chosen, chosenWebUrls);
     } else {
-      await launchWorkspaceWithRepos(chosen, chosenWebUrls);
+      queueWorkspaceLaunch(chosen, chosenWebUrls);
       navigate('/workspace');
     }
   };
