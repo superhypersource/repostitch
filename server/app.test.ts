@@ -1,6 +1,10 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
-import { dispatchApiRequest } from './app.mjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createRequestListener, dispatchApiRequest } from './app.mjs';
 import { RepoStitchDb, signWebhookPayload } from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
@@ -176,5 +180,318 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(deniedAudit.status).toBe(403);
     expect(JSON.parse(deniedAudit.body as string).error.code).toBe('insufficient_scope');
+  });
+});
+
+interface HttpResponse {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+}
+
+function sendRawHttpRequest(
+  port: number,
+  options: {
+    method?: string;
+    path: string;
+    headers?: Record<string, string | number>;
+    body?: string | Buffer;
+  }
+): Promise<HttpResponse> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        method: options.method || 'GET',
+        path: options.path,
+        headers: options.headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode || 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      }
+    );
+    req.on('error', (err) => {
+      // Ignore write EPIPE/ECONNRESET if the server already responded with 413 and closed the socket.
+      if ((err as NodeJS.ErrnoException).code === 'EPIPE' || (err as NodeJS.ErrnoException).code === 'ECONNRESET') {
+        return;
+      }
+      reject(err);
+    });
+    if (options.body !== undefined) {
+      req.end(options.body);
+    } else {
+      req.end();
+    }
+  });
+}
+
+async function startTestServer(options: Parameters<typeof createRequestListener>[0] = {}) {
+  const listener = createRequestListener({ serveStatic: false, ...options });
+  const server = http.createServer((req, res) => {
+    void listener(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('Failed to bind ephemeral port.');
+  }
+  return { server, port: address.port };
+}
+
+describe('createRequestListener HTTP error boundaries and body limits', () => {
+  const servers: http.Server[] = [];
+  const tempDirs: string[] = [];
+  const originalMaxBodyEnv = process.env.REPOSTITCH_MAX_BODY_BYTES;
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    if (originalMaxBodyEnv === undefined) {
+      delete process.env.REPOSTITCH_MAX_BODY_BYTES;
+    } else {
+      process.env.REPOSTITCH_MAX_BODY_BYTES = originalMaxBodyEnv;
+    }
+    while (servers.length > 0) {
+      const server = servers.pop()!;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('handles malformed percent-encoded URIs safely with auth-before-decode and zero unhandledRejections', async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+
+    try {
+      const db = new RepoStitchDb({ inMemory: true });
+      const { server, port } = await startTestServer({ db });
+      servers.push(server);
+
+      // Unauthenticated requests to malformed project and member routes must return 401 before decoding.
+      for (const reqSpec of [
+        { method: 'GET', path: '/api/v1/projects/%' },
+        { method: 'GET', path: '/api/v1/projects/%E0%A4%A' },
+        { method: 'PATCH', path: '/api/v1/projects/%' },
+        { method: 'DELETE', path: '/api/v1/projects/%' },
+        { method: 'PATCH', path: '/api/v1/org/members/%' },
+        { method: 'DELETE', path: '/api/v1/org/members/%' },
+      ]) {
+        const res = await sendRawHttpRequest(port, reqSpec);
+        expect(res.status).toBe(401);
+        const json = JSON.parse(res.body);
+        expect(json.error.code).toBe('unauthorized');
+        expect(json.error.request_id).toMatch(/^req_/);
+      }
+
+      // Sign in as demo user and verify all six parameterized routes return 400 invalid_uri.
+      const loginRes = await sendRawHttpRequest(port, {
+        method: 'POST',
+        path: '/api/v1/auth/login',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      });
+      expect(loginRes.status).toBe(200);
+      const { token } = JSON.parse(loginRes.body);
+      const authHeaders = { Authorization: `Bearer ${token}` };
+
+      for (const reqSpec of [
+        { method: 'GET', path: '/api/v1/projects/%' },
+        { method: 'GET', path: '/api/v1/projects/%E0%A4%A' },
+        { method: 'PATCH', path: '/api/v1/projects/%' },
+        { method: 'DELETE', path: '/api/v1/projects/%' },
+        { method: 'POST', path: '/api/v1/projects/%/stitch' },
+        { method: 'GET', path: '/api/v1/builds/%' },
+        { method: 'GET', path: '/api/v1/builds/%/export' },
+        { method: 'PATCH', path: '/api/v1/org/members/%' },
+        { method: 'DELETE', path: '/api/v1/org/members/%' },
+        { method: 'DELETE', path: '/api/v1/api-keys/%' },
+      ]) {
+        const res = await sendRawHttpRequest(port, {
+          ...reqSpec,
+          headers: authHeaders,
+        });
+        expect(res.status).toBe(400);
+        const json = JSON.parse(res.body);
+        expect(json.error.code).toBe('invalid_uri');
+        expect(json.error.message).toBeTruthy();
+        expect(json.error.request_id).toMatch(/^req_/);
+      }
+
+      // Server remains healthy and serves subsequent traffic.
+      const health = await sendRawHttpRequest(port, { method: 'GET', path: '/api/v1/health' });
+      expect(health.status).toBe(200);
+      expect(rejections).toHaveLength(0);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  it('rejects 2 MiB POST bodies with HTTP 413 payload_too_large and aborts streaming payloads early', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const { server, port } = await startTestServer({ db });
+    servers.push(server);
+
+    const loginRes = await sendRawHttpRequest(port, {
+      method: 'POST',
+      path: '/api/v1/auth/login',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+    });
+    const { token } = JSON.parse(loginRes.body);
+
+    const twoMiBPayload = JSON.stringify({
+      name: 'Oversized',
+      email: 'big@example.com',
+      message: 'x'.repeat(2 * 1024 * 1024),
+    });
+
+    // 1. 2 MiB POST to /api/v1/contact with Content-Length
+    const contactRes = await sendRawHttpRequest(port, {
+      method: 'POST',
+      path: '/api/v1/contact',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(twoMiBPayload),
+      },
+      body: twoMiBPayload,
+    });
+    expect(contactRes.status).toBe(413);
+    const contactJson = JSON.parse(contactRes.body);
+    expect(contactJson.error.code).toBe('payload_too_large');
+    expect(contactJson.error.request_id).toMatch(/^req_/);
+
+    // 2. 2 MiB POST to /api/v1/projects
+    const projectRes = await sendRawHttpRequest(port, {
+      method: 'POST',
+      path: '/api/v1/projects',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(twoMiBPayload),
+      },
+      body: twoMiBPayload,
+    });
+    expect(projectRes.status).toBe(413);
+    expect(JSON.parse(projectRes.body).error.code).toBe('payload_too_large');
+
+    // 3. Chunked streaming body (no Content-Length) aborts early without waiting for req.end()
+    process.env.REPOSTITCH_MAX_BODY_BYTES = '1024';
+    const { server: smallServer, port: smallPort } = await startTestServer({ db });
+    servers.push(smallServer);
+
+    const streamResult = await new Promise<HttpResponse>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: smallPort,
+          method: 'POST',
+          path: '/api/v1/contact',
+          headers: {
+            'Content-Type': 'application/json',
+            'Transfer-Encoding': 'chunked',
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          res.on('end', () => {
+            resolve({
+              status: res.statusCode || 0,
+              headers: res.headers,
+              body: Buffer.concat(chunks).toString('utf8'),
+            });
+          });
+        }
+      );
+      req.on('error', (err) => {
+        if ((err as NodeJS.ErrnoException).code === 'EPIPE' || (err as NodeJS.ErrnoException).code === 'ECONNRESET') {
+          return;
+        }
+        reject(err);
+      });
+
+      // Write slightly over 1024 bytes without calling req.end(); server must reply 413 immediately.
+      req.write('{"message":"' + 'a'.repeat(1500));
+    });
+
+    expect(streamResult.status).toBe(413);
+    expect(JSON.parse(streamResult.body).error.code).toBe('payload_too_large');
+  });
+
+  it('catches unexpected exceptions inside dispatchApiRequest and returns sanitized HTTP 500 JSON', async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const realDb = new RepoStitchDb({ inMemory: true });
+      let shouldThrow = true;
+      const flakyDb = {
+        inMemory: true,
+        get data() {
+          if (shouldThrow) {
+            throw new Error('SENSITIVE_DB_SECRET_FAILURE');
+          }
+          return realDb.data;
+        },
+      };
+
+      const { server, port } = await startTestServer({ db: flakyDb });
+      servers.push(server);
+
+      const errorRes = await sendRawHttpRequest(port, {
+        method: 'GET',
+        path: '/api/v1/health',
+      });
+      expect(errorRes.status).toBe(500);
+      expect(errorRes.body).not.toContain('SENSITIVE_DB_SECRET_FAILURE');
+      expect(errorRes.body).not.toContain('at ');
+      const errorJson = JSON.parse(errorRes.body);
+      expect(errorJson.error.code).toBe('internal_error');
+      expect(errorJson.error.message).toBeTruthy();
+      expect(errorJson.error.request_id).toMatch(/^req_/);
+
+      // Process stays alive and serves subsequent requests normally.
+      shouldThrow = false;
+      const okRes = await sendRawHttpRequest(port, {
+        method: 'GET',
+        path: '/api/v1/health',
+      });
+      expect(okRes.status).toBe(200);
+      expect(JSON.parse(okRes.body).status).toBe('ok');
+      expect(rejections).toHaveLength(0);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  it('preserves static file serving with cross-origin isolation headers', async () => {
+    const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-dist-'));
+    tempDirs.push(distDir);
+    fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><h1>RepoStitch</h1>');
+
+    const db = new RepoStitchDb({ inMemory: true });
+    const { server, port } = await startTestServer({ db, distDir, serveStatic: true });
+    servers.push(server);
+
+    const res = await sendRawHttpRequest(port, { method: 'GET', path: '/' });
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
+    expect(res.headers['cross-origin-opener-policy']).toBe('same-origin');
+    expect(res.headers['cross-origin-embedder-policy']).toBe('credentialless');
+    expect(res.body).toContain('RepoStitch');
   });
 });
