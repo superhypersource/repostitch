@@ -164,7 +164,8 @@ describe('useStitchStore canvas-to-preview reactivity', () => {
 });
 
 describe('useStitchStore importReposFromSheet bounded concurrency and single sync', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await useStitchStore.getState().ensureWorkspaceInitialized();
     memory.clear();
     fetchGitHubRepoSpy.mockReset();
     fetchRepoContextForSynthesisSpy.mockReset();
@@ -367,3 +368,59 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
   });
 });
 
+describe('useStitchStore lazy initialization', () => {
+  it('does not eagerly generate five preview HTML documents or run local synthesis at module load', async () => {
+    vi.resetModules();
+
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+    const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
+      '../services/productSynthesizer'
+    );
+
+    const buildLocalStitchHtmlSpy = vi.fn(actualUi.buildLocalStitchHtml);
+    const buildLocalBlueprintSpy = vi.fn(actualSynth.buildLocalBlueprint);
+
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      buildLocalStitchHtml: buildLocalStitchHtmlSpy,
+    }));
+    vi.doMock('../services/productSynthesizer', () => ({
+      ...actualSynth,
+      buildLocalBlueprint: buildLocalBlueprintSpy,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const initial = isolatedStore.getState();
+
+      expect(buildLocalStitchHtmlSpy).not.toHaveBeenCalled();
+      expect(buildLocalBlueprintSpy).not.toHaveBeenCalled();
+      expect(initial.htmlVersions.landing).toHaveLength(0);
+      expect(initial.htmlVersions.dashboard).toHaveLength(0);
+      expect(initial.htmlVersions.mobile).toHaveLength(0);
+      expect(initial.htmlVersions.onboarding).toHaveLength(0);
+      expect(initial.htmlVersions.pricing).toHaveLength(0);
+
+      // Concurrent initialization calls should deduplicate module loading and synthesis
+      await Promise.all([
+        isolatedStore.getState().ensureWorkspaceInitialized(),
+        isolatedStore.getState().ensureWorkspaceInitialized(),
+      ]);
+
+      const initialized = isolatedStore.getState();
+      expect(buildLocalBlueprintSpy).toHaveBeenCalledTimes(1);
+      expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(5);
+      expect(initialized.htmlVersions.landing).toHaveLength(1);
+      expect(initialized.htmlVersions.dashboard).toHaveLength(1);
+      expect(initialized.htmlVersions.mobile).toHaveLength(1);
+      expect(initialized.htmlVersions.onboarding).toHaveLength(1);
+      expect(initialized.htmlVersions.pricing).toHaveLength(1);
+      expect(initialized.htmlVersions.dashboard[0].html.length).toBeGreaterThan(200);
+    } finally {
+      vi.doUnmock('../services/generativeUiEngine');
+      vi.doUnmock('../services/productSynthesizer');
+    }
+  });
+});

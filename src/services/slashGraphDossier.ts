@@ -7,6 +7,19 @@ import type {
   RepoItem,
 } from '../types/repostitch';
 
+const API_ROUTE_FILE_RE = /(^|\/)(app\/api|pages\/api|routes|routers|endpoints)\/.*\.(ts|tsx|js|py|go|rs)$/i;
+const API_ROUTE_PREFIX_RE = /^(src\/)?(app|pages)\//i;
+const API_ROUTE_SUFFIX_RE = /\/route\.(ts|js)$/i;
+const API_ROUTE_EXT_RE = /\.(ts|tsx|js|py|go|rs)$/i;
+const PAGE_ROUTE_FILE_RE = /(^|\/)(src\/)?pages\/.*\.(tsx|jsx|vue|svelte|astro)$/i;
+const PAGE_ROUTE_PREFIX_RE = /^.*pages\//i;
+const PAGE_ROUTE_EXT_RE = /\.(tsx|jsx|vue|svelte|astro)$/i;
+const PAGE_ROUTE_INDEX_RE = /\/?index$/i;
+const SCHEMA_FILE_RE = /(schema|models?|entities|types|openapi|swagger)\.(prisma|ts|py|sql|json|ya?ml)$/i;
+
+const MAX_DOSSIER_ROUTES = 8;
+const MAX_DOSSIER_SCHEMAS = 8;
+
 function dedupeCap(items: string[], max: number): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -49,55 +62,102 @@ export function extractRepoDossierSignals(params: {
 
   const combinedCode = `${envExampleText}\n${schemaText}\n${readmeText}`;
 
-  // 1. Routes / Endpoints
-  const routeCandidates: string[] = [];
+  // 1 & 2. Single-pass Routes / Endpoints + Schemas / Models from treePaths with early exit
+  const routes: string[] = [];
+  const seenRoutes = new Set<string>();
+  const addRoute = (raw: string) => {
+    if (routes.length >= MAX_DOSSIER_ROUTES) return;
+    const clean = raw.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seenRoutes.has(key)) return;
+    seenRoutes.add(key);
+    routes.push(clean);
+  };
+
+  const schemas: string[] = [];
+  const seenSchemas = new Set<string>();
+  const addSchema = (raw: string) => {
+    if (schemas.length >= MAX_DOSSIER_SCHEMAS) return;
+    const clean = raw.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seenSchemas.has(key)) return;
+    seenSchemas.add(key);
+    schemas.push(clean);
+  };
+
   for (const p of treePaths) {
-    if (/(^|\/)(app\/api|pages\/api|routes|routers|endpoints)\/.*\.(ts|tsx|js|py|go|rs)$/i.test(p)) {
-      const normalized = '/' + p.replace(/^(src\/)?(app|pages)\//i, '').replace(/\/route\.(ts|js)$/i, '').replace(/\.(ts|tsx|js|py|go|rs)$/i, '');
-      routeCandidates.push(normalized);
-    } else if (/(^|\/)(src\/)?pages\/.*\.(tsx|jsx|vue|svelte|astro)$/i.test(p)) {
-      const pageRoute = '/' + p.replace(/^.*pages\//i, '').replace(/\.(tsx|jsx|vue|svelte|astro)$/i, '').replace(/\/?index$/i, '');
-      routeCandidates.push(pageRoute || '/');
+    const needRoutes = routes.length < MAX_DOSSIER_ROUTES;
+    const needSchemas = schemas.length < MAX_DOSSIER_SCHEMAS;
+    if (!needRoutes && !needSchemas) break;
+
+    if (needRoutes) {
+      if (API_ROUTE_FILE_RE.test(p)) {
+        const normalized =
+          '/' +
+          p
+            .replace(API_ROUTE_PREFIX_RE, '')
+            .replace(API_ROUTE_SUFFIX_RE, '')
+            .replace(API_ROUTE_EXT_RE, '');
+        addRoute(normalized);
+      } else if (PAGE_ROUTE_FILE_RE.test(p)) {
+        const pageRoute =
+          '/' +
+          p
+            .replace(PAGE_ROUTE_PREFIX_RE, '')
+            .replace(PAGE_ROUTE_EXT_RE, '')
+            .replace(PAGE_ROUTE_INDEX_RE, '');
+        addRoute(pageRoute || '/');
+      }
     }
-  }
 
-  const endpointRegex = /['"`](\/api\/[a-zA-Z0-9_/{}:.-]+)['"`]/g;
-  let epMatch: RegExpExecArray | null;
-  while ((epMatch = endpointRegex.exec(combinedCode)) !== null) {
-    routeCandidates.push(epMatch[1]);
-  }
-
-  const decoratorRouteRegex = /@(?:app|router)\.(?:get|post|put|patch|delete)\(\s*['"]([^'"]+)['"]/gi;
-  let decMatch: RegExpExecArray | null;
-  while ((decMatch = decoratorRouteRegex.exec(combinedCode)) !== null) {
-    routeCandidates.push(decMatch[1]);
-  }
-
-  // 2. Schemas / Models
-  const schemaCandidates: string[] = [];
-  for (const p of treePaths) {
-    if (/(schema|models?|entities|types|openapi|swagger)\.(prisma|ts|py|sql|json|ya?ml)$/i.test(p)) {
+    if (needSchemas && SCHEMA_FILE_RE.test(p)) {
       const name = p.split('/').pop() ?? p;
-      schemaCandidates.push(name);
+      addSchema(name);
     }
   }
 
-  const prismaModelRegex = /\bmodel\s+([A-Z][A-Za-z0-9_]*)\s*\{/g;
-  let pm: RegExpExecArray | null;
-  while ((pm = prismaModelRegex.exec(schemaText)) !== null) {
-    schemaCandidates.push(pm[1]);
+  // Extract additional routes from text when path cap is not reached
+  if (routes.length < MAX_DOSSIER_ROUTES) {
+    const endpointRegex = /['"`](\/api\/[a-zA-Z0-9_/{}:.-]+)['"`]/g;
+    let epMatch: RegExpExecArray | null;
+    while (routes.length < MAX_DOSSIER_ROUTES && (epMatch = endpointRegex.exec(combinedCode)) !== null) {
+      addRoute(epMatch[1]);
+    }
   }
 
-  const tsInterfaceRegex = /\b(?:interface|type)\s+([A-Z][A-Za-z0-9_]{2,})\b/g;
-  let ti: RegExpExecArray | null;
-  while ((ti = tsInterfaceRegex.exec(schemaText)) !== null) {
-    schemaCandidates.push(ti[1]);
+  if (routes.length < MAX_DOSSIER_ROUTES) {
+    const decoratorRouteRegex = /@(?:app|router)\.(?:get|post|put|patch|delete)\(\s*['"]([^'"]+)['"]/gi;
+    let decMatch: RegExpExecArray | null;
+    while (routes.length < MAX_DOSSIER_ROUTES && (decMatch = decoratorRouteRegex.exec(combinedCode)) !== null) {
+      addRoute(decMatch[1]);
+    }
   }
 
-  const pyModelRegex = /\bclass\s+([A-Z][A-Za-z0-9_]*)\s*\([^)]*(?:BaseModel|SQLModel|Model|Base)\)/g;
-  let pym: RegExpExecArray | null;
-  while ((pym = pyModelRegex.exec(schemaText)) !== null) {
-    schemaCandidates.push(pym[1]);
+  // Extract additional schemas/models from schemaText when path cap is not reached
+  if (schemas.length < MAX_DOSSIER_SCHEMAS) {
+    const prismaModelRegex = /\bmodel\s+([A-Z][A-Za-z0-9_]*)\s*\{/g;
+    let pm: RegExpExecArray | null;
+    while (schemas.length < MAX_DOSSIER_SCHEMAS && (pm = prismaModelRegex.exec(schemaText)) !== null) {
+      addSchema(pm[1]);
+    }
+  }
+
+  if (schemas.length < MAX_DOSSIER_SCHEMAS) {
+    const tsInterfaceRegex = /\b(?:interface|type)\s+([A-Z][A-Za-z0-9_]{2,})\b/g;
+    let ti: RegExpExecArray | null;
+    while (schemas.length < MAX_DOSSIER_SCHEMAS && (ti = tsInterfaceRegex.exec(schemaText)) !== null) {
+      addSchema(ti[1]);
+    }
+  }
+
+  if (schemas.length < MAX_DOSSIER_SCHEMAS) {
+    const pyModelRegex = /\bclass\s+([A-Z][A-Za-z0-9_]*)\s*\([^)]*(?:BaseModel|SQLModel|Model|Base)\)/g;
+    let pym: RegExpExecArray | null;
+    while (schemas.length < MAX_DOSSIER_SCHEMAS && (pym = pyModelRegex.exec(schemaText)) !== null) {
+      addSchema(pym[1]);
+    }
   }
 
   // 3. Environment Variables
@@ -114,8 +174,6 @@ export function extractRepoDossierSignals(params: {
     envCandidates.push(eu[1]);
   }
 
-  const routes = dedupeCap(routeCandidates, 8);
-  const schemas = dedupeCap(schemaCandidates, 8);
   const envVars = dedupeCap(envCandidates, 10);
   const stackSignals = dedupeCap([framework, ...detectedStacks], 6);
 

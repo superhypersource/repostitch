@@ -1,14 +1,46 @@
 import { useEffect, useState } from 'react';
-import JSZip from 'jszip';
 import { GitHubIcon } from '../Logo';
 import { useStitchStore } from '../../store/useStitchStore';
 import { pushProjectToNewGitHubRepo } from '../../services/github';
-import { generateStandaloneThreeSurfaceAppTsx } from '../../services/webcontainer';
-import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
+
+const importJSZip = () => import('jszip');
+let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
+function loadJSZip() {
+  if (!jsZipModulePromise) {
+    jsZipModulePromise = importJSZip().catch((err) => {
+      jsZipModulePromise = null;
+      throw err;
+    });
+  }
+  return jsZipModulePromise;
+}
+
+let webContainerModulePromise: Promise<typeof import('../../services/webcontainer')> | null = null;
+function loadWebContainerModule() {
+  if (!webContainerModulePromise) {
+    webContainerModulePromise = import('../../services/webcontainer').catch((err) => {
+      webContainerModulePromise = null;
+      throw err;
+    });
+  }
+  return webContainerModulePromise;
+}
+
+let productSynthesizerModulePromise: Promise<typeof import('../../services/productSynthesizer')> | null =
+  null;
+function loadProductSynthesizerModule() {
+  if (!productSynthesizerModulePromise) {
+    productSynthesizerModulePromise = import('../../services/productSynthesizer').catch((err) => {
+      productSynthesizerModulePromise = null;
+      throw err;
+    });
+  }
+  return productSynthesizerModulePromise;
+}
 
 export function ExportShareModal() {
   const {
@@ -68,7 +100,7 @@ export function ExportShareModal() {
 
   const shareUrl = generatedShareUrl || `repostitch.dev/run/${slugifiedTitle}`;
 
-  const buildProjectFiles = (): Array<{ path: string; content: string }> => {
+  const buildProjectFiles = async (): Promise<Array<{ path: string; content: string }>> => {
     const pkg = {
       name: slugifiedTitle,
       private: true,
@@ -96,6 +128,9 @@ export function ExportShareModal() {
         })),
       },
     };
+
+    const [{ generateStandaloneThreeSurfaceAppTsx }, { buildLiveProjectArchitecture }] =
+      await Promise.all([loadWebContainerModule(), loadProductSynthesizerModule()]);
 
     const appSource = generateStandaloneThreeSurfaceAppTsx(
       projectTitle,
@@ -239,8 +274,9 @@ export function ExportShareModal() {
 
   const handleDownloadZip = async () => {
     setFeedbackMessage('Bundling 3-Surface Vite/React archive...');
+    const [{ default: JSZip }, files] = await Promise.all([loadJSZip(), buildProjectFiles()]);
     const zip = new JSZip();
-    for (const file of buildProjectFiles()) {
+    for (const file of files) {
       zip.file(file.path, file.content);
     }
 
@@ -282,7 +318,7 @@ export function ExportShareModal() {
     setPushError(null);
     setPushingGitHub(true);
     try {
-      const files = buildProjectFiles();
+      const files = await buildProjectFiles();
       const result = await pushProjectToNewGitHubRepo({
         token: githubToken,
         repoName: repoNameInput || slugifiedTitle,
