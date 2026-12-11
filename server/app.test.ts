@@ -1,7 +1,17 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import JSZip from 'jszip';
-import { describe, expect, it } from 'vitest';
-import { dispatchApiRequest } from './app.mjs';
-import { RepoStitchDb, signWebhookPayload } from './db.mjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createRequestListener, dispatchApiRequest } from './app.mjs';
+import {
+  RepoStitchDb,
+  hashPasswordScrypt,
+  signWebhookPayload,
+  verifyPasswordScrypt,
+} from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
@@ -176,5 +186,256 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(deniedAudit.status).toBe(403);
     expect(JSON.parse(deniedAudit.body as string).error.code).toBe('insufficient_scope');
+  });
+});
+
+describe('Async scrypt, coalesced persistence, and non-blocking static serving', () => {
+  const tempDirs: string[] = [];
+
+  function makeTempDir() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-test-'));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('hashes and verifies passwords asynchronously without calling crypto.scryptSync on request paths', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const scryptSyncSpy = vi.spyOn(crypto, 'scryptSync');
+
+    const directHash = await hashPasswordScrypt('secret-pass-42');
+    expect(directHash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+    expect(await verifyPasswordScrypt('secret-pass-42', directHash)).toBe(true);
+    expect(await verifyPasswordScrypt('wrong-pass', directHash)).toBe(false);
+
+    // Verify existing seed user hash asynchronously
+    const demoLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(demoLogin.status).toBe(200);
+
+    // Sign up and log in without invoking crypto.scryptSync
+    const signup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Margaret Hamilton',
+          email: 'margaret@apollo.gov',
+          password: 'guidance-computer',
+        }),
+      },
+      db
+    );
+    expect(signup.status).toBe(201);
+
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({
+          email: 'margaret@apollo.gov',
+          password: 'guidance-computer',
+        }),
+      },
+      db
+    );
+    expect(login.status).toBe(200);
+    expect(scryptSyncSpy).not.toHaveBeenCalled();
+  });
+
+  it('coalesces POST /v1/projects/:id/stitch writes into at most one atomic rename and flushes cleanly', async () => {
+    const dir = makeTempDir();
+    const filePath = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({ filePath, saveDebounceMs: 25 });
+    await db.flush();
+
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/webhooks',
+        headers: authHeaders,
+        body: JSON.stringify({
+          url: 'https://hooks.example.com/repostitch',
+          events: ['build.ready'],
+          dryRun: true,
+        }),
+      },
+      db
+    );
+    await db.flush();
+
+    const renameSpy = vi.spyOn(fs.promises, 'rename');
+    const writeFileSyncSpy = vi.spyOn(fs, 'writeFileSync');
+    const renameSyncSpy = vi.spyOn(fs, 'renameSync');
+
+    const stitch = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_1/stitch',
+        headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    expect(stitch.status).toBe(201);
+
+    await db.flush();
+
+    expect(writeFileSyncSpy).not.toHaveBeenCalled();
+    expect(renameSyncSpy).not.toHaveBeenCalled();
+    expect(renameSpy).toHaveBeenCalledTimes(1);
+
+    const [tmpSource, destTarget] = renameSpy.mock.calls[0];
+    expect(String(destTarget)).toBe(filePath);
+    expect(String(tmpSource)).not.toBe(`${filePath}.${process.pid}.tmp`);
+    expect(String(tmpSource)).toContain(`${filePath}.${process.pid}.`);
+
+    const onDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(onDisk).toEqual(db.data);
+  });
+
+  it('throttles apiKey.lastUsedAt disk persistence across 20 consecutive GET /v1/projects requests', async () => {
+    const dir = makeTempDir();
+    const filePath = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({
+      filePath,
+      saveDebounceMs: 5,
+      lastUsedAtThrottleMs: 60_000,
+    });
+    await db.flush();
+
+    const renameSpy = vi.spyOn(fs.promises, 'rename');
+    const apiKeyHeaders = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+
+    let previousTimestamp = db.data.apiKeys[0].lastUsedAt;
+    for (let i = 0; i < 20; i++) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: apiKeyHeaders,
+        },
+        db
+      );
+      expect(res.status).toBe(200);
+      expect(db.data.apiKeys[0].lastUsedAt).toBeTruthy();
+      expect(db.data.apiKeys[0].lastUsedAt >= previousTimestamp).toBe(true);
+      previousTimestamp = db.data.apiKeys[0].lastUsedAt;
+    }
+
+    await db.flush();
+    expect(renameSpy.mock.calls.length).toBeLessThanOrEqual(1);
+
+    // Subsequent read-only requests within the throttle window trigger zero disk writes
+    renameSpy.mockClear();
+    for (let i = 0; i < 10; i++) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: apiKeyHeaders,
+        },
+        db
+      );
+      expect(res.status).toBe(200);
+    }
+    await db.flush();
+    expect(renameSpy).not.toHaveBeenCalled();
+  });
+
+  it('retains dirty state and retries on the next flush when a disk write fails', async () => {
+    const dir = makeTempDir();
+    const filePath = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({ filePath, saveDebounceMs: 5 });
+    await db.flush();
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const realRename = fs.promises.rename.bind(fs.promises);
+    const renameSpy = vi
+      .spyOn(fs.promises, 'rename')
+      .mockRejectedValueOnce(new Error('EACCES: simulated failure'))
+      .mockImplementation(realRename);
+
+    db.data.org.name = 'Retry Labs';
+    db.save();
+    await db.flush();
+
+    expect(errorSpy).toHaveBeenCalled();
+    expect(db.isDirty).toBe(true);
+
+    await db.flush();
+    expect(db.isDirty).toBe(false);
+    expect(renameSpy).toHaveBeenCalledTimes(2);
+    const onDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(onDisk.org.name).toBe('Retry Labs');
+  });
+
+  it('serves static files and SPA fallback using fs.promises.stat without sync fs calls', async () => {
+    const distDir = makeTempDir();
+    fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><title>RepoStitch</title>');
+    fs.mkdirSync(path.join(distDir, 'assets'));
+    fs.writeFileSync(path.join(distDir, 'assets', 'app.js'), 'console.log("ok");');
+
+    const db = new RepoStitchDb({ inMemory: true });
+    const listener = createRequestListener({ db, distDir, serveStatic: true });
+    const server = http.createServer((req, res) => {
+      void listener(req, res);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+
+    try {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('Expected TCP address');
+      const base = `http://127.0.0.1:${addr.port}`;
+
+      const existsSyncSpy = vi.spyOn(fs, 'existsSync');
+      const statSyncSpy = vi.spyOn(fs, 'statSync');
+
+      const jsRes = await fetch(`${base}/assets/app.js`);
+      expect(jsRes.status).toBe(200);
+      expect(jsRes.headers.get('content-type')).toBe('application/javascript; charset=utf-8');
+      expect(jsRes.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+      expect(jsRes.headers.get('cross-origin-embedder-policy')).toBe('credentialless');
+      expect(await jsRes.text()).toBe('console.log("ok");');
+
+      const spaRes = await fetch(`${base}/workspace/proj_1`);
+      expect(spaRes.status).toBe(200);
+      expect(spaRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(await spaRes.text()).toContain('<title>RepoStitch</title>');
+
+      const dirRes = await fetch(`${base}/assets`);
+      expect(dirRes.status).toBe(200);
+      expect(dirRes.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      expect(await dirRes.text()).toContain('<title>RepoStitch</title>');
+
+      expect(existsSyncSpy).not.toHaveBeenCalled();
+      expect(statSyncSpy).not.toHaveBeenCalled();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

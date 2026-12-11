@@ -75,8 +75,7 @@ function resolveAuth(headers, db) {
     const hash = crypto.createHash('sha256').update(token).digest('hex');
     const apiKey = db.data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
     if (!apiKey) return null;
-    apiKey.lastUsedAt = new Date().toISOString();
-    db.save();
+    db.touchApiKey(apiKey);
     return {
       kind: 'apiKey',
       actor: `key:${apiKey.name}`,
@@ -287,11 +286,15 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (db.data.users.some((u) => u.email === email)) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
+    const passwordHash = await hashPasswordScrypt(password);
+    if (db.data.users.some((u) => u.email === email)) {
+      return apiError(409, 'conflict', 'An account with this email already exists.');
+    }
     const user = {
       id: uid('acct'),
       name,
       email,
-      passwordHash: hashPasswordScrypt(password),
+      passwordHash,
       provider: 'email',
       plan,
       createdAt: new Date().toISOString(),
@@ -310,7 +313,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const password = String(jsonBody.password || '');
     const user = db.data.users.find((u) => u.email === email);
-    if (!user || !verifyPasswordScrypt(password, user.passwordHash)) {
+    if (!user || !(await verifyPasswordScrypt(password, user.passwordHash))) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
     }
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
@@ -724,7 +727,12 @@ export function createRequestListener(options = {}) {
       const urlPath = new URL(reqUrl, 'http://localhost').pathname;
       const safeRel = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
       let filePath = path.join(distDir, safeRel === '/' ? 'index.html' : safeRel);
-      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      try {
+        const stats = await fs.promises.stat(filePath);
+        if (stats.isDirectory()) {
+          filePath = path.join(distDir, 'index.html');
+        }
+      } catch {
         filePath = path.join(distDir, 'index.html');
       }
       const ext = path.extname(filePath).toLowerCase();

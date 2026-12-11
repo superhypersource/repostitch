@@ -15,3 +15,28 @@ server.listen(port, host, () => {
   console.log(`RepoStitch full-stack server listening on http://${host}:${port}`);
   console.log(`Database file: ${db.filePath}`);
 });
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}, flushing database and shutting down...`);
+  try {
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeIdleConnections?.();
+    });
+  } catch {
+    // Ignore close errors if server was not listening
+  }
+  await db.flush();
+  process.exit(0);
+}
+
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});
+
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
