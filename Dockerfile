@@ -3,7 +3,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 1 — build the frontend bundle
 # ─────────────────────────────────────────────────────────────────────────────
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ RUN npm run build
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 2 — full-stack Node server (REST API + persistent store + static SPA)
 # ─────────────────────────────────────────────────────────────────────────────
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 
@@ -28,7 +28,7 @@ LABEL org.opencontainers.image.title="RepoStitch" \
 ENV NODE_ENV=production \
     PORT=8080 \
     HOST=0.0.0.0 \
-    REPOSTITCH_DATA_FILE=/data/repostitch.db.json
+    REPOSTITCH_DATA_FILE=/data/repostitch.db
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && mkdir -p /data && chown -R node:node /app /data

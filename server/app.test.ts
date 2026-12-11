@@ -1,7 +1,10 @@
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -11,7 +14,7 @@ import {
   isBlockedIp,
   validateWebhookTarget,
 } from './app.mjs';
-import { RepoStitchDb, signWebhookPayload } from './db.mjs';
+import { RepoStitchDb, createSeedState, signWebhookPayload } from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
@@ -21,6 +24,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(health.status).toBe(200);
     const healthJson = JSON.parse(health.body as string);
     expect(healthJson.status).toBe('ok');
+    expect(healthJson.storage).toBe('sqlite-memory');
     expect(healthJson.counts.projects).toBe(3);
 
     const tpl = await dispatchApiRequest({ method: 'GET', url: '/api/v1/templates' }, db);
@@ -41,7 +45,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(contact.status).toBe(201);
     expect(JSON.parse(contact.body as string).reference).toMatch(/^RS-/);
-    expect(db.data.contacts).toHaveLength(1);
+    expect(db.listContacts()).toHaveLength(1);
   });
 
   it('hashes passwords with scrypt and manages auth sessions', async () => {
@@ -63,7 +67,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(signup.status).toBe(201);
     const { token, user } = JSON.parse(signup.body as string);
     expect(user.email).toBe('grace@navy.mil');
-    expect(db.data.org.plan).toBe('pro');
+    expect(db.getOrg().plan).toBe('pro');
 
     const me = await dispatchApiRequest(
       {
@@ -146,7 +150,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(stitch.status).toBe(201);
     const build = JSON.parse(stitch.body as string);
     expect(build.status).toBe('ready');
-    expect(db.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
+    expect(db.listWebhooks().data[0].lastSignature).toMatch(/^sha256=/);
     expect(signWebhookPayload(webhookSecret, '{"test":1}')).toMatch(/^sha256=/);
 
     // Export build as a real ZIP archive
@@ -447,11 +451,12 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
       let shouldThrow = true;
       const flakyDb = {
         inMemory: true,
-        get data() {
+        storageBackend: 'sqlite-memory',
+        getCounts() {
           if (shouldThrow) {
             throw new Error('SENSITIVE_DB_SECRET_FAILURE');
           }
-          return realDb.data;
+          return realDb.getCounts();
         },
       };
 
@@ -559,7 +564,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
     }
 
-    expect(db.data.webhooks).toHaveLength(0);
+    expect(db.listWebhooks().data).toHaveLength(0);
   });
 
   it('validates IP ranges, multi-record DNS responses, DNS failures, and insecure http opt-in', async () => {
@@ -619,7 +624,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
 
   it('re-validates DNS before delivery to mitigate DNS rebinding and logs an audit warning', async () => {
     const db = new RepoStitchDb({ inMemory: true });
-    db.data.webhooks.push({
+    db.insertWebhook({
       id: 'wh_rebind',
       url: 'https://rebind.example.test/hook',
       events: ['build.ready'],
@@ -645,7 +650,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
     expect(results).toHaveLength(1);
     expect(results[0].status).toBe('blocked');
     expect(
-      db.data.audit.some(
+      db.listAudit().data.some(
         (entry: { action: string; severity: string; target: string }) =>
           entry.action === 'webhook.delivery_blocked' &&
           entry.severity === 'warning' &&
@@ -691,7 +696,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
 
       // 1. Redirect must be aborted and /secret-internal must never be requested
       const dbRedirect = new RepoStitchDb({ inMemory: true });
-      dbRedirect.data.webhooks.push({
+      dbRedirect.insertWebhook({
         id: 'wh_redirect',
         url: 'https://hooks.public.test/redirect',
         events: ['build.ready'],
@@ -720,7 +725,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(redirectResults[0].status).toBe('failed');
       expect(secretHit).toBe(false);
       expect(
-        dbRedirect.data.audit.some(
+        dbRedirect.listAudit().data.some(
           (e: { action: string; severity: string }) =>
             e.action === 'webhook.delivery_failed' && e.severity === 'warning'
         )
@@ -728,7 +733,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
 
       // 2. Slow endpoint must be aborted by AbortSignal.timeout
       const dbTimeout = new RepoStitchDb({ inMemory: true });
-      dbTimeout.data.webhooks.push({
+      dbTimeout.insertWebhook({
         id: 'wh_slow',
         url: 'https://hooks.public.test/slow',
         events: ['build.ready'],
@@ -758,7 +763,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(timeoutResults[0].status).toBe('failed');
       expect(timeoutResults[0].errorName).toBe('TimeoutError');
       expect(
-        dbTimeout.data.audit.some(
+        dbTimeout.listAudit().data.some(
           (e: { action: string; severity: string }) =>
             e.action === 'webhook.delivery_failed' && e.severity === 'warning'
         )
@@ -769,5 +774,505 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Embedded SQLite WAL storage, pagination, migration, and concurrency', () => {
+  const tempDirs: string[] = [];
+  const dbsToClose: RepoStitchDb[] = [];
+
+  afterEach(() => {
+    while (dbsToClose.length > 0) {
+      dbsToClose.pop()!.close();
+    }
+    while (tempDirs.length > 0) {
+      fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+    }
+  });
+
+  async function loginDemo(db: RepoStitchDb) {
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    return { Authorization: `Bearer ${token}` };
+  }
+
+  async function collectAllPages<T extends { id: string }>(
+    db: RepoStitchDb,
+    baseUrl: string,
+    headers: Record<string, string>,
+    limit: number
+  ): Promise<{ items: T[]; pages: number }> {
+    const items: T[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+
+    while (true) {
+      const sep = baseUrl.includes('?') ? '&' : '?';
+      const url = cursor
+        ? `${baseUrl}${sep}limit=${limit}&cursor=${encodeURIComponent(cursor)}`
+        : `${baseUrl}${sep}limit=${limit}`;
+      const res = await dispatchApiRequest({ method: 'GET', url, headers }, db);
+      expect(res.status).toBe(200);
+      const json = JSON.parse(res.body as string) as { data: T[]; next_cursor: string | null };
+      expect(json.data.length).toBeLessThanOrEqual(limit);
+      items.push(...json.data);
+      pages += 1;
+      if (!json.next_cursor) break;
+      cursor = json.next_cursor;
+      expect(pages).toBeLessThan(100);
+    }
+
+    return { items, pages };
+  }
+
+  it('runs file-backed databases in SQLite WAL mode and reports backend in /v1/health', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-wal-'));
+    tempDirs.push(dir);
+    const dbPath = path.join(dir, 'repostitch.db');
+
+    const db = new RepoStitchDb({ filePath: dbPath });
+    dbsToClose.push(db);
+
+    expect(db.storageBackend).toBe('sqlite-wal');
+    expect(db.getJournalMode()).toBe('wal');
+
+    const health = await dispatchApiRequest({ method: 'GET', url: '/api/v1/health' }, db);
+    expect(health.status).toBe(200);
+    const healthJson = JSON.parse(health.body as string);
+    expect(healthJson.storage).toBe('sqlite-wal');
+    expect(healthJson.counts.projects).toBe(3);
+  });
+
+  it('enforces uniqueness and audit logging atomically on signup, members, and projects', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    dbsToClose.push(db);
+    const authHeaders = await loginDemo(db);
+
+    // 1. Signup uniqueness
+    const signup1 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Unique User',
+          email: 'unique@example.dev',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    expect(signup1.status).toBe(201);
+    const auditAfterSignup1 = db.getCounts().audit;
+
+    const signup2 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Duplicate User',
+          email: 'unique@example.dev',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    expect(signup2.status).toBe(409);
+    expect(db.getCounts().audit).toBe(auditAfterSignup1);
+
+    // 2. Member uniqueness
+    const mem1 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Alice', email: 'alice@acme.dev', role: 'member' }),
+      },
+      db
+    );
+    expect(mem1.status).toBe(201);
+    const auditAfterMem1 = db.getCounts().audit;
+
+    const mem2 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Alice Again', email: 'alice@acme.dev', role: 'admin' }),
+      },
+      db
+    );
+    expect(mem2.status).toBe(409);
+    expect(db.getCounts().audit).toBe(auditAfterMem1);
+
+    // 3. Project slug uniqueness
+    const proj1 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Atomic Project' }),
+      },
+      db
+    );
+    expect(proj1.status).toBe(201);
+    const auditAfterProj1 = db.getCounts().audit;
+
+    const proj2 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Atomic Project' }),
+      },
+      db
+    );
+    expect(proj2.status).toBe(409);
+    expect(JSON.parse(proj2.body as string).error.code).toBe('conflict');
+    expect(db.getCounts().audit).toBe(auditAfterProj1);
+  });
+
+  it('supports cursor pagination without duplicates or gaps across all 5 list endpoints', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    dbsToClose.push(db);
+    const authHeaders = await loginDemo(db);
+
+    // Seed additional records in each collection
+    for (let i = 1; i <= 7; i++) {
+      const pRes = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/projects',
+          headers: authHeaders,
+          body: JSON.stringify({ name: `Paginated Project ${i}` }),
+        },
+        db
+      );
+      expect(pRes.status).toBe(201);
+
+      const mRes = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/org/members',
+          headers: authHeaders,
+          body: JSON.stringify({ name: `Member ${i}`, email: `member${i}@acme.dev` }),
+        },
+        db
+      );
+      expect(mRes.status).toBe(201);
+
+      const kRes = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/api-keys',
+          headers: authHeaders,
+          body: JSON.stringify({ name: `Key ${i}`, scopes: ['projects:read'] }),
+        },
+        db
+      );
+      expect(kRes.status).toBe(201);
+
+      const wRes = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/webhooks',
+          headers: authHeaders,
+          body: JSON.stringify({
+            url: `https://hooks.example.com/hook-${i}`,
+            events: ['build.ready'],
+            dryRun: true,
+          }),
+        },
+        db
+      );
+      expect(wRes.status).toBe(201);
+    }
+
+    // 1. Projects (3 seeded + 7 created = 10)
+    const projectsPage = await collectAllPages<{ id: string }>(db, '/api/v1/projects', authHeaders, 3);
+    expect(projectsPage.items).toHaveLength(10);
+    expect(new Set(projectsPage.items.map((p) => p.id)).size).toBe(10);
+    expect(projectsPage.pages).toBe(4);
+
+    // 2. Members (3 seeded + 7 created = 10)
+    const membersPage = await collectAllPages<{ id: string }>(db, '/api/v1/org/members', authHeaders, 4);
+    expect(membersPage.items).toHaveLength(10);
+    expect(new Set(membersPage.items.map((m) => m.id)).size).toBe(10);
+    expect(membersPage.pages).toBe(3);
+
+    // 3. API keys (1 seeded + 7 created = 8)
+    const keysPage = await collectAllPages<{ id: string }>(db, '/api/v1/api-keys', authHeaders, 3);
+    expect(keysPage.items).toHaveLength(8);
+    expect(new Set(keysPage.items.map((k) => k.id)).size).toBe(8);
+    expect(keysPage.pages).toBe(3);
+
+    // 4. Webhooks (7 created)
+    const hooksPage = await collectAllPages<{ id: string }>(db, '/api/v1/webhooks', authHeaders, 2);
+    expect(hooksPage.items).toHaveLength(7);
+    expect(new Set(hooksPage.items.map((w) => w.id)).size).toBe(7);
+    expect(hooksPage.pages).toBe(4);
+
+    // 5. Audit (all + filtered by severity=warning)
+    const totalAudit = db.getCounts().audit;
+    const auditPage = await collectAllPages<{ id: string }>(db, '/api/v1/audit', authHeaders, 5);
+    expect(auditPage.items).toHaveLength(totalAudit);
+    expect(new Set(auditPage.items.map((a) => a.id)).size).toBe(totalAudit);
+
+    const warningAuditPage = await collectAllPages<{ id: string; severity: string }>(
+      db,
+      '/api/v1/audit?severity=warning',
+      authHeaders,
+      3
+    );
+    expect(warningAuditPage.items).toHaveLength(7); // 7 webhook.created warnings
+    expect(warningAuditPage.items.every((a) => a.severity === 'warning')).toBe(true);
+
+    // Invalid cursor returns HTTP 400 invalid_cursor
+    const badCursorRes = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/projects?cursor=not-a-valid-cursor', headers: authHeaders },
+      db
+    );
+    expect(badCursorRes.status).toBe(400);
+    expect(JSON.parse(badCursorRes.body as string).error.code).toBe('invalid_cursor');
+  });
+
+  it('enforces the 500-entry audit retention cap', () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    dbsToClose.push(db);
+
+    for (let i = 0; i < 525; i++) {
+      db.appendAudit({
+        actor: 'bench@repostitch.dev',
+        action: 'retention.test',
+        target: `item-${i}`,
+        severity: 'info',
+      });
+    }
+
+    expect(db.getCounts().audit).toBe(500);
+    const newest = db.listAudit({ limit: 1 }).data[0];
+    expect(newest.target).toBe('item-524');
+  });
+
+  it('auto-imports legacy version 1 repostitch.db.json atomically and creates a backup file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-migrate-'));
+    tempDirs.push(dir);
+    const legacyJsonPath = path.join(dir, 'repostitch.db.json');
+
+    const legacy = createSeedState();
+    const legacySessionToken = 'rs_sess_legacy_migrated_token_123456';
+    (legacy.sessions as Record<string, { userId: string; createdAt: string }>)[legacySessionToken] = {
+      userId: 'acct_demo',
+      createdAt: new Date().toISOString(),
+    };
+    legacy.org.name = 'Legacy Corp';
+    legacy.projects.unshift({
+      id: 'proj_legacy',
+      name: 'Legacy Imported App',
+      slug: 'legacy-imported-app',
+      description: 'Imported from JSON',
+      repos: 1,
+      repoSlugs: ['shadcn/ui'],
+      presetId: 'framer',
+      status: 'live',
+      hue: 120,
+      updatedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    });
+    legacy.builds.unshift({
+      id: 'bld_legacy_1',
+      project_id: 'proj_legacy',
+      status: 'ready',
+      repos: ['shadcn/ui'],
+      preset: 'framer',
+      preview_url: '/workspace?project=proj_legacy',
+      duration_ms: 560,
+      created_at: new Date().toISOString(),
+    });
+    legacy.contacts.unshift({
+      id: 'cnt_legacy_1',
+      reference: 'RS-LEGACY',
+      name: 'Legacy Lead',
+      email: 'lead@legacy.dev',
+      company: 'Legacy Corp',
+      teamSize: '50+',
+      intent: 'enterprise',
+      message: 'Please migrate us.',
+      createdAt: new Date().toISOString(),
+    });
+    legacy.webhooks.push({
+      id: 'wh_legacy_1',
+      url: 'https://hooks.legacy.dev/events',
+      events: ['build.ready'],
+      secret: 'whsec_legacy_secret',
+      dryRun: true,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+
+    fs.writeFileSync(legacyJsonPath, JSON.stringify(legacy, null, 2), 'utf8');
+
+    // Boot pointing at legacy JSON path (or SQLite path with adjacent legacy JSON)
+    const db = new RepoStitchDb({ filePath: legacyJsonPath });
+    dbsToClose.push(db);
+
+    expect(db.migratedFromLegacyJson).toBe(true);
+    expect(db.filePath).toBe(path.join(dir, 'repostitch.db'));
+    expect(fs.existsSync(legacyJsonPath)).toBe(false);
+    expect(fs.existsSync(`${legacyJsonPath}.bak`)).toBe(true);
+
+    // Verify all collections imported accurately
+    expect(db.getOrg().name).toBe('Legacy Corp');
+    expect(db.getProjectBySlug('legacy-imported-app')?.id).toBe('proj_legacy');
+    expect(db.getBuildById('bld_legacy_1')?.project_id).toBe('proj_legacy');
+    expect(db.listContacts()).toHaveLength(1);
+    expect(db.listWebhooks().data).toHaveLength(1);
+    expect(db.getCounts().projects).toBe(4);
+
+    // Verify migrated session token works through the API without re-login
+    const meRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: `Bearer ${legacySessionToken}` },
+      },
+      db
+    );
+    expect(meRes.status).toBe(200);
+    expect(JSON.parse(meRes.body as string).user.email).toBe('demo@repostitch.dev');
+
+    // Re-opening the same SQLite DB is idempotent
+    db.close();
+    const db2 = new RepoStitchDb({ filePath: path.join(dir, 'repostitch.db') });
+    dbsToClose.push(db2);
+    expect(db2.migratedFromLegacyJson).toBe(false);
+    expect(db2.getProjectBySlug('legacy-imported-app')?.id).toBe('proj_legacy');
+  });
+
+  it('preserves every committed write when two separate processes write simultaneously', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-concurrent-'));
+    tempDirs.push(dir);
+    const dbPath = path.join(dir, 'repostitch.db');
+
+    // Initialize DB once before spawning concurrent writers
+    const initDb = new RepoStitchDb({ filePath: dbPath });
+    initDb.close();
+
+    const dbModuleUrl = new URL('./db.mjs', import.meta.url).href;
+    const workerScript = `
+      import { RepoStitchDb } from ${JSON.stringify(dbModuleUrl)};
+      const dbPath = process.argv[1];
+      const prefix = process.argv[2];
+      const count = Number(process.argv[3]);
+      const db = new RepoStitchDb({ filePath: dbPath });
+      for (let i = 0; i < count; i++) {
+        const res = db.createProject(
+          { name: prefix + '-project-' + i, description: 'from ' + prefix },
+          { actor: prefix + '@acme.dev' }
+        );
+        if (res.conflict) throw new Error('Unexpected conflict');
+      }
+      db.close();
+    `;
+
+    const runWorker = (prefix: string, count: number) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ['--input-type=module', '-e', workerScript, dbPath, prefix, String(count)],
+          { stdio: ['ignore', 'pipe', 'pipe'] }
+        );
+        let stderr = '';
+        child.stderr.on('data', (chunk) => {
+          stderr += chunk.toString();
+        });
+        child.on('error', reject);
+        child.on('exit', (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`Worker ${prefix} exited with ${code}: ${stderr}`));
+        });
+      });
+
+    await Promise.all([runWorker('procA', 25), runWorker('procB', 25)]);
+
+    const verifyDb = new RepoStitchDb({ filePath: dbPath });
+    dbsToClose.push(verifyDb);
+
+    // 3 seeded + 25 from procA + 25 from procB = 53 projects with zero lost writes
+    expect(verifyDb.getCounts().projects).toBe(53);
+    expect(verifyDb.getProjectBySlug('proca-project-0')).toBeTruthy();
+    expect(verifyDb.getProjectBySlug('proca-project-24')).toBeTruthy();
+    expect(verifyDb.getProjectBySlug('procb-project-0')).toBeTruthy();
+    expect(verifyDb.getProjectBySlug('procb-project-24')).toBeTruthy();
+  });
+
+  it('delivers sub-millisecond indexed lookups at 1,000 projects, 1,000 builds, 500 sessions, and 500 audit entries', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-scale-'));
+    tempDirs.push(dir);
+    const dbPath = path.join(dir, 'repostitch.db');
+
+    const db = new RepoStitchDb({ filePath: dbPath });
+    dbsToClose.push(db);
+
+    let lastProjectId = '';
+    let lastProjectSlug = '';
+    let lastBuildId = '';
+    let lastSessionToken = '';
+    const benchApiToken = `rsk_live_${crypto.randomBytes(18).toString('hex')}`;
+
+    db.transaction(() => {
+      db.createApiKey({
+        name: 'Scale Key',
+        prefix: `${benchApiToken.slice(0, 14)}…`,
+        tokenHash: crypto.createHash('sha256').update(benchApiToken).digest('hex'),
+        scopes: ['projects:read'],
+      });
+
+      for (let i = 0; i < 1000; i++) {
+        const { project } = db.createProject(
+          { name: `Scale Project ${i}`, repoSlugs: ['shadcn/ui'] },
+          { actor: 'scale@repostitch.dev' }
+        );
+        lastProjectId = project!.id;
+        lastProjectSlug = project!.slug;
+
+        const stitched = db.createStitchBuild(
+          project!.id,
+          { repos: ['shadcn/ui'], preset: 'framer' },
+          { actor: 'scale@repostitch.dev' }
+        );
+        lastBuildId = stitched!.build.id;
+      }
+
+      const demoUser = db.getUserByEmail('demo@repostitch.dev')!;
+      for (let i = 0; i < 500; i++) {
+        lastSessionToken = db.loginSession({ user: demoUser });
+      }
+    });
+
+    expect(db.getCounts().projects).toBe(1003);
+    expect(db.getCounts().builds).toBe(1000);
+    expect(db.getCounts().audit).toBe(500);
+
+    const iterations = 100;
+    const start = performance.now();
+    for (let i = 0; i < iterations; i++) {
+      expect(db.getProjectByIdOrSlug(lastProjectId)?.id).toBe(lastProjectId);
+      expect(db.getProjectByIdOrSlug(lastProjectSlug)?.id).toBe(lastProjectId);
+      expect(db.getBuildById(lastBuildId)?.id).toBe(lastBuildId);
+      expect(db.getUserByEmail('demo@repostitch.dev')?.id).toBe('acct_demo');
+      expect(db.getSessionWithUser(lastSessionToken)?.id).toBe('acct_demo');
+      expect(db.authenticateApiKey(benchApiToken)?.apiKey.name).toBe('Scale Key');
+    }
+    const elapsedMs = performance.now() - start;
+    const avgLookupMs = elapsedMs / (iterations * 6);
+    expect(avgLookupMs).toBeLessThan(1.0);
   });
 });

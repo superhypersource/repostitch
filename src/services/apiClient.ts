@@ -9,7 +9,7 @@ export interface BackendHealth {
   status: string;
   service: string;
   version: string;
-  storage: 'file' | 'memory';
+  storage: 'sqlite-wal' | 'sqlite-memory' | 'file' | 'memory';
   uptime_s: number;
   counts: {
     projects: number;

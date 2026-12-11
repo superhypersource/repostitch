@@ -46,5 +46,15 @@ server.requestTimeout = requestTimeout;
 
 server.listen(port, host, () => {
   console.log(`RepoStitch full-stack server listening on http://${host}:${port}`);
-  console.log(`Database file: ${db.filePath}`);
+  console.log(`Database (${db.storageBackend}): ${db.filePath}`);
 });
+
+function shutdown() {
+  server.close(() => {
+    db.close();
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
