@@ -7,6 +7,7 @@ import {
   type ExtractedRepoEntry,
 } from '../../services/sheetImporter';
 import type { ExternalContextUrl } from '../../types/repostitch';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
@@ -59,7 +60,14 @@ export function ImportSheetModal() {
     closeImportSheetModal,
     importReposFromSheet,
     launchWorkspaceWithRepos,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      isImportSheetModalOpen: s.isImportSheetModalOpen,
+      closeImportSheetModal: s.closeImportSheetModal,
+      importReposFromSheet: s.importReposFromSheet,
+      launchWorkspaceWithRepos: s.launchWorkspaceWithRepos,
+    }))
+  );
 
   const navigate = useNavigate();
   const location = useLocation();

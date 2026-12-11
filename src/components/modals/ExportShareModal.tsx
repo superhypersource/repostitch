@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import JSZip from 'jszip';
 import { GitHubIcon } from '../Logo';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { pushProjectToNewGitHubRepo } from '../../services/github';
 import { generateStandaloneThreeSurfaceAppTsx } from '../../services/webcontainer';
@@ -27,7 +28,25 @@ export function ExportShareModal() {
     githubUser,
     githubToken,
     openGitHubModal,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      isExportModalOpen: s.isExportModalOpen,
+      closeExportModal: s.closeExportModal,
+      workspaceRepos: s.workspaceRepos,
+      projectTitle: s.projectTitle,
+      productBlueprint: s.productBlueprint,
+      surfaceMode: s.surfaceMode,
+      htmlVersions: s.htmlVersions,
+      activeHtmlVersionIndex: s.activeHtmlVersionIndex,
+      allowRemix: s.allowRemix,
+      setAllowRemix: s.setAllowRemix,
+      appendLog: s.appendLog,
+      buildShareableUrl: s.buildShareableUrl,
+      githubUser: s.githubUser,
+      githubToken: s.githubToken,
+      openGitHubModal: s.openGitHubModal,
+    }))
+  );
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);

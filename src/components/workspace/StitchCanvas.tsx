@@ -11,6 +11,7 @@ import {
   type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { RepoNode, type RepoFlowNode } from './RepoNode';
 import { MasterNode, type MasterFlowNode } from './MasterNode';
@@ -27,7 +28,7 @@ const edgeTypes = {
 
 type StitchFlowNode = RepoFlowNode | MasterFlowNode;
 
-function StitchCanvasInner() {
+export function StitchCanvasInner() {
   const {
     workspaceRepos,
     connections,
@@ -39,7 +40,20 @@ function StitchCanvasInner() {
     addRepoToCanvas,
     autoLayout,
     runStitch,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      workspaceRepos: s.workspaceRepos,
+      connections: s.connections,
+      nodePositions: s.nodePositions,
+      hmrLatencyMs: s.hmrLatencyMs,
+      updateNodePosition: s.updateNodePosition,
+      connectRepoToMaster: s.connectRepoToMaster,
+      removeConnection: s.removeConnection,
+      addRepoToCanvas: s.addRepoToCanvas,
+      autoLayout: s.autoLayout,
+      runStitch: s.runStitch,
+    }))
+  );
 
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   const [zoomPercent, setZoomPercent] = useState(100);

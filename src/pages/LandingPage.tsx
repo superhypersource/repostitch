@@ -15,6 +15,7 @@ import {
   PRESET_REPOS,
 } from '../services/github';
 import { buildLocalBlueprint } from '../services/productSynthesizer';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
 import {
@@ -243,7 +244,20 @@ export function LandingPage() {
     openImportSheetModal,
     hydrateGitHubSession,
     restoreFromShareHashOrStorage,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      landingRepos: s.landingRepos,
+      addLandingRepo: s.addLandingRepo,
+      removeLandingRepo: s.removeLandingRepo,
+      setLandingRepos: s.setLandingRepos,
+      launchWorkspaceWithRepos: s.launchWorkspaceWithRepos,
+      llmProvider: s.llmProvider,
+      openGitHubModal: s.openGitHubModal,
+      openImportSheetModal: s.openImportSheetModal,
+      hydrateGitHubSession: s.hydrateGitHubSession,
+      restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
+    }))
+  );
 
   const [inputValue, setInputValue] = useState('');
   const [promptInput, setPromptInput] = useState('');

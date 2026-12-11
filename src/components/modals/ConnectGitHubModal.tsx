@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { GitHubIcon } from '../Logo';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 
 export function ConnectGitHubModal() {
@@ -10,7 +11,16 @@ export function ConnectGitHubModal() {
     githubToken,
     connectGitHubToken,
     disconnectGitHub,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      isGitHubModalOpen: s.isGitHubModalOpen,
+      closeGitHubModal: s.closeGitHubModal,
+      githubUser: s.githubUser,
+      githubToken: s.githubToken,
+      connectGitHubToken: s.connectGitHubToken,
+      disconnectGitHub: s.disconnectGitHub,
+    }))
+  );
 
   const [tokenInput, setTokenInput] = useState(githubToken ?? '');
   const [showToken, setShowToken] = useState(false);
