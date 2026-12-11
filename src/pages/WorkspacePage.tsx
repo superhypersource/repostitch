@@ -67,7 +67,7 @@ export function WorkspacePage() {
     } else {
       void restoreFromShareHashOrStorage().then((restored) => {
         if (!restored) {
-          ensureWorkspaceInitialized();
+          void ensureWorkspaceInitialized();
         }
       });
     }

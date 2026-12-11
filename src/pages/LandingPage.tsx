@@ -8,13 +8,11 @@ import { SiteFooter } from '../components/layout/SiteFooter';
 import { SiteHeader } from '../components/layout/SiteHeader';
 import { SkipLink } from '../components/layout/SkipLink';
 import { DESIGN_PRESETS } from '../services/designPresets';
-import { buildLocalStitchHtml } from '../services/generativeUiEngine';
 import {
   createPlaceholderRepo,
   parseGitHubRepoUrl,
   PRESET_REPOS,
 } from '../services/github';
-import { buildLocalBlueprint } from '../services/productSynthesizer';
 import { decodeWorkspaceSnapshot } from '../services/shareState';
 import { useSessionStore } from '../store/useSessionStore';
 import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
@@ -312,37 +310,51 @@ export function LandingPage() {
     });
   }, [landingRepos]);
 
-  const liveLandingPreviewHtml = useMemo(() => {
-    const bp = buildLocalBlueprint(
-      'RepoStitch Studio',
-      previewRepos.map((r) => ({
-        slug: r.slug,
-        description: r.description,
-        topics: r.topics ?? [],
-        readmeExcerpt: '',
-        selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-        framework: r.framework,
-        architectureLayer: r.architectureLayer,
-      })),
-      promptInput.trim()
-        ? {
-            productGoalPreset: 'custom',
-            productGoal: promptInput.trim(),
-            targetAudience: 'Builders, product teams & early adopters',
-            selectedScreens: ['landing', 'dashboard', 'mobile'],
-            designPresetId: selectedPreset,
-            preferredProvider: llmProvider,
-            preferredModel: '',
-            additionalNotes: '',
-          }
-        : undefined
-    );
-    return buildLocalStitchHtml({
-      blueprint: bp,
-      repos: previewRepos,
-      surface: previewSurface,
-      presetId: selectedPreset,
+  const [liveLandingPreviewHtml, setLiveLandingPreviewHtml] = useState<string>('');
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      import('../services/productSynthesizer'),
+      import('../services/generativeUiEngine'),
+    ]).then(([{ buildLocalBlueprint }, { buildLocalStitchHtml }]) => {
+      if (cancelled) return;
+      const bp = buildLocalBlueprint(
+        'RepoStitch Studio',
+        previewRepos.map((r) => ({
+          slug: r.slug,
+          description: r.description,
+          topics: r.topics ?? [],
+          readmeExcerpt: '',
+          selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
+          framework: r.framework,
+          architectureLayer: r.architectureLayer,
+        })),
+        promptInput.trim()
+          ? {
+              productGoalPreset: 'custom',
+              productGoal: promptInput.trim(),
+              targetAudience: 'Builders, product teams & early adopters',
+              selectedScreens: ['landing', 'dashboard', 'mobile'],
+              designPresetId: selectedPreset,
+              preferredProvider: llmProvider,
+              preferredModel: '',
+              additionalNotes: '',
+            }
+          : undefined
+      );
+      setLiveLandingPreviewHtml(
+        buildLocalStitchHtml({
+          blueprint: bp,
+          repos: previewRepos,
+          surface: previewSurface,
+          presetId: selectedPreset,
+        })
+      );
     });
+    return () => {
+      cancelled = true;
+    };
   }, [previewRepos, promptInput, selectedPreset, previewSurface, llmProvider]);
 
   return (
