@@ -41,6 +41,7 @@ export {
   type IconButtonProps,
   type ButtonVariant,
   type ButtonSize,
+  type IconButtonSize,
 } from './components/Button';
 
 // Card

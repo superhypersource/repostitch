@@ -31,7 +31,7 @@ export default {
         'on-success': '#09090B',
         warning: '#F59E0B',
         'on-warning': '#09090B',
-        error: '#EF4444',
+        error: '#F87171',
         'on-error': '#1C1C1C',
       },
       borderRadius: {

@@ -33,7 +33,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   className?: string;
 }
 
-const baseStyles = 'inline-flex items-center justify-center gap-1.5 font-label transition-all duration-[150ms] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed';
+const baseStyles = 'inline-flex items-center justify-center gap-1.5 min-h-6 min-w-6 font-label transition-all duration-[150ms] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed';
 
 const variantStyles: Record<ButtonVariant, string> = {
   primary: 'bg-gradient-to-r from-primary to-secondary text-on-primary border-none hover:opacity-90 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]',
@@ -130,28 +130,84 @@ Button.displayName = 'Button';
 /**
  * Icon-only button variant
  */
-export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'startIcon' | 'endIcon'> {
+export type IconButtonSize = 'xs' | ButtonSize;
+
+export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'startIcon' | 'endIcon' | 'size'> {
   /** Accessible label for the icon button */
   'aria-label': string;
   /** Icon to display */
   children: ReactNode;
   /** Variant for icon button */
   variant?: Exclude<ButtonVariant, 'primary'>;
+  /** Size of the icon button */
+  size?: IconButtonSize;
 }
 
+const iconButtonSizeStyles: Record<IconButtonSize, string> = {
+  xs: 'w-6 h-6 min-w-6 min-h-6 rounded-sm',
+  sm: 'w-8 h-8 rounded',
+  md: 'w-9 h-9 rounded',
+  lg: 'w-10 h-10 rounded',
+};
+
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ 'aria-label': ariaLabel, children, variant = 'outline', size = 'md', className = '', ...props }, ref) => {
+  (
+    {
+      'aria-label': ariaLabel,
+      children,
+      variant = 'outline',
+      size = 'md',
+      loading = false,
+      fullWidth = false,
+      disabled,
+      className = '',
+      ...props
+    },
+    ref
+  ) => {
+    const isDisabled = disabled || loading;
+
     return (
-      <Button
+      <button
         ref={ref}
-        variant={variant}
-        size={size}
-        className={cn('p-0', size === 'sm' && 'w-8 h-8', size === 'md' && 'w-9 h-9', size === 'lg' && 'w-10 h-10', className)}
+        disabled={isDisabled}
+        aria-busy={loading}
         aria-label={ariaLabel}
+        className={cn(
+          baseStyles,
+          variantStyles[variant],
+          'p-0',
+          iconButtonSizeStyles[size],
+          fullWidth && 'w-full',
+          className
+        )}
         {...props}
       >
-        {children}
-      </Button>
+        {loading ? (
+          <svg
+            className={cn('animate-spin', iconSize[size === 'xs' ? 'sm' : size])}
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle
+              className="text-current opacity-25"
+              cx="12"
+              cy="12"
+              r="10"
+              strokeWidth="3"
+            />
+            <path
+              className="text-current"
+              d="M12 2a10 10 0 0 1 10 10"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : (
+          children
+        )}
+      </button>
     );
   }
 );

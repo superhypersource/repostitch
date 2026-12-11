@@ -71,10 +71,10 @@ export const Chip = forwardRef<HTMLSpanElement, ChipProps>(
         }
         className={cn(
           'inline-flex items-center gap-2 font-mono text-mono-sm transition-colors duration-[150ms] ease-out',
-          onClick && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          onClick && 'min-h-6 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
           variant === 'repo' && 'pl-2.5 pr-1.5 py-1 rounded bg-surface-elevated text-on-surface border border-outline-strong',
-          isFilter && 'px-2.5 py-1 rounded-full border',
-          variant === 'action' && 'px-2 py-0.5 rounded-full bg-surface border border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary',
+          isFilter && 'min-h-6 px-2.5 py-1 rounded-full border',
+          variant === 'action' && 'min-h-6 px-2 py-0.5 rounded-full bg-surface border border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary',
           isFilter && active
             ? 'bg-primary-soft border-primary text-on-primary-soft shadow-[0_0_14px_rgba(139,92,246,0.28)]'
             : isFilter
@@ -97,7 +97,7 @@ export const Chip = forwardRef<HTMLSpanElement, ChipProps>(
               e.stopPropagation();
               onRemove();
             }}
-            className="inline-flex items-center justify-center w-5 h-5 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="inline-flex items-center justify-center w-6 h-6 min-w-6 min-h-6 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
