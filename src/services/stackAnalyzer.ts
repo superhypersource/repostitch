@@ -18,9 +18,60 @@ export interface StackAnalysisResult {
   modules: RepoComponent[];
 }
 
+const MODULE_EXT_RE = /\.(tsx|jsx|vue|svelte|astro|mjs|js|ts|py|rs|go|html)$/i;
+
+const PKG_NEXT_RE = /"next"\s*:/;
+const PKG_ASTRO_RE = /"astro"\s*:/;
+const PKG_SVELTE_RE = /"svelte"\s*:/;
+const PKG_VUE_RE = /"vue"\s*:/;
+const PKG_REACT_RE = /"react"\s*:/;
+const PKG_TAILWIND_RE = /"tailwindcss"\s*:/;
+
+const FASTAPI_RE = /fastapi/;
+const STREAMLIT_RE = /streamlit/;
+const MCP_TEXT_RE = /@modelcontextprotocol|fastmcp|mcp-server|\bmcp\b/;
+const AGENTS_TEXT_RE = /langchain|langgraph|crewai|autogen|openai|anthropic|agent/;
+
+const AGENTS_PATH_RE = /(^|\/)(agents?|prompts?|llm)\//;
+const API_ROUTE_PATH_RE = /(^|\/)(routes?|api|endpoints?)\//;
+
+const UI_FOLDERS_RE = /(^|\/)(src|components|pages|app|ui|widgets)\/.*\.(tsx|jsx|vue|svelte|astro|js|mjs|html)$/i;
+const UI_IGNORE_RE = /(\.test\.|\.spec\.|\.stories\.|tailwind\.config|vite\.config|postcss\.config)/i;
+const PRIMARY_UI_EXT_RE = /\.(tsx|jsx|vue|svelte|astro)$/i;
+const SECONDARY_UI_EXT_RE = /\.(js|mjs|html)$/i;
+const ROOT_VANILLA_RE = /^(index\.html|app\.js|main\.js|script\.js)$/i;
+const CAPABILITY_IGNORE_RE = /(^|\/)(__init__\.py|test_|tests\/|spec)/i;
+
+const CAPABILITY_GROUPS: ReadonlyArray<{
+  regex: RegExp;
+  kind: ModuleKind;
+  badge: string | null;
+}> = [
+  {
+    regex: /(^|\/)(agents?|prompts?|chains?|workflows?)\/.*\.(py|ts|js|rs|go)$/i,
+    kind: 'agent',
+    badge: 'Agent',
+  },
+  {
+    regex: /(^|\/)(tools?|mcp|plugins?)\/.*\.(py|ts|js|rs|go)$/i,
+    kind: 'tool',
+    badge: 'Tool',
+  },
+  {
+    regex: /(^|\/)(routes?|api|endpoints?|server|handlers?|controllers?)\/.*\.(py|ts|js|rs|go)$/i,
+    kind: 'api',
+    badge: 'API',
+  },
+  {
+    regex: /(^|\/)(cmd|cli|src)\/.*\.(py|rs|go)$/i,
+    kind: 'tool',
+    badge: null,
+  },
+];
+
 function toHumanModuleName(rawPathOrHeading: string): string {
   const fileName = rawPathOrHeading.split('/').pop() ?? rawPathOrHeading;
-  const base = fileName.replace(/\.(tsx|jsx|vue|svelte|astro|mjs|js|ts|py|rs|go|html)$/i, '');
+  const base = fileName.replace(MODULE_EXT_RE, '');
   return base
     .replace(/[-_]+/g, ' ')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -103,8 +154,6 @@ export function analyzeRepoStack(params: {
     readmeText = '',
   } = params;
 
-  const paths = blobs.map((b) => b.path);
-  const lowerPaths = paths.map((p) => p.toLowerCase());
   const combinedText = `${repoName} ${description} ${packageJsonText} ${pyprojectText} ${cargoTomlText} ${goModText} ${readmeText.slice(
     0,
     1800
@@ -112,49 +161,97 @@ export function analyzeRepoStack(params: {
 
   const detectedStacks: string[] = [];
 
-  // Detect frontend / JS frameworks
-  const hasNext =
-    /"next"\s*:/.test(packageJsonText) ||
-    lowerPaths.some((p) => p.includes('next.config.'));
-  const hasAstro =
-    /"astro"\s*:/.test(packageJsonText) ||
-    lowerPaths.some((p) => p.endsWith('.astro'));
-  const hasSvelte =
-    /"svelte"\s*:/.test(packageJsonText) ||
-    lowerPaths.some((p) => p.endsWith('.svelte'));
-  const hasVue =
-    /"vue"\s*:/.test(packageJsonText) ||
-    lowerPaths.some((p) => p.endsWith('.vue'));
-  const hasReact =
-    /"react"\s*:/.test(packageJsonText) ||
-    lowerPaths.some((p) => p.endsWith('.tsx') || p.endsWith('.jsx'));
-  const hasTailwind =
-    /"tailwindcss"\s*:/.test(packageJsonText) ||
-    lowerPaths.some((p) => p.includes('tailwind.config.'));
+  // Initialize stack detection flags from manifest text & metadata
+  let hasNext = PKG_NEXT_RE.test(packageJsonText);
+  let hasAstro = PKG_ASTRO_RE.test(packageJsonText);
+  let hasSvelte = PKG_SVELTE_RE.test(packageJsonText);
+  let hasVue = PKG_VUE_RE.test(packageJsonText);
+  let hasReact = PKG_REACT_RE.test(packageJsonText);
+  let hasTailwind = PKG_TAILWIND_RE.test(packageJsonText);
+  let hasHtmlFile = false;
+  let hasJsOrMjsFile = false;
+  const hasPackageJson = packageJsonText.length > 0;
+
+  let hasPython = Boolean(pyprojectText) || language === 'Python';
+  const hasFastApi = FASTAPI_RE.test(combinedText);
+  const hasStreamlit = STREAMLIT_RE.test(combinedText);
+  let hasRust = Boolean(cargoTomlText) || language === 'Rust';
+  let hasGo = Boolean(goModText) || language === 'Go';
+  let hasMcp = MCP_TEXT_RE.test(combinedText);
+  let hasDocker = false;
+  let hasAgents = AGENTS_TEXT_RE.test(combinedText);
+  let hasApiRoutePath = false;
+
+  // Bounded collectors for selectable modules
+  const primaryUi: PolyglotTreeBlob[] = [];
+  const secondaryUi: PolyglotTreeBlob[] = [];
+  const rootVanilla: PolyglotTreeBlob[] = [];
+  const capabilityBuckets: PolyglotTreeBlob[][] = [[], [], [], []];
+
+  // Single pass over blobs for stack flags and bounded module buckets
+  for (const b of blobs) {
+    const { path } = b;
+    const lower = path.toLowerCase();
+
+    if (!hasNext && lower.includes('next.config.')) hasNext = true;
+    if (!hasAstro && lower.endsWith('.astro')) hasAstro = true;
+    if (!hasSvelte && lower.endsWith('.svelte')) hasSvelte = true;
+    if (!hasVue && lower.endsWith('.vue')) hasVue = true;
+    if (!hasReact && (lower.endsWith('.tsx') || lower.endsWith('.jsx'))) hasReact = true;
+    if (!hasTailwind && lower.includes('tailwind.config.')) hasTailwind = true;
+    if (!hasHtmlFile && lower.endsWith('.html')) hasHtmlFile = true;
+    if (!hasJsOrMjsFile && hasPackageJson && (lower.endsWith('.js') || lower.endsWith('.mjs'))) {
+      hasJsOrMjsFile = true;
+    }
+    if (!hasPython && (lower.endsWith('.py') || lower === 'requirements.txt')) hasPython = true;
+    if (!hasRust && lower.endsWith('.rs')) hasRust = true;
+    if (!hasGo && lower.endsWith('.go')) hasGo = true;
+    if (!hasMcp && lower.includes('mcp')) hasMcp = true;
+    if (!hasDocker && (lower.endsWith('dockerfile') || lower.includes('docker-compose'))) hasDocker = true;
+    if (!hasAgents && AGENTS_PATH_RE.test(lower)) hasAgents = true;
+    if (!hasApiRoutePath && API_ROUTE_PATH_RE.test(lower)) hasApiRoutePath = true;
+
+    // 1. UI modules across React, Vue, Svelte, Astro, Vanilla JS/HTML (primary cap 6, secondary cap 6)
+    if (primaryUi.length < 6 && UI_FOLDERS_RE.test(path) && !UI_IGNORE_RE.test(path)) {
+      if (PRIMARY_UI_EXT_RE.test(path)) {
+        primaryUi.push(b);
+      } else if (secondaryUi.length < 6 && SECONDARY_UI_EXT_RE.test(path)) {
+        secondaryUi.push(b);
+      }
+    }
+
+    // Fallback root HTML/JS if a Vanilla repo keeps files in root (cap 4)
+    if (rootVanilla.length < 4 && primaryUi.length === 0 && secondaryUi.length === 0 && ROOT_VANILLA_RE.test(path)) {
+      rootVanilla.push(b);
+    }
+
+    // 2. Backend / API / Agent / MCP / CLI capability files (cap 3 per group)
+    const needAnyCapability =
+      capabilityBuckets[0].length < 3 ||
+      capabilityBuckets[1].length < 3 ||
+      capabilityBuckets[2].length < 3 ||
+      capabilityBuckets[3].length < 3;
+    if (needAnyCapability) {
+      let capabilityIgnored: boolean | undefined;
+      for (let i = 0; i < CAPABILITY_GROUPS.length; i++) {
+        if (capabilityBuckets[i].length < 3 && CAPABILITY_GROUPS[i].regex.test(path)) {
+          if (capabilityIgnored === undefined) {
+            capabilityIgnored = CAPABILITY_IGNORE_RE.test(path);
+          }
+          if (capabilityIgnored) break;
+          capabilityBuckets[i].push(b);
+        }
+      }
+    }
+  }
+
+  // Gate Vanilla JS after the loop because later blobs can set framework flags
   const hasVanillaHtmlJs =
     !hasReact &&
     !hasVue &&
     !hasSvelte &&
     !hasAstro &&
-    (lowerPaths.some((p) => p.endsWith('.html')) ||
-      (packageJsonText.length > 0 && lowerPaths.some((p) => p.endsWith('.js') || p.endsWith('.mjs'))));
-
-  // Detect Python / Rust / Go / MCP / Docker
-  const hasPython =
-    Boolean(pyprojectText) ||
-    language === 'Python' ||
-    lowerPaths.some((p) => p.endsWith('.py') || p === 'requirements.txt');
-  const hasFastApi = /fastapi/.test(combinedText);
-  const hasStreamlit = /streamlit/.test(combinedText);
-  const hasRust = Boolean(cargoTomlText) || language === 'Rust' || lowerPaths.some((p) => p.endsWith('.rs'));
-  const hasGo = Boolean(goModText) || language === 'Go' || lowerPaths.some((p) => p.endsWith('.go'));
-  const hasMcp =
-    /@modelcontextprotocol|fastmcp|mcp-server|\bmcp\b/.test(combinedText) ||
-    lowerPaths.some((p) => p.includes('mcp'));
-  const hasDocker = lowerPaths.some((p) => p.endsWith('dockerfile') || p.includes('docker-compose'));
-  const hasAgents =
-    /langchain|langgraph|crewai|autogen|openai|anthropic|agent/.test(combinedText) ||
-    lowerPaths.some((p) => /(^|\/)(agents?|prompts?|llm)\//.test(p));
+    (hasHtmlFile || hasJsOrMjsFile);
 
   if (hasNext) detectedStacks.push('Next.js');
   if (hasReact) detectedStacks.push('React');
@@ -198,7 +295,7 @@ export function analyzeRepoStack(params: {
   } else if (hasAgents && !hasReact && !hasVue && !hasSvelte) {
     architectureLayer = 'AI Agents';
   } else if (
-    (hasFastApi || hasGo || hasRust || lowerPaths.some((p) => /(^|\/)(routes?|api|endpoints?)\//.test(p))) &&
+    (hasFastApi || hasGo || hasRust || hasApiRoutePath) &&
     !hasReact &&
     !hasVue &&
     !hasSvelte
@@ -243,47 +340,26 @@ export function analyzeRepoStack(params: {
     });
   };
 
-  // 1. UI modules across React, Vue, Svelte, Astro, Vanilla JS/HTML
-  const uiFoldersRegex = /(^|\/)(src|components|pages|app|ui|widgets)\/.*\.(tsx|jsx|vue|svelte|astro|js|mjs|html)$/i;
-  const uiFiles = blobs.filter(
-    (b) =>
-      uiFoldersRegex.test(b.path) &&
-      !/(\.test\.|\.spec\.|\.stories\.|tailwind\.config|vite\.config|postcss\.config)/i.test(b.path)
-  );
-  // Prioritize component/widget files over generic utils
-  const prioritizedUi = [
-    ...uiFiles.filter((f) => /\.(tsx|jsx|vue|svelte|astro)$/i.test(f.path)),
-    ...uiFiles.filter((f) => /\.(js|mjs|html)$/i.test(f.path)),
-  ];
-  for (const f of prioritizedUi.slice(0, 6)) {
+  // 1. Prioritize component/widget UI files over generic JS/HTML utils (max 6)
+  const prioritizedUi = [...primaryUi, ...secondaryUi].slice(0, 6);
+  for (const f of prioritizedUi) {
     const ext = f.path.split('.').pop()?.toUpperCase() || 'UI';
     pushModule(f.path, 'ui', ext, f.size);
   }
 
   // Fallback root HTML/JS if a Vanilla repo keeps files in root
   if (modules.length === 0) {
-    const rootVanilla = blobs.filter((b) => /^(index\.html|app\.js|main\.js|script\.js)$/i.test(b.path));
-    for (const f of rootVanilla.slice(0, 4)) {
+    for (const f of rootVanilla) {
       pushModule(f.path, 'ui', 'Vanilla', f.size);
     }
   }
 
-  // 2. Backend / API / Agent / MCP / CLI capability files
-  const capabilityFolders: Array<{ regex: RegExp; kind: ModuleKind; badge: string }> = [
-    { regex: /(^|\/)(agents?|prompts?|chains?|workflows?)\/.*\.(py|ts|js|rs|go)$/i, kind: 'agent', badge: 'Agent' },
-    { regex: /(^|\/)(tools?|mcp|plugins?)\/.*\.(py|ts|js|rs|go)$/i, kind: 'tool', badge: 'Tool' },
-    { regex: /(^|\/)(routes?|api|endpoints?|server|handlers?|controllers?)\/.*\.(py|ts|js|rs|go)$/i, kind: 'api', badge: 'API' },
-    { regex: /(^|\/)(cmd|cli|src)\/.*\.(py|rs|go)$/i, kind: 'tool', badge: language || 'Core' },
-  ];
-
-  for (const group of capabilityFolders) {
-    const matches = blobs.filter(
-      (b) =>
-        group.regex.test(b.path) &&
-        !/(^|\/)(__init__\.py|test_|tests\/|spec)/i.test(b.path)
-    );
-    for (const f of matches.slice(0, 3)) {
-      pushModule(f.path, group.kind, group.badge, f.size);
+  // 2. Backend / API / Agent / MCP / CLI capability files in priority order
+  for (let i = 0; i < CAPABILITY_GROUPS.length; i++) {
+    const group = CAPABILITY_GROUPS[i];
+    const badge = group.badge ?? (language || 'Core');
+    for (const f of capabilityBuckets[i]) {
+      pushModule(f.path, group.kind, badge, f.size);
     }
   }
 

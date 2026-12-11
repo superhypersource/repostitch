@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {
@@ -206,31 +208,283 @@ export default function App() {
   ];
 }
 
-async function emitWebhookEvent(db, type, data) {
-  if (!db.data.webhooks || db.data.webhooks.length === 0) return;
+const WEBHOOK_FETCH_TIMEOUT_MS = 5000;
+
+function parseIpv4Octets(ip) {
+  const parts = String(ip).split('.');
+  if (parts.length !== 4) return null;
+  const octets = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const num = Number(part);
+    if (!Number.isInteger(num) || num < 0 || num > 255) return null;
+    octets.push(num);
+  }
+  return octets;
+}
+
+function isBlockedIpv4Octets(octets) {
+  if (!octets || octets.length !== 4) return true;
+  const [a, b, c] = octets;
+  if (a === 0) return true; // 0.0.0.0/8 unspecified
+  if (a === 10) return true; // 10.0.0.0/8 RFC1918
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (a === 127) return true; // 127.0.0.0/8 loopback
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC1918
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 IETF protocol assignments
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC1918
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 benchmarking
+  if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
+  return false;
+}
+
+function parseIpv6Groups(ip) {
+  let clean = String(ip).trim().toLowerCase();
+  const zoneIdx = clean.indexOf('%');
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+
+  const lastColon = clean.lastIndexOf(':');
+  if (lastColon !== -1 && clean.slice(lastColon + 1).includes('.')) {
+    const v4Octets = parseIpv4Octets(clean.slice(lastColon + 1));
+    if (!v4Octets) return null;
+    const hi = ((v4Octets[0] << 8) | v4Octets[1]).toString(16);
+    const lo = ((v4Octets[2] << 8) | v4Octets[3]).toString(16);
+    clean = `${clean.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+
+  let parts;
+  if (halves.length === 1) {
+    if (left.length !== 8) return null;
+    parts = left;
+  } else {
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    parts = [...left, ...Array(missing).fill('0'), ...right];
+  }
+
+  const groups = [];
+  for (const part of parts) {
+    if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+    groups.push(parseInt(part, 16));
+  }
+  return groups.length === 8 ? groups : null;
+}
+
+export function isBlockedIp(rawIp) {
+  const ip = String(rawIp || '').trim().replace(/^\[|\]$/g, '');
+  const zoneIdx = ip.indexOf('%');
+  const withoutZone = zoneIdx === -1 ? ip : ip.slice(0, zoneIdx);
+  const family = net.isIP(withoutZone);
+
+  if (family === 4) {
+    return isBlockedIpv4Octets(parseIpv4Octets(withoutZone));
+  }
+
+  if (family === 6) {
+    const g = parseIpv6Groups(withoutZone);
+    if (!g) return true;
+
+    if (g.every((v) => v === 0)) return true; // ::/128 unspecified
+    if (g.slice(0, 7).every((v) => v === 0) && g[7] === 1) return true; // ::1/128 loopback
+
+    // ::ffff:0:0/96 IPv4-mapped IPv6
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
+      return true;
+    }
+
+    // ::/96 deprecated IPv4-compatible IPv6
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      return true;
+    }
+
+    // 100::/64 discard-only
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) {
+      return true;
+    }
+
+    // 64:ff9b::/96 NAT64 well-known prefix
+    if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      const embedded = [(g[6] >> 8) & 0xff, g[6] & 0xff, (g[7] >> 8) & 0xff, g[7] & 0xff];
+      if (isBlockedIpv4Octets(embedded)) return true;
+    }
+
+    // 2002::/16 6to4
+    if (g[0] === 0x2002) {
+      const embedded = [(g[1] >> 8) & 0xff, g[1] & 0xff, (g[2] >> 8) & 0xff, g[2] & 0xff];
+      if (isBlockedIpv4Octets(embedded)) return true;
+    }
+
+    if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local
+    if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+
+    return false;
+  }
+
+  return true;
+}
+
+export async function validateWebhookTarget(targetUrl, options = {}) {
+  const allowInsecureHttp =
+    options.allowInsecureHttp ?? process.env.REPOSTITCH_ALLOW_HTTP_WEBHOOKS === 'true';
+  const lookup = options.lookup || dns.lookup;
+  const allowUnresolved = Boolean(options.allowUnresolved);
+
+  let parsed;
+  try {
+    parsed = new URL(String(targetUrl || '').trim());
+  } catch {
+    return { ok: false, reason: 'Valid https webhook URL is required.' };
+  }
+
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'Webhook URL must not contain embedded credentials.' };
+  }
+
+  const allowedProtocols = allowInsecureHttp ? ['https:', 'http:'] : ['https:'];
+  if (!allowedProtocols.includes(parsed.protocol)) {
+    return {
+      ok: false,
+      reason: allowInsecureHttp
+        ? 'Webhook URL must use https:// or http://.'
+        : 'Webhook URL must use https://.',
+    };
+  }
+
+  const rawHost = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+  if (!rawHost) {
+    return { ok: false, reason: 'Webhook URL must include a valid hostname.' };
+  }
+
+  if (
+    rawHost === 'localhost' ||
+    rawHost.endsWith('.localhost') ||
+    rawHost.endsWith('.local') ||
+    rawHost.endsWith('.internal')
+  ) {
+    return { ok: false, reason: 'Webhook URL must not target local or internal hosts.' };
+  }
+
+  if (net.isIP(rawHost) !== 0) {
+    if (isBlockedIp(rawHost)) {
+      return { ok: false, reason: 'Webhook URL must not target private, loopback, or reserved IP ranges.' };
+    }
+    return { ok: true, url: parsed, addresses: [rawHost] };
+  }
+
+  let records;
+  try {
+    records = await lookup(rawHost, { all: true });
+  } catch {
+    if (allowUnresolved) {
+      return { ok: true, url: parsed, addresses: [] };
+    }
+    return { ok: false, reason: 'Webhook hostname could not be resolved.' };
+  }
+
+  if (!Array.isArray(records) || records.length === 0) {
+    if (allowUnresolved) {
+      return { ok: true, url: parsed, addresses: [] };
+    }
+    return { ok: false, reason: 'Webhook hostname resolved to no IP addresses.' };
+  }
+
+  const addresses = [];
+  for (const record of records) {
+    const addr = typeof record === 'string' ? record : record?.address;
+    if (!addr || isBlockedIp(addr)) {
+      return {
+        ok: false,
+        reason: 'Webhook hostname resolves to a blocked private, loopback, or reserved IP address.',
+      };
+    }
+    addresses.push(addr);
+  }
+
+  return { ok: true, url: parsed, addresses };
+}
+
+export async function emitWebhookEvent(db, type, data, options = {}) {
+  if (!db.data.webhooks || db.data.webhooks.length === 0) return [];
+  const fetchImpl = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
+  const timeoutMs = options.timeoutMs ?? WEBHOOK_FETCH_TIMEOUT_MS;
   const payload = JSON.stringify({
     id: uid('evt'),
     type,
     created_at: new Date().toISOString(),
     data,
   });
+  const results = [];
+
   for (const hook of db.data.webhooks) {
     if (!hook.events.includes(type)) continue;
     const signature = signWebhookPayload(hook.secret, payload);
+
+    if (hook.dryRun) {
+      hook.lastDeliveryAt = new Date().toISOString();
+      hook.lastSignature = signature;
+      results.push({ id: hook.id, status: 'dry_run' });
+      continue;
+    }
+
+    const validation = await validateWebhookTarget(hook.url, {
+      lookup: options.lookup,
+      allowInsecureHttp: options.allowInsecureHttp,
+      allowUnresolved: false,
+    });
+    if (!validation.ok) {
+      db.appendAudit({
+        actor: 'system',
+        action: 'webhook.delivery_blocked',
+        target: hook.url,
+        severity: 'warning',
+      });
+      results.push({ id: hook.id, status: 'blocked', reason: validation.reason });
+      continue;
+    }
+
     hook.lastDeliveryAt = new Date().toISOString();
     hook.lastSignature = signature;
-    if (typeof fetch === 'function' && /^https?:\/\//i.test(hook.url) && !hook.dryRun) {
-      void fetch(hook.url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-RepoStitch-Signature': signature,
-        },
-        body: payload,
-      }).catch(() => {});
+
+    if (typeof fetchImpl === 'function') {
+      try {
+        await fetchImpl(hook.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-RepoStitch-Signature': signature,
+          },
+          body: payload,
+          redirect: 'error',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        results.push({ id: hook.id, status: 'delivered' });
+      } catch (err) {
+        db.appendAudit({
+          actor: 'system',
+          action: 'webhook.delivery_failed',
+          target: hook.url,
+          severity: 'warning',
+        });
+        results.push({
+          id: hook.id,
+          status: 'failed',
+          error: err instanceof Error ? err.message : String(err),
+          errorName: err instanceof Error ? err.name : 'Error',
+        });
+      }
     }
   }
   db.save();
+  return results;
 }
 
 /**
@@ -691,8 +945,10 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const events = Array.isArray(jsonBody.events) && jsonBody.events.length > 0
       ? jsonBody.events.map(String)
       : ['build.ready', 'build.failed'];
-    if (!/^https?:\/\//i.test(targetUrl)) {
-      return apiError(422, 'validation_error', 'Valid http(s) webhook URL is required.');
+    const dryRun = Boolean(jsonBody.dryRun);
+    const validation = await validateWebhookTarget(targetUrl, { allowUnresolved: dryRun });
+    if (!validation.ok) {
+      return apiError(422, 'validation_error', validation.reason);
     }
     const secret = `whsec_${crypto.randomBytes(16).toString('hex')}`;
     const hook = {
@@ -700,7 +956,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       url: targetUrl,
       events,
       secret,
-      dryRun: Boolean(jsonBody.dryRun),
+      dryRun,
       createdAt: new Date().toISOString(),
       lastDeliveryAt: null,
       lastSignature: null,
