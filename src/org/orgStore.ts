@@ -107,13 +107,20 @@ interface OrgState {
   setBillingCycle: (cycle: BillingCycle) => void;
 
   // Members
-  inviteMember: (input: { name: string; email: string; role: Role }) => { ok: boolean; error?: string };
+  inviteMember: (input: { name: string; email: string; role: Role }) => {
+    ok: boolean;
+    error?: string;
+  };
   updateMemberRole: (id: string, role: Role) => void;
   setMemberStatus: (id: string, status: MemberStatus) => void;
   removeMember: (id: string) => void;
 
   // API keys
-  createApiKey: (input: { name: string; scopes: string[] }) => { ok: boolean; token?: string; error?: string };
+  createApiKey: (input: { name: string; scopes: string[] }) => {
+    ok: boolean;
+    token?: string;
+    error?: string;
+  };
   revokeApiKey: (id: string) => void;
 
   // Projects
@@ -127,7 +134,9 @@ interface OrgState {
   }) => Project;
   updateProject: (
     id: string,
-    updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'repoSlugs' | 'presetId' | 'repos'>>
+    updates: Partial<
+      Pick<Project, 'name' | 'description' | 'status' | 'repoSlugs' | 'presetId' | 'repos'>
+    >,
   ) => void;
   deleteProject: (id: string) => void;
   hydrateProjectsFromServer: () => Promise<boolean>;
@@ -444,7 +453,7 @@ export const useOrgStore = create<OrgState>()(
         if (!name.trim()) return { ok: false, error: 'Give the key a name.' };
         if (scopes.length === 0) return { ok: false, error: 'Select at least one scope.' };
         const raw = Array.from({ length: 24 }, () =>
-          'abcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random() * 36))
+          'abcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random() * 36)),
         ).join('');
         const token = `rsk_live_${raw}`;
         const key: ApiKey = {
@@ -510,7 +519,9 @@ export const useOrgStore = create<OrgState>()(
         }).then((remote) => {
           if (remote && remote.id && remote.id !== project.id) {
             set((state) => ({
-              projects: state.projects.map((p) => (p.id === project.id ? { ...p, id: remote.id } : p)),
+              projects: state.projects.map((p) =>
+                p.id === project.id ? { ...p, id: remote.id } : p,
+              ),
             }));
           }
         });
@@ -520,7 +531,7 @@ export const useOrgStore = create<OrgState>()(
       updateProject: (id, updates) => {
         set((state) => ({
           projects: state.projects.map((p) =>
-            p.id === id ? { ...p, ...updates, updatedAt: nowIso() } : p
+            p.id === id ? { ...p, ...updates, updatedAt: nowIso() } : p,
           ),
         }));
       },
@@ -584,8 +595,8 @@ export const useOrgStore = create<OrgState>()(
 
       clearAudit: () => set({ audit: [] }),
     }),
-    { name: 'repostitch.org.v1' }
-  )
+    { name: 'repostitch.org.v1' },
+  ),
 );
 
 export { slugify };

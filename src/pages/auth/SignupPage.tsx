@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../auth/authStore';
-import { useOrgStore } from '../../org/orgStore';
 import type { PlanId } from '../../business/plans';
 import { Badge, Button, Input, Mono } from '../../design-system';
+import { useOrgStore } from '../../org/orgStore';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
 
 export function SignupPage() {
@@ -19,7 +19,9 @@ export function SignupPage() {
   const plan = params.get('plan');
   const selectedPlan: PlanId | null =
     plan === 'free' || plan === 'pro' || plan === 'team' ? plan : null;
-  const planLabel = selectedPlan ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1) : null;
+  const planLabel = selectedPlan
+    ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1)
+    : null;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -61,7 +63,9 @@ export function SignupPage() {
     >
       {planLabel && (
         <div className="mb-4">
-          <Badge variant="soft" tone="primary">Selected plan: {planLabel}</Badge>
+          <Badge variant="soft" tone="primary">
+            Selected plan: {planLabel}
+          </Badge>
         </div>
       )}
       <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
@@ -102,8 +106,14 @@ export function SignupPage() {
           />
           <span>
             I agree to the{' '}
-            <Link to="/terms" className="text-secondary hover:underline">Terms</Link> and{' '}
-            <Link to="/privacy" className="text-secondary hover:underline">Privacy Policy</Link>.
+            <Link to="/terms" className="text-secondary hover:underline">
+              Terms
+            </Link>{' '}
+            and{' '}
+            <Link to="/privacy" className="text-secondary hover:underline">
+              Privacy Policy
+            </Link>
+            .
           </span>
         </label>
         <Button type="submit" variant="primary" size="md" fullWidth>

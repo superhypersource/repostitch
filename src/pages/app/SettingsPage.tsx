@@ -1,40 +1,51 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AppShell } from '../../components/layout/AppShell';
-import { Icon } from '../../components/ui/Icon';
 import { useAuthStore } from '../../auth/authStore';
-import { useOrgStore, ALL_SCOPES, type Member, type Role, type ApiKey } from '../../org/orgStore';
 import {
+  type BillingCycle,
   checkSeatLimit,
   formatLimit,
   getLimit,
   isUnlimited,
-  PLANS,
   PLAN_ORDER,
-  planHasFeature,
-  type BillingCycle,
+  PLANS,
   type PlanId,
+  planHasFeature,
 } from '../../business/plans';
-import {
-  Badge,
-  Button,
-  Card,
-  Dialog,
-  Input,
-  Mono,
-  StatusDot,
-  Title,
-} from '../../design-system';
+import { AppShell } from '../../components/layout/AppShell';
+import { Icon } from '../../components/ui/Icon';
+import { Badge, Button, Card, Dialog, Input, Mono, StatusDot, Title } from '../../design-system';
+import { ALL_SCOPES, type ApiKey, type Member, type Role, useOrgStore } from '../../org/orgStore';
 
 type TabKey = 'account' | 'team' | 'billing' | 'sso' | 'audit' | 'api';
 
 const TABS: Array<{ key: TabKey; label: string; icon: string; description: string }> = [
   { key: 'account', label: 'Account', icon: 'user', description: 'Your profile and session.' },
   { key: 'team', label: 'Team', icon: 'users', description: 'Members, roles and invitations.' },
-  { key: 'billing', label: 'Billing & plan', icon: 'card', description: 'Plan, cycle, usage and invoices.' },
-  { key: 'sso', label: 'SSO & SCIM', icon: 'shield', description: 'Enterprise identity and provisioning.' },
-  { key: 'audit', label: 'Audit log', icon: 'list', description: 'Immutable security and billing events.' },
-  { key: 'api', label: 'API keys', icon: 'key', description: 'Machine access for automation and CI.' },
+  {
+    key: 'billing',
+    label: 'Billing & plan',
+    icon: 'card',
+    description: 'Plan, cycle, usage and invoices.',
+  },
+  {
+    key: 'sso',
+    label: 'SSO & SCIM',
+    icon: 'shield',
+    description: 'Enterprise identity and provisioning.',
+  },
+  {
+    key: 'audit',
+    label: 'Audit log',
+    icon: 'list',
+    description: 'Immutable security and billing events.',
+  },
+  {
+    key: 'api',
+    label: 'API keys',
+    icon: 'key',
+    description: 'Machine access for automation and CI.',
+  },
 ];
 
 const ROLES: Role[] = ['owner', 'admin', 'member', 'viewer'];
@@ -98,7 +109,9 @@ function SectionCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Title className="text-title-md text-on-surface">{title}</Title>
-          {description && <p className="text-body-md text-on-surface-muted mt-0.5">{description}</p>}
+          {description && (
+            <p className="text-body-md text-on-surface-muted mt-0.5">{description}</p>
+          )}
         </div>
         {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
       </div>
@@ -126,13 +139,26 @@ function AccountTab() {
 
   return (
     <div className="flex flex-col gap-gutter-md">
-      <SectionCard title="Profile" description="This information appears on your projects and in the audit log.">
+      <SectionCard
+        title="Profile"
+        description="This information appears on your projects and in the audit log."
+      >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-2xl">
           <Input label="Full name" value={name} onChange={(e) => setName(e.target.value)} />
-          <Input label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="primary" size="sm" onClick={save} disabled={!name.trim() || !email.trim()}>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={save}
+            disabled={!name.trim() || !email.trim()}
+          >
             Save changes
           </Button>
           {saved && (
@@ -143,13 +169,20 @@ function AccountTab() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Session" description="Local-first demo adapter. Swap for OIDC in production.">
+      <SectionCard
+        title="Session"
+        description="Local-first demo adapter. Swap for OIDC in production."
+      >
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="soft" tone="secondary" className="capitalize">
             {user.provider} sign-in
           </Badge>
-          <Badge variant="outline" tone="neutral">{org.name}</Badge>
-          <Badge variant="soft" tone="primary">{PLANS[org.plan].name} plan</Badge>
+          <Badge variant="outline" tone="neutral">
+            {org.name}
+          </Badge>
+          <Badge variant="soft" tone="primary">
+            {PLANS[org.plan].name} plan
+          </Badge>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -201,7 +234,8 @@ function AccountTab() {
 
 /* ---------------------------------- Team ---------------------------------- */
 function TeamTab() {
-  const { org, members, inviteMember, updateMemberRole, setMemberStatus, removeMember } = useOrgStore();
+  const { org, members, inviteMember, updateMemberRole, setMemberStatus, removeMember } =
+    useOrgStore();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -233,7 +267,12 @@ function TeamTab() {
         title="Members"
         description={`${members.length} of ${formatLimit(seatLimit)} seats used.`}
         actions={
-          <Button variant="primary" size="sm" onClick={() => setOpen(true)} startIcon={<Icon name="plus" className="w-3.5 h-3.5" />}>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setOpen(true)}
+            startIcon={<Icon name="plus" className="w-3.5 h-3.5" />}
+          >
             Invite member
           </Button>
         }
@@ -248,7 +287,10 @@ function TeamTab() {
             <thead>
               <tr className="text-left">
                 {['Member', 'Role', 'Status', 'Last active', ''].map((h) => (
-                  <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                  <th
+                    key={h}
+                    className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline"
+                  >
                     {h}
                   </th>
                 ))}
@@ -263,8 +305,12 @@ function TeamTab() {
                         {m.name.slice(0, 1).toUpperCase()}
                       </span>
                       <div className="min-w-0">
-                        <div className="font-label text-label-md text-on-surface truncate">{m.name}</div>
-                        <div className="font-mono text-[11px] text-on-surface-muted truncate">{m.email}</div>
+                        <div className="font-label text-label-md text-on-surface truncate">
+                          {m.name}
+                        </div>
+                        <div className="font-mono text-[11px] text-on-surface-muted truncate">
+                          {m.email}
+                        </div>
                       </div>
                     </div>
                   </td>
@@ -275,7 +321,9 @@ function TeamTab() {
                       className="bg-background/70 border border-outline rounded px-2 py-1 text-label-md text-on-surface focus:outline-none focus:border-outline-strong"
                     >
                       {ROLES.map((r) => (
-                        <option key={r} value={r}>{r}</option>
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
                       ))}
                     </select>
                   </td>
@@ -291,11 +339,19 @@ function TeamTab() {
                   <td className="px-2 py-3">
                     <div className="flex items-center justify-end gap-1">
                       {m.status === 'suspended' ? (
-                        <Button variant="ghost" size="sm" onClick={() => setMemberStatus(m.id, 'active')}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setMemberStatus(m.id, 'active')}
+                        >
                           Reactivate
                         </Button>
                       ) : (
-                        <Button variant="ghost" size="sm" onClick={() => setMemberStatus(m.id, 'suspended')}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setMemberStatus(m.id, 'suspended')}
+                        >
                           Suspend
                         </Button>
                       )}
@@ -311,7 +367,10 @@ function TeamTab() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Roles & permissions" description="Four scopes cover the full org surface.">
+      <SectionCard
+        title="Roles & permissions"
+        description="Four scopes cover the full org surface."
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           {[
             { role: 'owner', desc: 'Full control, billing and deletion.' },
@@ -334,16 +393,35 @@ function TeamTab() {
         description="They receive an email invitation. Seats count immediately."
         footer={
           <>
-            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={submit} disabled={!email.trim() || Boolean(seatBlock)}>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={submit}
+              disabled={!email.trim() || Boolean(seatBlock)}
+            >
               Send invite
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-3">
-          <Input label="Name" placeholder="Ada Lovelace" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-          <Input label="Email" type="email" placeholder="ada@company.com" value={email} onChange={(e) => setEmail(e.target.value)} error={error ?? undefined} />
+          <Input
+            label="Name"
+            placeholder="Ada Lovelace"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+          />
+          <Input
+            label="Email"
+            type="email"
+            placeholder="ada@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={error ?? undefined}
+          />
           <Select
             label="Role"
             value={role}
@@ -365,11 +443,26 @@ function BillingTab() {
 
   const invoices = useMemo(
     () => [
-      { id: 'INV-2026-012', date: '2026-12-01', amount: org.plan === 'team' ? '$390.00' : '$190.00', status: 'Paid' },
-      { id: 'INV-2026-011', date: '2026-11-01', amount: org.plan === 'team' ? '$39.00' : '$19.00', status: 'Paid' },
-      { id: 'INV-2026-010', date: '2026-10-01', amount: org.plan === 'team' ? '$39.00' : '$19.00', status: 'Paid' },
+      {
+        id: 'INV-2026-012',
+        date: '2026-12-01',
+        amount: org.plan === 'team' ? '$390.00' : '$190.00',
+        status: 'Paid',
+      },
+      {
+        id: 'INV-2026-011',
+        date: '2026-11-01',
+        amount: org.plan === 'team' ? '$39.00' : '$19.00',
+        status: 'Paid',
+      },
+      {
+        id: 'INV-2026-010',
+        date: '2026-10-01',
+        amount: org.plan === 'team' ? '$39.00' : '$19.00',
+        status: 'Paid',
+      },
     ],
-    [org.plan]
+    [org.plan],
   );
 
   return (
@@ -385,7 +478,9 @@ function BillingTab() {
                 type="button"
                 onClick={() => setBillingCycle(cycle)}
                 className={`px-3 py-1.5 font-label text-label-md capitalize transition-colors ${
-                  org.billingCycle === cycle ? 'bg-surface-elevated text-on-surface' : 'text-on-surface-muted hover:text-on-surface'
+                  org.billingCycle === cycle
+                    ? 'bg-surface-elevated text-on-surface'
+                    : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
                 {cycle}
@@ -411,7 +506,10 @@ function BillingTab() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Change plan" description="Upgrades apply immediately. Downgrades at period end.">
+      <SectionCard
+        title="Change plan"
+        description="Upgrades apply immediately. Downgrades at period end."
+      >
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
           {PLAN_ORDER.map((id: PlanId) => {
             const plan = PLANS[id];
@@ -425,7 +523,11 @@ function BillingTab() {
               >
                 <div className="flex items-center justify-between">
                   <span className="font-label text-label-lg text-on-surface">{plan.name}</span>
-                  {current && <Badge variant="soft" tone="primary">Current</Badge>}
+                  {current && (
+                    <Badge variant="soft" tone="primary">
+                      Current
+                    </Badge>
+                  )}
                 </div>
                 <div className="font-mono text-mono-sm text-on-surface-muted">
                   {plan.priceMonthly === null
@@ -455,7 +557,10 @@ function BillingTab() {
             <thead>
               <tr className="text-left">
                 {['Invoice', 'Date', 'Amount', 'Status', ''].map((h) => (
-                  <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                  <th
+                    key={h}
+                    className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline"
+                  >
                     {h}
                   </th>
                 ))}
@@ -465,13 +570,23 @@ function BillingTab() {
               {invoices.map((inv) => (
                 <tr key={inv.id} className="border-b border-outline/60 last:border-0">
                   <td className="px-2 py-3 font-mono text-[11px] text-on-surface">{inv.id}</td>
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface-muted">{inv.date}</td>
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface tabular-nums">{inv.amount}</td>
+                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface-muted">
+                    {inv.date}
+                  </td>
+                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface tabular-nums">
+                    {inv.amount}
+                  </td>
                   <td className="px-2 py-3">
-                    <Badge variant="soft" tone="success">{inv.status}</Badge>
+                    <Badge variant="soft" tone="success">
+                      {inv.status}
+                    </Badge>
                   </td>
                   <td className="px-2 py-3 text-right">
-                    <Button variant="ghost" size="sm" startIcon={<Icon name="download" className="w-3.5 h-3.5" />}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      startIcon={<Icon name="download" className="w-3.5 h-3.5" />}
+                    >
                       PDF
                     </Button>
                   </td>
@@ -511,7 +626,9 @@ function SsoTab() {
       {!canSso && (
         <div className="rounded-md border border-primary/40 bg-primary/5 p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="font-label text-label-lg text-on-surface">SSO &amp; SCIM are Enterprise features</div>
+            <div className="font-label text-label-lg text-on-surface">
+              SSO &amp; SCIM are Enterprise features
+            </div>
             <p className="text-body-md text-on-surface-muted mt-0.5">
               Start an Enterprise trial to configure SAML/OIDC and SCIM provisioning.
             </p>
@@ -558,7 +675,9 @@ function SsoTab() {
             wrapperClassName="md:col-span-2"
           />
         </div>
-        <label className={`flex items-center gap-2 text-body-md ${canSso ? 'text-on-surface-muted cursor-pointer' : 'text-on-surface-muted/60'}`}>
+        <label
+          className={`flex items-center gap-2 text-body-md ${canSso ? 'text-on-surface-muted cursor-pointer' : 'text-on-surface-muted/60'}`}
+        >
           <input
             type="checkbox"
             checked={org.sso.enforced}
@@ -618,7 +737,9 @@ function SsoTab() {
           <div className="flex flex-col gap-2 rounded-md border border-success/40 bg-success/5 p-3">
             <span className="font-label text-label-md text-on-surface">SCIM bearer token</span>
             <div className="flex items-center gap-2 rounded bg-background/70 border border-outline px-3 py-2 overflow-x-auto">
-              <Mono className="text-[12px] whitespace-nowrap text-on-surface">{org.scim.token}</Mono>
+              <Mono className="text-[12px] whitespace-nowrap text-on-surface">
+                {org.scim.token}
+              </Mono>
             </div>
             <div className="flex items-center gap-2">
               <Button
@@ -648,10 +769,15 @@ function AuditTab() {
     if (severity !== 'all' && e.severity !== severity) return false;
     if (!query.trim()) return true;
     const q = query.toLowerCase();
-    return e.action.toLowerCase().includes(q) || e.target.toLowerCase().includes(q) || e.actor.toLowerCase().includes(q);
+    return (
+      e.action.toLowerCase().includes(q) ||
+      e.target.toLowerCase().includes(q) ||
+      e.actor.toLowerCase().includes(q)
+    );
   });
 
-  const toneFor = (s: string) => (s === 'critical' ? 'error' : s === 'warning' ? 'warning' : 'secondary');
+  const toneFor = (s: string) =>
+    s === 'critical' ? 'error' : s === 'warning' ? 'warning' : 'secondary';
 
   return (
     <div className="flex flex-col gap-gutter-md">
@@ -672,7 +798,9 @@ function AuditTab() {
                 type="button"
                 onClick={() => setSeverity(s)}
                 className={`px-3 py-1.5 font-label text-label-md capitalize transition-colors ${
-                  severity === s ? 'bg-surface-elevated text-on-surface' : 'text-on-surface-muted hover:text-on-surface'
+                  severity === s
+                    ? 'bg-surface-elevated text-on-surface'
+                    : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
                 {s}
@@ -694,7 +822,10 @@ function AuditTab() {
             <thead>
               <tr className="text-left">
                 {['Severity', 'Action', 'Target', 'Actor', 'IP', 'When'].map((h) => (
-                  <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                  <th
+                    key={h}
+                    className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline"
+                  >
                     {h}
                   </th>
                 ))}
@@ -711,14 +842,23 @@ function AuditTab() {
                   </td>
                   <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface">{e.action}</td>
                   <td className="px-2 py-2.5 text-body-md text-on-surface-muted">{e.target}</td>
-                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted">{e.actor}</td>
-                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted">{e.ip}</td>
-                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted whitespace-nowrap">{relativeTime(e.at)}</td>
+                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted">
+                    {e.actor}
+                  </td>
+                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted">
+                    {e.ip}
+                  </td>
+                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted whitespace-nowrap">
+                    {relativeTime(e.at)}
+                  </td>
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-2 py-8 text-center text-body-md text-on-surface-muted">
+                  <td
+                    colSpan={6}
+                    className="px-2 py-8 text-center text-body-md text-on-surface-muted"
+                  >
                     No events match your filters.
                   </td>
                 </tr>
@@ -742,7 +882,9 @@ function ApiTab() {
   const [copied, setCopied] = useState(false);
 
   const toggleScope = (scope: string) =>
-    setScopes((prev) => (prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope]));
+    setScopes((prev) =>
+      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
+    );
 
   const submit = () => {
     const result = createApiKey({ name, scopes });
@@ -780,60 +922,100 @@ function ApiTab() {
         title="API keys"
         description="Scoped bearer tokens for the HTTP API and CLI."
         actions={
-          <Button variant="primary" size="sm" onClick={() => setOpen(true)} startIcon={<Icon name="plus" className="w-3.5 h-3.5" />}>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setOpen(true)}
+            startIcon={<Icon name="plus" className="w-3.5 h-3.5" />}
+          >
             New key
           </Button>
         }
       >
         <div className="flex flex-col gap-2">
           {apiKeys.map((key: ApiKey) => (
-            <div key={key.id} className="rounded border border-outline bg-surface/60 p-3 flex flex-wrap items-center justify-between gap-3">
+            <div
+              key={key.id}
+              className="rounded border border-outline bg-surface/60 p-3 flex flex-wrap items-center justify-between gap-3"
+            >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-label text-label-md text-on-surface">{key.name}</span>
                   {key.revoked ? (
-                    <Badge variant="soft" tone="error">Revoked</Badge>
+                    <Badge variant="soft" tone="error">
+                      Revoked
+                    </Badge>
                   ) : (
-                    <Badge variant="soft" tone="success">Active</Badge>
+                    <Badge variant="soft" tone="success">
+                      Active
+                    </Badge>
                   )}
                 </div>
-                <Mono className="text-[11px] block mt-0.5">{key.prefix} · {key.scopes.join(', ')}</Mono>
+                <Mono className="text-[11px] block mt-0.5">
+                  {key.prefix} · {key.scopes.join(', ')}
+                </Mono>
                 <Mono className="text-[10px] block">
-                  created {relativeTime(key.createdAt)} · last used {key.lastUsedAt ? relativeTime(key.lastUsedAt) : 'never'}
+                  created {relativeTime(key.createdAt)} · last used{' '}
+                  {key.lastUsedAt ? relativeTime(key.lastUsedAt) : 'never'}
                 </Mono>
               </div>
-              <Button variant="ghost" size="sm" disabled={key.revoked} onClick={() => revokeApiKey(key.id)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={key.revoked}
+                onClick={() => revokeApiKey(key.id)}
+              >
                 Revoke
               </Button>
             </div>
           ))}
           {apiKeys.length === 0 && (
-            <p className="text-body-md text-on-surface-muted">No API keys yet. Create one for CI or the CLI.</p>
+            <p className="text-body-md text-on-surface-muted">
+              No API keys yet. Create one for CI or the CLI.
+            </p>
           )}
         </div>
       </SectionCard>
 
       <SectionCard title="Quickstart" description="The API mirrors the workspace operations.">
         <pre className="rounded bg-background/80 border border-outline p-4 overflow-x-auto font-mono text-[12px] text-on-surface-muted leading-relaxed">
-{`curl https://api.repostitch.dev/v1/projects \\
+          {`curl https://api.repostitch.dev/v1/projects \\
   -H "Authorization: Bearer rsk_live_..." \\
   -H "Content-Type: application/json"`}
         </pre>
-        <Mono className="text-[11px]">See <a href="/docs/api" className="text-secondary hover:underline">/docs/api</a> for the full reference.</Mono>
+        <Mono className="text-[11px]">
+          See{' '}
+          <a href="/docs/api" className="text-secondary hover:underline">
+            /docs/api
+          </a>{' '}
+          for the full reference.
+        </Mono>
       </SectionCard>
 
       <Dialog
         open={open}
         onClose={close}
         title={token ? 'Copy your new key' : 'Create an API key'}
-        description={token ? 'This token is shown once. Store it securely.' : 'Choose the smallest scope set you need.'}
+        description={
+          token
+            ? 'This token is shown once. Store it securely.'
+            : 'Choose the smallest scope set you need.'
+        }
         footer={
           token ? (
-            <Button variant="primary" onClick={close}>Done</Button>
+            <Button variant="primary" onClick={close}>
+              Done
+            </Button>
           ) : (
             <>
-              <Button variant="ghost" onClick={close}>Cancel</Button>
-              <Button variant="primary" onClick={submit} disabled={!name.trim() || scopes.length === 0}>
+              <Button variant="ghost" onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                onClick={submit}
+                disabled={!name.trim() || scopes.length === 0}
+              >
                 Create key
               </Button>
             </>
@@ -845,18 +1027,33 @@ function ApiTab() {
             <div className="flex items-center gap-2 rounded bg-background/70 border border-outline px-3 py-2 overflow-x-auto">
               <Mono className="text-[12px] whitespace-nowrap text-on-surface">{token}</Mono>
             </div>
-            <Button variant="outline" size="sm" onClick={copy} startIcon={<Icon name="copy" className="w-3.5 h-3.5" />}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={copy}
+              startIcon={<Icon name="copy" className="w-3.5 h-3.5" />}
+            >
               {copied ? 'Copied' : 'Copy token'}
             </Button>
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <Input label="Key name" placeholder="CI / GitHub Actions" value={name} onChange={(e) => setName(e.target.value)} autoFocus error={error ?? undefined} />
+            <Input
+              label="Key name"
+              placeholder="CI / GitHub Actions"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+              error={error ?? undefined}
+            />
             <div className="flex flex-col gap-1.5">
               <span className="font-label text-label-md text-on-surface-muted">Scopes</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {ALL_SCOPES.map((scope) => (
-                  <label key={scope} className="flex items-center gap-2 text-body-md text-on-surface-muted cursor-pointer">
+                  <label
+                    key={scope}
+                    className="flex items-center gap-2 text-body-md text-on-surface-muted cursor-pointer"
+                  >
                     <input
                       type="checkbox"
                       checked={scopes.includes(scope)}
@@ -890,7 +1087,10 @@ export function SettingsPage() {
   return (
     <AppShell title="Settings" subtitle={current.description}>
       <div className="grid grid-cols-1 lg:grid-cols-[200px_1fr] gap-gutter-md">
-        <nav aria-label="Settings sections" className="flex lg:flex-col gap-1 overflow-x-auto pb-2 lg:pb-0">
+        <nav
+          aria-label="Settings sections"
+          className="flex lg:flex-col gap-1 overflow-x-auto pb-2 lg:pb-0"
+        >
           {TABS.map((t) => {
             const active = t.key === tab;
             return (

@@ -1,18 +1,14 @@
-import { useEffect, type FormEvent } from 'react';
+import { type FormEvent, useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENROUTER_MODEL,
-  OPENROUTER_MODEL_PRESETS,
   type LlmProviderId,
+  OPENROUTER_MODEL_PRESETS,
 } from '../../services/llmProvider';
-import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
-import type {
-  DesignPresetId,
-  ProductGoalPreset,
-  SurfaceMode,
-} from '../../types/repostitch';
+import type { DesignPresetId, ProductGoalPreset, SurfaceMode } from '../../types/repostitch';
 
 const GOAL_PRESETS: Array<{
   id: ProductGoalPreset;
@@ -86,7 +82,7 @@ export function ProductBriefModal() {
       openGeminiModal: s.openGeminiModal,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
-    }))
+    })),
   );
 
   useEffect(() => {
@@ -114,7 +110,10 @@ export function ProductBriefModal() {
     if (!found) return;
     updateProductBrief({
       productGoalPreset: presetId,
-      productGoal: `${found.defaultGoal} built from ${workspaceRepos.map((r) => r.repo).slice(0, 3).join(' + ')}`,
+      productGoal: `${found.defaultGoal} built from ${workspaceRepos
+        .map((r) => r.repo)
+        .slice(0, 3)
+        .join(' + ')}`,
       targetAudience: found.defaultAudience,
     });
   };
@@ -144,30 +143,38 @@ export function ProductBriefModal() {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="product-brief-title"
       className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeBriefModal();
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') closeBriefModal();
+      }}
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="product-brief-title"
-        className="w-full max-w-[680px] max-h-[90vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.18)] flex flex-col overflow-hidden"
-      >
+      <section className="w-full max-w-[680px] max-h-[90vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.18)] flex flex-col overflow-hidden">
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-[18px] text-secondary"
+                aria-hidden="true"
+              >
                 design_services
               </span>
             </span>
             <div className="min-w-0">
-              <h1 id="product-brief-title" className="font-headline text-title-md text-on-background truncate">
+              <h1
+                id="product-brief-title"
+                className="font-headline text-title-md text-on-background truncate"
+              >
                 AI Product &amp; Screen Brief
               </h1>
               <p className="font-mono text-mono-sm text-on-surface-muted truncate">
-                Define what to build from {workspaceRepos.length} stitched repos across multiple screens
+                Define what to build from {workspaceRepos.length} stitched repos across multiple
+                screens
               </p>
             </div>
           </div>
@@ -193,16 +200,20 @@ export function ProductBriefModal() {
           </div>
         </header>
 
-        <form onSubmit={(e) => void handleBuildAll(e)} className="p-gutter-lg overflow-y-auto flex flex-col gap-4">
+        <form
+          onSubmit={(e) => void handleBuildAll(e)}
+          className="p-gutter-lg overflow-y-auto flex flex-col gap-4"
+        >
           {/* 1. Product Idea / Goal */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="brief-product-goal" className="font-label text-label-md text-on-surface">
+              <label
+                htmlFor="brief-product-goal"
+                className="font-label text-label-md text-on-surface"
+              >
                 1. What are we building? (Product Idea / Goal)
               </label>
-              <span className="font-mono text-[11px] text-on-surface-muted">
-                Quick templates
-              </span>
+              <span className="font-mono text-[11px] text-on-surface-muted">Quick templates</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {GOAL_PRESETS.map((preset) => {
@@ -312,9 +323,9 @@ export function ProductBriefModal() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <label className="font-label text-label-md text-on-surface">
+                <span className="font-label text-label-md text-on-surface">
                   4. AI Model Provider
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -375,7 +386,10 @@ export function ProductBriefModal() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="brief-design-preset" className="font-label text-label-md text-on-surface">
+              <label
+                htmlFor="brief-design-preset"
+                className="font-label text-label-md text-on-surface"
+              >
                 5. Design System Preset
               </label>
               <select

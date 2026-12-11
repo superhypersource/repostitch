@@ -217,7 +217,10 @@ export function planHasFeature(planId: PlanId, feature: EntitlementKey): boolean
   return value.trim().length > 0;
 }
 
-export function getLimit(planId: PlanId, feature: 'projects' | 'seats' | 'reposPerProject' | 'aiGenerationsPerMonth'): number {
+export function getLimit(
+  planId: PlanId,
+  feature: 'projects' | 'seats' | 'reposPerProject' | 'aiGenerationsPerMonth',
+): number {
   return PLANS[planId].entitlements[feature];
 }
 
@@ -247,13 +250,45 @@ export const FEATURE_MATRIX: Array<{
 }> = [
   { label: 'Projects', key: 'projects', getValue: (p) => formatLimit(p.entitlements.projects) },
   { label: 'Seats', key: 'seats', getValue: (p) => formatLimit(p.entitlements.seats) },
-  { label: 'Repos per stitch', key: 'reposPerProject', getValue: (p) => formatLimit(p.entitlements.reposPerProject) },
-  { label: 'AI generations / mo', key: 'aiGenerationsPerMonth', getValue: (p) => formatLimit(p.entitlements.aiGenerationsPerMonth) },
-  { label: 'Private repositories', key: 'privateRepos', getValue: (p) => (p.entitlements.privateRepos ? 'Included' : '—') },
-  { label: 'SAML / OIDC SSO', key: 'ssoSaml', getValue: (p) => (p.entitlements.ssoSaml ? 'Included' : '—') },
-  { label: 'SCIM provisioning', key: 'scim', getValue: (p) => (p.entitlements.scim ? 'Included' : '—') },
-  { label: 'Audit logs', key: 'auditLogs', getValue: (p) => (p.entitlements.auditLogs ? 'Included' : '—') },
-  { label: 'Self-hosted', key: 'selfHosted', getValue: (p) => (p.entitlements.selfHosted ? 'Included' : '—') },
-  { label: 'Priority support', key: 'prioritySupport', getValue: (p) => (p.entitlements.prioritySupport ? 'Included' : '—') },
+  {
+    label: 'Repos per stitch',
+    key: 'reposPerProject',
+    getValue: (p) => formatLimit(p.entitlements.reposPerProject),
+  },
+  {
+    label: 'AI generations / mo',
+    key: 'aiGenerationsPerMonth',
+    getValue: (p) => formatLimit(p.entitlements.aiGenerationsPerMonth),
+  },
+  {
+    label: 'Private repositories',
+    key: 'privateRepos',
+    getValue: (p) => (p.entitlements.privateRepos ? 'Included' : '—'),
+  },
+  {
+    label: 'SAML / OIDC SSO',
+    key: 'ssoSaml',
+    getValue: (p) => (p.entitlements.ssoSaml ? 'Included' : '—'),
+  },
+  {
+    label: 'SCIM provisioning',
+    key: 'scim',
+    getValue: (p) => (p.entitlements.scim ? 'Included' : '—'),
+  },
+  {
+    label: 'Audit logs',
+    key: 'auditLogs',
+    getValue: (p) => (p.entitlements.auditLogs ? 'Included' : '—'),
+  },
+  {
+    label: 'Self-hosted',
+    key: 'selfHosted',
+    getValue: (p) => (p.entitlements.selfHosted ? 'Included' : '—'),
+  },
+  {
+    label: 'Priority support',
+    key: 'prioritySupport',
+    getValue: (p) => (p.entitlements.prioritySupport ? 'Included' : '—'),
+  },
   { label: 'SLA', key: 'sla', getValue: (p) => p.entitlements.sla },
 ];

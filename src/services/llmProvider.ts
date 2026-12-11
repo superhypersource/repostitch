@@ -164,19 +164,18 @@ export function getActiveModelLabel(config: LlmConfig): string {
 
 export function formatProviderModelBadge(
   provider?: LlmProviderId | 'local',
-  model?: string
+  model?: string,
 ): string {
   if (!provider || provider === 'local') return 'Local Engine';
-  const shortModel = (model || (provider === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : DEFAULT_GEMINI_MODEL))
-    .split('/')
-    .pop()
-    ?.replace(/:free$/i, ' (free)') ?? '';
+  const shortModel =
+    (model || (provider === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : DEFAULT_GEMINI_MODEL))
+      .split('/')
+      .pop()
+      ?.replace(/:free$/i, ' (free)') ?? '';
   return provider === 'openrouter' ? `OpenRouter · ${shortModel}` : `Gemini · ${shortModel}`;
 }
 
-export async function callLlmCompletion(
-  params: LlmCompletionParams
-): Promise<LlmCompletionResult> {
+export async function callLlmCompletion(params: LlmCompletionParams): Promise<LlmCompletionResult> {
   const { config, prompt, systemPrompt, jsonMode = false, temperature = 0.7 } = params;
 
   if (config.provider === 'openrouter') {
@@ -276,7 +275,7 @@ export async function callLlmCompletion(
 
     const res = await fetch(
       `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent?key=${encodeURIComponent(
-        geminiKey
+        geminiKey,
       )}`,
       {
         method: 'POST',
@@ -285,7 +284,7 @@ export async function callLlmCompletion(
           contents: [{ parts: [{ text: combinedPrompt }] }],
           generationConfig,
         }),
-      }
+      },
     );
 
     if (!res.ok) {
@@ -314,6 +313,6 @@ export async function callLlmCompletion(
   }
 
   throw new Error(
-    `Gemini API returned ${lastStatus} across fallback models${lastDetail ? `: ${lastDetail.slice(0, 100)}` : ''}`
+    `Gemini API returned ${lastStatus} across fallback models${lastDetail ? `: ${lastDetail.slice(0, 100)}` : ''}`,
   );
 }

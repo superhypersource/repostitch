@@ -84,7 +84,9 @@ describe('member invitations', () => {
     expect(useOrgStore.getState().audit[0]?.severity).toBe('warning');
 
     s.setMemberStatus(member!.id, 'suspended');
-    expect(useOrgStore.getState().members.find((m) => m.id === member!.id)?.status).toBe('suspended');
+    expect(useOrgStore.getState().members.find((m) => m.id === member!.id)?.status).toBe(
+      'suspended',
+    );
     expect(useOrgStore.getState().audit[0]?.severity).toBe('critical');
   });
 
@@ -192,7 +194,9 @@ describe('plan changes', () => {
 
   it('caps the audit log at 200 entries', () => {
     for (let i = 0; i < 210; i += 1) {
-      useOrgStore.getState().appendAudit({ actor: 'test', action: 'noise', target: String(i), severity: 'info' });
+      useOrgStore
+        .getState()
+        .appendAudit({ actor: 'test', action: 'noise', target: String(i), severity: 'info' });
     }
     expect(useOrgStore.getState().audit).toHaveLength(200);
   });

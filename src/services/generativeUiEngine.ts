@@ -45,7 +45,7 @@ function extractCleanHtmlDocument(rawText: string): string | null {
 
 export function resolveEffectivePreset(
   presetId: DesignPresetId,
-  repos: RepoItem[] = []
+  repos: RepoItem[] = [],
 ): DesignSystemPreset {
   if (presetId !== 'auto') return DESIGN_PRESETS[presetId];
   const combined = repos
@@ -75,7 +75,7 @@ function escapeHtml(text: string): string {
 export function injectGuaranteedBaseStyles(
   html: string,
   presetId: DesignPresetId,
-  repos: RepoItem[] = []
+  repos: RepoItem[] = [],
 ): string {
   const preset = resolveEffectivePreset(presetId, repos);
   const t = preset.paletteTokens;
@@ -86,7 +86,7 @@ export function injectGuaranteedBaseStyles(
 
   const stripped = html.replace(
     /<style\s+id=["']repostitch-guaranteed-base["'][\s\S]*?<\/style>\s*/gi,
-    ''
+    '',
   );
 
   const styleBlock = `<style id="repostitch-guaranteed-base">
@@ -246,14 +246,12 @@ const SVG_ICONS = {
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
   chevronRight:
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>',
-  home:
-    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+  home: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
   layers:
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
   activity:
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
-  user:
-    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+  user: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
 };
 
 function getMobileTabIcon(tab: string, index: number): string {
@@ -326,8 +324,7 @@ export function buildLocalStitchHtml(params: {
     `<svg width="72" height="22" viewBox="0 0 72 22" fill="none" aria-hidden="true"><polyline points="2,18 14,13 26,16 38,8 50,11 62,4 70,6" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
   const liveArch =
-    blueprint.liveProjectArchitecture ??
-    buildLiveProjectArchitecture(blueprint.productName, repos);
+    blueprint.liveProjectArchitecture ?? buildLiveProjectArchitecture(blueprint.productName, repos);
 
   const surfaceBody =
     surface === 'landing'
@@ -367,7 +364,7 @@ export function buildLocalStitchHtml(params: {
             <div class="mono" style="font-size:10px;display:flex;justify-content:space-between;gap:6px;padding:4px 6px;border-radius:6px;background:var(--surface);border:1px solid var(--border);">
               <span style="color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(fn.path)}</span>
               <span style="color:var(--primary);flex-shrink:0;">${escapeHtml(fn.ownerRepo.split('/').pop() || fn.ownerRepo)}</span>
-            </div>`
+            </div>`,
               )
               .join('')}
           </div>
@@ -392,7 +389,7 @@ export function buildLocalStitchHtml(params: {
                 (r, idx) => `
             <button type="button" data-landing-repo="${idx}" class="landing-repo-tab btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="padding:5px 10px;font-size:11px;">
               ${escapeHtml(r.slug)}
-            </button>`
+            </button>`,
               )
               .join('')}
           </div>
@@ -438,7 +435,7 @@ export function buildLocalStitchHtml(params: {
             </div>
             <h3 style="margin:0 0 6px;font-size:15px;">${escapeHtml(f.title)}</h3>
             <p style="margin:0;font-size:12px;line-height:1.5;color:var(--muted)">${escapeHtml(f.description)}</p>
-          </article>`
+          </article>`,
             )
             .join('')}
         </div>
@@ -457,7 +454,7 @@ export function buildLocalStitchHtml(params: {
             <span class="mono" style="font-size:11px;color:var(--muted)">${escapeHtml(tier.name)}</span>
             <span class="tier-price" data-base-price="${escapeHtml(tier.price)}">${escapeHtml(tier.price)}</span>
             <span style="font-size:12px;color:var(--muted);font-weight:400">${escapeHtml(tier.summary)}</span>
-          </button>`
+          </button>`,
             )
             .join('')}
         </div>
@@ -492,7 +489,7 @@ export function buildLocalStitchHtml(params: {
                   (act) => `
               <button type="button" data-action="${escapeHtml(act)}" class="mobile-action-btn btn btn-ghost mono" style="padding:5px 10px;border-radius:9999px;font-size:11px">
                 ${escapeHtml(act)}
-              </button>`
+              </button>`,
                 )
                 .join('')}
             </div>
@@ -510,7 +507,7 @@ export function buildLocalStitchHtml(params: {
                   <span class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(card.repoSlug)}</span>
                   <button type="button" data-action="Open ${escapeHtml(card.title)}" class="mobile-action-btn btn btn-ghost mono" style="padding:3px 8px;font-size:10px;">Open →</button>
                 </div>
-              </div>`
+              </div>`,
                 )
                 .join('')}
             </div>
@@ -530,7 +527,7 @@ export function buildLocalStitchHtml(params: {
                 </div>
                 <div class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(r.layer)} · ${r.modules.length || 1} active</div>
                 <button type="button" data-action="Run ${escapeHtml(r.slug)}" class="mobile-action-btn btn btn-primary mono" style="padding:5px 8px;font-size:10px;margin-top:4px;">Trigger Module</button>
-              </div>`
+              </div>`,
                 )
                 .join('')}
             </div>
@@ -553,7 +550,7 @@ export function buildLocalStitchHtml(params: {
                 <span style="color:var(--text)">200 OK · ${escapeHtml(rt)}</span>
                 <span style="color:var(--secondary)">24ms</span>
               </div>
-            </div>`
+            </div>`,
               )
               .join('')}
           </div>
@@ -577,7 +574,7 @@ export function buildLocalStitchHtml(params: {
           <button type="button" data-mobile-tab="${escapeHtml(tab)}" data-mobile-idx="${idx}" class="mobile-tab-btn mono ${idx === 0 ? 'active' : ''}">
             ${getMobileTabIcon(tab, idx)}
             <span>${escapeHtml(tab)}</span>
-          </button>`
+          </button>`,
             )
             .join('')}
         </nav>
@@ -592,7 +589,7 @@ export function buildLocalStitchHtml(params: {
           <span id="onboard-progress-label" class="mono" style="font-size:11px;color:var(--muted)">Step 1 of 3</span>
         </div>
         <h1 style="font-size:clamp(22px,3vw,30px);margin-top:4px;">${escapeHtml(
-          blueprint.onboarding?.welcomeHeadline || `Provision ${blueprint.productName} in 3 steps`
+          blueprint.onboarding?.welcomeHeadline || `Provision ${blueprint.productName} in 3 steps`,
         )}</h1>
         <p style="max-width:none;">Configure authentication, verify connected repositories (${repos.length}), and launch your live ${safeProduct} workspace.</p>
 
@@ -602,7 +599,7 @@ export function buildLocalStitchHtml(params: {
               (lbl, idx) => `
           <button type="button" data-onboard-step="${idx}" class="onboard-step-btn btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="justify-content:flex-start;">
             ${lbl}
-          </button>`
+          </button>`,
             )
             .join('')}
         </div>
@@ -615,7 +612,7 @@ export function buildLocalStitchHtml(params: {
                 (role, idx) => `
             <button type="button" class="onboard-role-btn btn ${idx === 0 ? 'btn-secondary' : 'btn-ghost'}" data-role="${escapeHtml(role)}">
               ${escapeHtml(role)}
-            </button>`
+            </button>`,
               )
               .join('')}
           </div>
@@ -637,7 +634,7 @@ export function buildLocalStitchHtml(params: {
               <div style="font-size:11px;color:var(--muted);margin-top:2px;">${escapeHtml(st.description)}</div>
             </div>
             <input type="checkbox" checked style="width:16px;height:16px;margin-top:2px;" />
-          </label>`
+          </label>`,
             )
             .join('')}
           <div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px;">
@@ -667,7 +664,7 @@ export function buildLocalStitchHtml(params: {
       <section class="hero" style="padding:28px 24px;">
         <span class="pill mono" style="color:var(--primary)">Pricing &amp; Stitched Workflow Studio</span>
         <h1 style="font-size:clamp(22px,3vw,32px);">${escapeHtml(
-          blueprint.pricing?.billingHeadline || `Scale ${blueprint.productName} across your team`
+          blueprint.pricing?.billingHeadline || `Scale ${blueprint.productName} across your team`,
         )}</h1>
         <p>${safeTagline}</p>
         <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
@@ -685,7 +682,7 @@ export function buildLocalStitchHtml(params: {
           <span class="tier-price" data-base-price="${escapeHtml(tier.price)}">${escapeHtml(tier.price)}</span>
           <span style="font-size:12px;color:var(--muted);font-weight:400">${escapeHtml(tier.summary)}</span>
           <span class="mono" style="font-size:11px;color:var(--primary);margin-top:8px;">Select ${escapeHtml(tier.name)} →</span>
-        </button>`
+        </button>`,
           )
           .join('')}
       </section>
@@ -713,7 +710,7 @@ export function buildLocalStitchHtml(params: {
               <div class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(wf.repoSlug)}</div>
             </div>
             <input type="checkbox" checked class="workflow-stage-toggle" style="width:16px;height:16px;" />
-          </label>`
+          </label>`,
             )
             .join('')}
         </div>
@@ -730,7 +727,7 @@ export function buildLocalStitchHtml(params: {
           <button type="button" data-nav="${escapeHtml(nav)}" data-dash-panel-idx="${idx}" class="dash-nav-btn ${idx === 0 ? 'active' : ''}">
             <span>${escapeHtml(nav)}</span>
             ${SVG_ICONS.chevronRight}
-          </button>`
+          </button>`,
             )
             .join('')}
         </div>
@@ -748,7 +745,7 @@ export function buildLocalStitchHtml(params: {
               <span class="mono" style="font-size:10px;color:var(--secondary);flex-shrink:0">${escapeHtml(r.framework)}</span>
             </div>
             <div class="mono" style="font-size:10px;color:var(--muted);margin-top:2px">${escapeHtml(r.architectureLayer)}</div>
-          </div>`
+          </div>`,
             )
             .join('')}
         </div>
@@ -766,7 +763,7 @@ export function buildLocalStitchHtml(params: {
             </div>
             <span class="kpi-val">${escapeHtml(kpi.value)}</span>
             <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(kpi.delta)}</span>
-          </div>`
+          </div>`,
             )
             .join('')}
         </section>
@@ -781,7 +778,7 @@ export function buildLocalStitchHtml(params: {
                   (layer, idx) => `
               <button type="button" data-layer-filter="${escapeHtml(layer)}" class="dash-layer-pill btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="padding:4px 9px;font-size:10px;">
                 ${escapeHtml(layer)}
-              </button>`
+              </button>`,
                 )
                 .join('')}
             </div>
@@ -836,7 +833,7 @@ export function buildLocalStitchHtml(params: {
                 </div>
                 <div style="font-size:12px;color:var(--text)">${escapeHtml(wf.ownership)}</div>
                 <div class="mono" style="font-size:10px;color:var(--muted)">Flow: ${escapeHtml(wf.dataFlow)}</div>
-              </div>`
+              </div>`,
                 )
                 .join('')}
             </div>
@@ -854,7 +851,7 @@ export function buildLocalStitchHtml(params: {
               <div class="stack-item mono" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;">
                 <span style="color:var(--secondary)">${escapeHtml(ft.path)}</span>
                 <span style="color:var(--muted);font-size:10px;">${escapeHtml(ft.ownerRepo)}</span>
-              </div>`
+              </div>`,
                 )
                 .join('')}
             </div>
@@ -878,7 +875,10 @@ export function buildLocalStitchHtml(params: {
                 </tr>
               </thead>
               <tbody>
-                ${(allRoutes.length > 0 ? allRoutes : ['/api/stitch', '/api/agents/run', '/workspace'])
+                ${(allRoutes.length > 0
+                  ? allRoutes
+                  : ['/api/stitch', '/api/agents/run', '/workspace']
+                )
                   .map(
                     (rt, idx) => `
                 <tr>
@@ -886,7 +886,7 @@ export function buildLocalStitchHtml(params: {
                   <td class="mono">${escapeHtml(repoPayload[idx % Math.max(1, repoPayload.length)]?.slug || 'workspace')}</td>
                   <td class="mono">200 READY</td>
                   <td><button type="button" data-probe-route="${escapeHtml(rt)}" class="probe-route-btn btn btn-ghost mono" style="padding:4px 8px;font-size:11px;">Probe</button></td>
-                </tr>`
+                </tr>`,
                   )
                   .join('')}
               </tbody>
@@ -925,7 +925,7 @@ export function buildLocalStitchHtml(params: {
                   <div style="font-size:10px;color:var(--muted)">${escapeHtml(ev.description)}</div>
                 </div>
                 <span class="badge-tag mono" style="color:${ev.required ? 'var(--primary)' : 'var(--secondary)'}">${ev.required ? 'REQUIRED' : 'OPTIONAL'}</span>
-              </div>`
+              </div>`,
                 )
                 .join('')}
             </div>
@@ -948,7 +948,7 @@ export function buildLocalStitchHtml(params: {
               <div class="stack-item mono" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;">
                 <span style="color:var(--muted)">${escapeHtml(step.title)}</span>
                 <code style="color:var(--secondary)">${escapeHtml(step.commandOrAction)}</code>
-              </div>`
+              </div>`,
                 )
                 .join('')}
             </div>
@@ -1142,10 +1142,10 @@ export function buildLocalStitchHtml(params: {
           .map(
             (route) => `
         <button type="button" data-route-surface="${route.key}" class="top-route-btn btn ${
-              surface === route.key ? 'btn-primary' : 'btn-ghost'
-            } mono" style="padding:4px 9px;font-size:11px;">
+          surface === route.key ? 'btn-primary' : 'btn-ghost'
+        } mono" style="padding:4px 9px;font-size:11px;">
           ${route.label}
-        </button>`
+        </button>`,
           )
           .join('')}
       </nav>
@@ -1558,7 +1558,7 @@ function auditAndRetakeHtml(params: {
 
   // Check 3: Verify every connected repo is surfaced in the UI
   const missingRepos = params.repos.filter(
-    (r) => !current.toLowerCase().includes(r.slug.toLowerCase())
+    (r) => !current.toLowerCase().includes(r.slug.toLowerCase()),
   );
   if (missingRepos.length > 0) {
     const coverageStrip = `<section style="margin:12px auto;max-width:960px;padding:12px 16px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1567,8 +1567,8 @@ function auditAndRetakeHtml(params: {
     .map(
       (r) =>
         `<span style="padding:3px 8px;border-radius:6px;border:1px solid var(--rs-border,#27272A);font-size:11px;font-family:ui-monospace,monospace;color:var(--rs-secondary,#06B6D4);">${escapeHtml(
-          r.slug
-        )} (${escapeHtml(r.framework)})</span>`
+          r.slug,
+        )} (${escapeHtml(r.framework)})</span>`,
     )
     .join('')}
 </section>`;
@@ -1578,7 +1578,7 @@ function auditAndRetakeHtml(params: {
         ? current.replace(/<\/body>/i, `${coverageStrip}\n</body>`)
         : `${current}\n${coverageStrip}`;
     notes.push(
-      `Tom Retake: Surfaced ${missingRepos.map((r) => r.slug).join(', ')} in ${params.surface} UI`
+      `Tom Retake: Surfaced ${missingRepos.map((r) => r.slug).join(', ')} in ${params.surface} UI`,
     );
   }
 
@@ -1751,7 +1751,7 @@ CRITICAL Self-Containment & Styling Requirements:
 function buildLocalFeatureWidget(
   instruction: string,
   repos: RepoItem[],
-  blueprint: ProductBlueprint
+  blueprint: ProductBlueprint,
 ): string {
   const lower = instruction.toLowerCase();
   const safeProduct = escapeHtml(blueprint.productName);
@@ -1848,7 +1848,7 @@ function buildLocalFeatureWidget(
             `<div style="padding:10px 12px;border-radius:8px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
               <div style="font-family:ui-monospace,monospace;font-size:12px;color:var(--rs-text,#FAFAFA);">${escapeHtml(r.slug)}</div>
               <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);margin-top:4px;">${escapeHtml(r.framework)} · ${escapeHtml(r.architectureLayer)}</div>
-            </div>`
+            </div>`,
         )
         .join('')}
     </div>
@@ -1861,7 +1861,7 @@ function applyLocalRefinement(
   repos: RepoItem[],
   surface: SurfaceMode,
   blueprint: ProductBlueprint,
-  presetId: DesignPresetId
+  presetId: DesignPresetId,
 ): string {
   const lower = instruction.toLowerCase();
 
@@ -1921,16 +1921,8 @@ export async function refineStitchHtml(params: {
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
 }): Promise<GeneratedDesignResult> {
-  const {
-    currentHtml,
-    instruction,
-    surface,
-    presetId,
-    blueprint,
-    repos,
-    geminiApiKey,
-    llmConfig,
-  } = params;
+  const { currentHtml, instruction, surface, presetId, blueprint, repos, geminiApiKey, llmConfig } =
+    params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
     ...getStoredLlmConfig(),
     geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,

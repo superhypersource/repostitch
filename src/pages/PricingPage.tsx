@@ -1,5 +1,15 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuthStore } from '../auth/authStore';
+import { FAQS, TESTIMONIALS } from '../business/content';
+import {
+  annualSavingsPercent,
+  type BillingCycle,
+  FEATURE_MATRIX,
+  PLAN_ORDER,
+  PLANS,
+  type Plan,
+} from '../business/plans';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import {
   CtaSection,
@@ -9,19 +19,9 @@ import {
   PricingCard,
   TestimonialGrid,
 } from '../components/marketing/Marketing';
-import { Badge, Button, Container, Mono, SectionHeader } from '../design-system';
 import { Icon } from '../components/ui/Icon';
-import { useAuthStore } from '../auth/authStore';
+import { Badge, Button, Container, Mono, SectionHeader } from '../design-system';
 import { useOrgStore } from '../org/orgStore';
-import { FAQS, TESTIMONIALS } from '../business/content';
-import {
-  annualSavingsPercent,
-  FEATURE_MATRIX,
-  PLANS,
-  PLAN_ORDER,
-  type BillingCycle,
-  type Plan,
-} from '../business/plans';
 
 export function PricingPage() {
   const navigate = useNavigate();
@@ -62,7 +62,9 @@ export function PricingPage() {
                 onClick={() => setCycle(c)}
                 aria-pressed={cycle === c}
                 className={`px-4 py-1.5 rounded-full font-label text-label-md capitalize transition-colors ${
-                  cycle === c ? 'bg-gradient-to-r from-primary to-secondary text-on-primary' : 'text-on-surface-muted hover:text-on-surface'
+                  cycle === c
+                    ? 'bg-gradient-to-r from-primary to-secondary text-on-primary'
+                    : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
                 {c}
@@ -73,13 +75,25 @@ export function PricingPage() {
         }
       >
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-          <Badge variant="outline" tone="secondary" icon={<Icon name="lock" className="w-3.5 h-3.5" />}>
+          <Badge
+            variant="outline"
+            tone="secondary"
+            icon={<Icon name="lock" className="w-3.5 h-3.5" />}
+          >
             No credit card for Free
           </Badge>
-          <Badge variant="outline" tone="secondary" icon={<Icon name="refresh" className="w-3.5 h-3.5" />}>
+          <Badge
+            variant="outline"
+            tone="secondary"
+            icon={<Icon name="refresh" className="w-3.5 h-3.5" />}
+          >
             Cancel anytime
           </Badge>
-          <Badge variant="outline" tone="secondary" icon={<Icon name="code" className="w-3.5 h-3.5" />}>
+          <Badge
+            variant="outline"
+            tone="secondary"
+            icon={<Icon name="code" className="w-3.5 h-3.5" />}
+          >
             MIT-licensed core
           </Badge>
         </div>
@@ -117,7 +131,9 @@ export function PricingPage() {
                 </th>
                 {PLAN_ORDER.map((id) => (
                   <th key={id} className="text-left px-4 py-3 border-b border-outline">
-                    <span className="font-label text-label-lg text-on-surface">{PLANS[id].name}</span>
+                    <span className="font-label text-label-lg text-on-surface">
+                      {PLANS[id].name}
+                    </span>
                   </th>
                 ))}
               </tr>
@@ -125,10 +141,18 @@ export function PricingPage() {
             <tbody>
               {FEATURE_MATRIX.map((row) => (
                 <tr key={row.key} className="odd:bg-surface/30">
-                  <td className="px-4 py-3 text-body-md text-on-surface-muted border-b border-outline/60">{row.label}</td>
+                  <td className="px-4 py-3 text-body-md text-on-surface-muted border-b border-outline/60">
+                    {row.label}
+                  </td>
                   {PLAN_ORDER.map((id) => (
                     <td key={id} className="px-4 py-3 border-b border-outline/60">
-                      <Mono className={row.getValue(PLANS[id]) === '—' ? 'text-on-surface-muted/60' : 'text-on-surface'}>
+                      <Mono
+                        className={
+                          row.getValue(PLANS[id]) === '—'
+                            ? 'text-on-surface-muted/60'
+                            : 'text-on-surface'
+                        }
+                      >
                         {row.getValue(PLANS[id])}
                       </Mono>
                     </td>
@@ -148,9 +172,19 @@ export function PricingPage() {
       <Container className="pb-16">
         <SectionHeader eyebrow="FAQ" title="Pricing & product questions" />
         <div className="max-w-3xl">
-          <FaqAccordion items={FAQS.filter((f) => f.category === 'Pricing' || f.category === 'Product').slice(0, 6)} />
+          <FaqAccordion
+            items={FAQS.filter((f) => f.category === 'Pricing' || f.category === 'Product').slice(
+              0,
+              6,
+            )}
+          />
           <div className="mt-4">
-            <Button variant="secondary" size="md" onClick={() => navigate('/docs')} endIcon={<Icon name="arrowRight" className="w-4 h-4" />}>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => navigate('/docs')}
+              endIcon={<Icon name="arrowRight" className="w-4 h-4" />}
+            >
               Read the full docs
             </Button>
           </div>
@@ -160,7 +194,11 @@ export function PricingPage() {
       <CtaSection
         title="Shipping is the only metric that matters."
         description="Spin up your first stitch in the browser, then upgrade when your team needs seats, SSO or self-hosting."
-        primary={user ? { label: 'Go to dashboard', to: '/dashboard' } : { label: 'Start free', to: '/signup' }}
+        primary={
+          user
+            ? { label: 'Go to dashboard', to: '/dashboard' }
+            : { label: 'Start free', to: '/signup' }
+        }
         secondary={{ label: 'Book an enterprise call', to: '/contact?intent=enterprise' }}
         note="Free forever · no card · MIT licensed"
       />

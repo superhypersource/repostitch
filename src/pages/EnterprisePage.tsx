@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { FAQS, STATS, TESTIMONIALS } from '../business/content';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import {
   CtaSection,
@@ -8,16 +9,19 @@ import {
   StatGrid,
   TestimonialGrid,
 } from '../components/marketing/Marketing';
-import { Badge, Body, Card, Container, Mono, SectionHeader, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
-import { FAQS, STATS, TESTIMONIALS } from '../business/content';
+import { Badge, Body, Card, Container, Mono, SectionHeader, Title } from '../design-system';
 
 const CAPABILITIES = [
   {
     icon: 'shield',
     title: 'SAML 2.0 & OIDC SSO',
     body: 'Route by email domain, enforce SSO org-wide, and disable password login without losing auditability.',
-    bullets: ['Okta, Entra ID, Google Workspace', 'Domain-based login routing', 'Enforced SSO per org'],
+    bullets: [
+      'Okta, Entra ID, Google Workspace',
+      'Domain-based login routing',
+      'Enforced SSO per org',
+    ],
   },
   {
     icon: 'users',
@@ -29,13 +33,21 @@ const CAPABILITIES = [
     icon: 'list',
     title: 'Audit & RBAC',
     body: 'An immutable log of membership, billing, security, and project events with four built-in roles.',
-    bullets: ['Owner / admin / member / viewer', 'Exportable event stream', 'Unlimited retention on Enterprise'],
+    bullets: [
+      'Owner / admin / member / viewer',
+      'Exportable event stream',
+      'Unlimited retention on Enterprise',
+    ],
   },
   {
     icon: 'server',
     title: 'Self-hosted & air-gapped',
     body: 'Ship the same open-core build to your own infrastructure. No proprietary fork, no phone-home.',
-    bullets: ['Docker Compose or Kubernetes', 'Offline-friendly static build', 'Bring your own IdP and storage'],
+    bullets: [
+      'Docker Compose or Kubernetes',
+      'Offline-friendly static build',
+      'Bring your own IdP and storage',
+    ],
   },
   {
     icon: 'globe',
@@ -47,7 +59,11 @@ const CAPABILITIES = [
     icon: 'activity',
     title: 'SLA & support',
     body: '99.95% uptime SLA, priority support, a named success manager, and security review support.',
-    bullets: ['Named success manager', 'Security questionnaire help', 'Quarterly architecture reviews'],
+    bullets: [
+      'Named success manager',
+      'Security questionnaire help',
+      'Quarterly architecture reviews',
+    ],
   },
 ];
 
@@ -83,9 +99,27 @@ export function EnterprisePage() {
         }
       >
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-          <Badge variant="outline" tone="secondary" icon={<Icon name="lock" className="w-3.5 h-3.5" />}>SOC 2 ready</Badge>
-          <Badge variant="outline" tone="secondary" icon={<Icon name="globe" className="w-3.5 h-3.5" />}>US / EU residency</Badge>
-          <Badge variant="outline" tone="secondary" icon={<Icon name="server" className="w-3.5 h-3.5" />}>Air-gap friendly</Badge>
+          <Badge
+            variant="outline"
+            tone="secondary"
+            icon={<Icon name="lock" className="w-3.5 h-3.5" />}
+          >
+            SOC 2 ready
+          </Badge>
+          <Badge
+            variant="outline"
+            tone="secondary"
+            icon={<Icon name="globe" className="w-3.5 h-3.5" />}
+          >
+            US / EU residency
+          </Badge>
+          <Badge
+            variant="outline"
+            tone="secondary"
+            icon={<Icon name="server" className="w-3.5 h-3.5" />}
+          >
+            Air-gap friendly
+          </Badge>
         </div>
       </PageHero>
 
@@ -125,7 +159,7 @@ export function EnterprisePage() {
           <Card variant="elevated" padding="lg" className="flex flex-col gap-3">
             <SectionHeader eyebrow="Deployment" title="Same build, your infrastructure." />
             <pre className="rounded bg-background/80 border border-outline p-4 overflow-x-auto font-mono text-[12px] text-on-surface-muted leading-relaxed">
-{`# docker-compose.yml
+              {`# docker-compose.yml
 services:
   repostitch:
     image: ghcr.io/repostitch/repostitch:1.0
@@ -135,8 +169,18 @@ services:
     # COOP/COEP + SPA fallback baked in`}
             </pre>
             <div className="flex flex-wrap gap-2">
-              <Link to="/docs/self-hosting" className="font-label text-label-md text-secondary hover:underline">Self-hosting guide →</Link>
-              <Link to="/docs/architecture" className="font-label text-label-md text-secondary hover:underline">Architecture →</Link>
+              <Link
+                to="/docs/self-hosting"
+                className="font-label text-label-md text-secondary hover:underline"
+              >
+                Self-hosting guide →
+              </Link>
+              <Link
+                to="/docs/architecture"
+                className="font-label text-label-md text-secondary hover:underline"
+              >
+                Architecture →
+              </Link>
             </div>
           </Card>
 
@@ -145,20 +189,34 @@ services:
             <div className="grid grid-cols-2 gap-2">
               {COMPLIANCE.map((c) => (
                 <div key={c.label} className="rounded border border-outline bg-surface/60 p-3">
-                  <Mono className="text-[11px] uppercase tracking-wider text-on-surface-muted">{c.label}</Mono>
+                  <Mono className="text-[11px] uppercase tracking-wider text-on-surface-muted">
+                    {c.label}
+                  </Mono>
                   <div className="mt-1">
-                    <Badge variant="soft" tone={c.status === 'Compliant' ? 'success' : 'warning'}>{c.status}</Badge>
+                    <Badge variant="soft" tone={c.status === 'Compliant' ? 'success' : 'warning'}>
+                      {c.status}
+                    </Badge>
                   </div>
                 </div>
               ))}
             </div>
             <Body>
-              We complete security questionnaires annually, publish a security.txt, and run CodeQL plus
-              dependency review on every pull request.
+              We complete security questionnaires annually, publish a security.txt, and run CodeQL
+              plus dependency review on every pull request.
             </Body>
             <div className="flex flex-wrap gap-2">
-              <Link to="/security" className="font-label text-label-md text-secondary hover:underline">Security overview →</Link>
-              <Link to="/status" className="font-label text-label-md text-secondary hover:underline">System status →</Link>
+              <Link
+                to="/security"
+                className="font-label text-label-md text-secondary hover:underline"
+              >
+                Security overview →
+              </Link>
+              <Link
+                to="/status"
+                className="font-label text-label-md text-secondary hover:underline"
+              >
+                System status →
+              </Link>
             </div>
           </Card>
         </div>
@@ -172,7 +230,9 @@ services:
       <Container className="pb-16">
         <SectionHeader eyebrow="FAQ" title="Enterprise questions" />
         <div className="max-w-3xl">
-          <FaqAccordion items={FAQS.filter((f) => f.category === 'Enterprise' || f.category === 'Security')} />
+          <FaqAccordion
+            items={FAQS.filter((f) => f.category === 'Enterprise' || f.category === 'Security')}
+          />
         </div>
       </Container>
 

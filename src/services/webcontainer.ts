@@ -1,4 +1,4 @@
-import { WebContainer, type FileSystemTree } from '@webcontainer/api';
+import { type FileSystemTree, WebContainer } from '@webcontainer/api';
 import type {
   ProductBlueprint,
   RepoComponent,
@@ -41,8 +41,10 @@ function getWcState(): WebContainerGlobalState {
   return globalThis.__REPOSTITCH_WC_STATE__;
 }
 
+const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
+
 function stripAnsi(str: string): string {
-  return str.replace(/\x1B\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '');
+  return str.replace(ANSI_ESCAPE_RE, '').replace(/\r/g, '');
 }
 
 function sanitizeIdentifier(raw: string): string {
@@ -78,7 +80,7 @@ function createBaseFiles(): FileSystemTree {
             },
           },
           null,
-          2
+          2,
         ),
       },
     },
@@ -554,7 +556,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 function streamReadableToLogs(
   readable: ReadableStream<string>,
   level: LogLevel,
-  onLog: LogCallback
+  onLog: LogCallback,
 ): Promise<void> {
   const reader = readable.getReader();
   let buffer = '';
@@ -570,7 +572,7 @@ function streamReadableToLogs(
         buffer = lines.pop() ?? '';
         for (const line of lines) {
           const clean = line.trim();
-          if (clean && !/^[\\|/\-]+$/.test(clean)) {
+          if (clean && !/^[\\|/-]+$/.test(clean)) {
             onLog(level, clean);
           }
         }
@@ -586,7 +588,7 @@ function streamReadableToLogs(
 
 export async function bootWebContainerSingleton(
   onLog: LogCallback,
-  onPhase?: PhaseCallback
+  onPhase?: PhaseCallback,
 ): Promise<WebContainer> {
   if (globalThis.__REPOSTITCH_WC_INSTANCE__) {
     return globalThis.__REPOSTITCH_WC_INSTANCE__;
@@ -594,7 +596,7 @@ export async function bootWebContainerSingleton(
 
   if (typeof window === 'undefined' || !window.crossOriginIsolated) {
     throw new Error(
-      'Cross-Origin Isolation (COOP/COEP) is not active. WebContainer requires crossOriginIsolated === true.'
+      'Cross-Origin Isolation (COOP/COEP) is not active. WebContainer requires crossOriginIsolated === true.',
     );
   }
 
@@ -618,7 +620,7 @@ export async function bootWebContainerSingleton(
 async function ensureBaseAndServer(
   onLog: LogCallback,
   onPhase: PhaseCallback,
-  onServerReady: (url: string) => void
+  onServerReady: (url: string) => void,
 ): Promise<{ wc: WebContainer; url: string }> {
   const wc = await bootWebContainerSingleton(onLog, onPhase);
   const state = getWcState();
@@ -715,10 +717,7 @@ interface PreparedModule {
   stubs: StubFileEntry[];
 }
 
-function generateStubForImport(
-  stubFileName: string,
-  clause: string
-): StubFileEntry {
+function generateStubForImport(stubFileName: string, clause: string): StubFileEntry {
   const namedMatches: string[] = [];
   let defaultName: string | null = null;
   let namespaceName: string | null = null;
@@ -743,7 +742,11 @@ function generateStubForImport(
     }
   }
 
-  const beforeBrace = trimmed.replace(/\{[\s\S]*\}/, '').replace(/\*\s+as\s+[A-Za-z_$][A-Za-z0-9_$]*/, '').replace(/,/g, '').trim();
+  const beforeBrace = trimmed
+    .replace(/\{[\s\S]*\}/, '')
+    .replace(/\*\s+as\s+[A-Za-z_$][A-Za-z0-9_$]*/, '')
+    .replace(/,/g, '')
+    .trim();
   if (beforeBrace && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(beforeBrace)) {
     defaultName = beforeBrace;
   }
@@ -811,10 +814,13 @@ function tryPrepareLiveSource(
   repo: RepoItem,
   comp: RepoComponent,
   rawSource: string,
-  idx: number
+  idx: number,
 ): PreparedModule | null {
   // Skip non-React or Node-server-only files cleanly
-  if (/<template[\s>]/i.test(rawSource) || /\bfrom\s+['"](node:)?(fs|child_process|net|tls|dns|path)['"]/.test(rawSource)) {
+  if (
+    /<template[\s>]/i.test(rawSource) ||
+    /\bfrom\s+['"](node:)?(fs|child_process|net|tls|dns|path)['"]/.test(rawSource)
+  ) {
     return null;
   }
 
@@ -847,7 +853,12 @@ function tryPrepareLiveSource(
   transformed = transformed.replace(
     /import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"]\s*;?/g,
     (fullMatch, clause: string, spec: string) => {
-      if (spec === 'react' || spec === 'react-dom' || spec === 'react-dom/client' || spec === 'lucide-react') {
+      if (
+        spec === 'react' ||
+        spec === 'react-dom' ||
+        spec === 'react-dom/client' ||
+        spec === 'lucide-react'
+      ) {
         return fullMatch;
       }
       if (repo.mockDataMode && knownShims[spec]) {
@@ -864,7 +875,7 @@ function tryPrepareLiveSource(
       const stubFile = `stub_${sanitizeIdentifier(repo.slug)}_${idx}_${stubCounter++}.tsx`;
       stubs.push(generateStubForImport(stubFile, clause));
       return `import ${clause} from '../mocks/stubs/${stubFile.replace(/\.tsx$/, '')}';`;
-    }
+    },
   );
 
   // Rewrite re-exports (export ... from '~/...') to safe stubs so Vite import analysis never chokes
@@ -873,19 +884,21 @@ function tryPrepareLiveSource(
     (_fullMatch, spec: string) => {
       if (spec === 'react' || spec === 'lucide-react') return _fullMatch;
       return '';
-    }
+    },
   );
 
   // Detect default or named React component export
-  let hasDefaultExport = /export\s+default\s+/.test(transformed);
+  const hasDefaultExport = /export\s+default\s+/.test(transformed);
   let exportedSymbol: string | null = hasDefaultExport ? 'default' : null;
 
   if (!hasDefaultExport) {
     const cleanPascal = comp.name.replace(/\s+/g, '');
     const exactMatch = transformed.match(
-      new RegExp(`export\\s+(?:function|const|class)\\s+(${cleanPascal})\\b`)
+      new RegExp(`export\\s+(?:function|const|class)\\s+(${cleanPascal})\\b`),
     );
-    const anyPascalMatch = transformed.match(/export\s+(?:function|const|class)\s+([A-Z][A-Za-z0-9_]*)/);
+    const anyPascalMatch = transformed.match(
+      /export\s+(?:function|const|class)\s+([A-Z][A-Za-z0-9_]*)/,
+    );
     const exportListMatch = transformed.match(/export\s*\{([^}]+)\}/);
 
     if (exactMatch) {
@@ -895,7 +908,14 @@ function tryPrepareLiveSource(
     } else if (exportListMatch) {
       const candidates = exportListMatch[1]
         .split(',')
-        .map((s) => s.trim().split(/\s+as\s+/).pop()?.trim() || '')
+        .map(
+          (s) =>
+            s
+              .trim()
+              .split(/\s+as\s+/)
+              .pop()
+              ?.trim() || '',
+        )
         .filter((s) => /^[A-Z][A-Za-z0-9_]*$/.test(s));
       if (candidates.length > 0) {
         exportedSymbol = candidates[0];
@@ -942,7 +962,7 @@ function buildInteractiveSandboxAdapter(
   repo: RepoItem,
   comp: RepoComponent,
   rawSource: string | null,
-  idx: number
+  idx: number,
 ): PreparedModule {
   const safeBase = sanitizeIdentifier(`${repo.slug}_${comp.name}_${idx}`);
   const exportName = safeBase;
@@ -1270,19 +1290,23 @@ function buildThreeSurfaceAppCode(params: {
   const dashboardCards = standalone
     ? blueprint.dashboard.modules
         .map(
-          (mod) => `            <div key=${JSON.stringify(mod.repoSlug + mod.title)} className="rounded-lg border border-[#27272A] bg-[#18181B] p-4 space-y-2">
+          (
+            mod,
+          ) => `            <div key=${JSON.stringify(mod.repoSlug + mod.title)} className="rounded-lg border border-[#27272A] bg-[#18181B] p-4 space-y-2">
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="text-[#06B6D4]">${mod.repoSlug}</span>
                 <span className="text-zinc-400">${mod.metric}</span>
               </div>
               <div className="text-sm font-semibold text-zinc-100">${mod.title}</div>
               <p className="text-xs text-zinc-400">${mod.summary}</p>
-            </div>`
+            </div>`,
         )
         .join('\n')
     : modules
         .map(
-          (m) => `            <ComponentErrorBoundary title=${JSON.stringify(m.componentName)} repoSlug=${JSON.stringify(m.repoSlug)}>
+          (
+            m,
+          ) => `            <ComponentErrorBoundary title=${JSON.stringify(m.componentName)} repoSlug=${JSON.stringify(m.repoSlug)}>
               <div className="rounded-lg border border-[#27272A] bg-[#18181B]/90 p-3 space-y-2">
                 ${
                   m.mode === 'live-source'
@@ -1294,7 +1318,7 @@ function buildThreeSurfaceAppCode(params: {
                 }
                 <${m.exportName} />
               </div>
-            </ComponentErrorBoundary>`
+            </ComponentErrorBoundary>`,
         )
         .join('\n');
 
@@ -1550,7 +1574,7 @@ ${
 export function generateStandaloneThreeSurfaceAppTsx(
   projectTitle: string,
   repos: RepoItem[],
-  blueprint?: ProductBlueprint | null
+  blueprint?: ProductBlueprint | null,
 ): string {
   const activeBlueprint =
     blueprint ??
@@ -1561,9 +1585,11 @@ export function generateStandaloneThreeSurfaceAppTsx(
         description: r.description,
         topics: r.topics ?? [],
         readmeExcerpt: '',
-        selectedComponents: r.components.filter((c) => c.selected && !c.isPlaceholder).map((c) => c.name),
+        selectedComponents: r.components
+          .filter((c) => c.selected && !c.isPlaceholder)
+          .map((c) => c.name),
         framework: r.framework,
-      }))
+      })),
     );
 
   return buildThreeSurfaceAppCode({
@@ -1595,12 +1621,12 @@ export function stitchAndRunInWebContainer(params: {
       const selectedEntries = repos.flatMap((repo) =>
         repo.components
           .filter((c) => c.selected && !c.isPlaceholder)
-          .map((comp) => ({ repo, comp }))
+          .map((comp) => ({ repo, comp })),
       );
 
       onLog(
         'info',
-        `[stitch] Fetching raw source for ${selectedEntries.length} selected components...`
+        `[stitch] Fetching raw source for ${selectedEntries.length} selected components...`,
       );
 
       const preparedModules: PreparedModule[] = await Promise.all(
@@ -1612,13 +1638,13 @@ export function stitchAndRunInWebContainer(params: {
               repo.repo,
               repo.selectedBranch || repo.defaultBranch,
               comp.filePath,
-              token
+              token,
             );
             onLog('success', `✓ Fetched raw ${repo.slug}/${comp.filePath}`);
           } catch {
             onLog(
               'info',
-              `[adapter] Using interactive sandbox widget for ${repo.slug}/${comp.filePath}`
+              `[adapter] Using interactive sandbox widget for ${repo.slug}/${comp.filePath}`,
             );
           }
 
@@ -1630,7 +1656,7 @@ export function stitchAndRunInWebContainer(params: {
           }
 
           return buildInteractiveSandboxAdapter(repo, comp, rawSource, idx);
-        })
+        }),
       );
 
       for (const dir of ['src/stitched', 'src/mocks/stubs', 'src/styles']) {
@@ -1646,19 +1672,28 @@ export function stitchAndRunInWebContainer(params: {
 
       // Ensure ~/styles and @/styles fallback stubs exist even on pre-booted containers
       await Promise.all([
-        wc.fs.writeFile('src/styles.ts', '// Fallback stub for ~/styles or @/styles imports\nexport default {};\n'),
+        wc.fs.writeFile(
+          'src/styles.ts',
+          '// Fallback stub for ~/styles or @/styles imports\nexport default {};\n',
+        ),
         wc.fs.writeFile('src/styles.css', '/* Fallback stylesheet for ~/styles.css imports */\n'),
-        wc.fs.writeFile('src/styles/index.ts', '// Fallback directory index stub for ~/styles imports\nexport default {};\n'),
-        wc.fs.writeFile('src/styles/index.css', '/* Fallback stylesheet for ~/styles/index.css imports */\n'),
+        wc.fs.writeFile(
+          'src/styles/index.ts',
+          '// Fallback directory index stub for ~/styles imports\nexport default {};\n',
+        ),
+        wc.fs.writeFile(
+          'src/styles/index.css',
+          '/* Fallback stylesheet for ~/styles/index.css imports */\n',
+        ),
       ]);
 
       const allStubs = preparedModules.flatMap((m) => m.stubs);
       await Promise.all(
-        allStubs.map((stub) => wc.fs.writeFile(`src/mocks/stubs/${stub.fileName}`, stub.code))
+        allStubs.map((stub) => wc.fs.writeFile(`src/mocks/stubs/${stub.fileName}`, stub.code)),
       );
 
       await Promise.all(
-        preparedModules.map((mod) => wc.fs.writeFile(`src/stitched/${mod.fileName}`, mod.code))
+        preparedModules.map((mod) => wc.fs.writeFile(`src/stitched/${mod.fileName}`, mod.code)),
       );
 
       const activeBlueprint =
@@ -1674,7 +1709,7 @@ export function stitchAndRunInWebContainer(params: {
               .filter((c) => c.selected && !c.isPlaceholder)
               .map((c) => c.name),
             framework: r.framework,
-          }))
+          })),
         );
 
       const appSource = buildThreeSurfaceAppCode({
@@ -1690,7 +1725,7 @@ export function stitchAndRunInWebContainer(params: {
       const adapterCount = preparedModules.length - liveCount;
       onLog(
         'success',
-        `✓ Stitched 3-Surface App (${activeBlueprint.productName} · ${liveCount} live, ${adapterCount} adapters)`
+        `✓ Stitched 3-Surface App (${activeBlueprint.productName} · ${liveCount} live, ${adapterCount} adapters)`,
       );
       onPhase('ready');
       onServerReady(url);

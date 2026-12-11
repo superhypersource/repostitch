@@ -37,7 +37,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           message: 'Interested in self-hosted enterprise.',
         }),
       },
-      db
+      db,
     );
     expect(contact.status).toBe(201);
     expect(JSON.parse(contact.body as string).reference).toMatch(/^RS-/);
@@ -58,7 +58,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           plan: 'pro',
         }),
       },
-      db
+      db,
     );
     expect(signup.status).toBe(201);
     const { token, user } = JSON.parse(signup.body as string);
@@ -71,7 +71,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/me',
         headers: { Authorization: `Bearer ${token}` },
       },
-      db
+      db,
     );
     expect(me.status).toBe(200);
     expect(JSON.parse(me.body as string).user.email).toBe('grace@navy.mil');
@@ -82,7 +82,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'grace@navy.mil', password: 'wrong' }),
       },
-      db
+      db,
     );
     expect(badLogin.status).toBe(401);
   });
@@ -95,7 +95,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const { token } = JSON.parse(login.body as string);
     const authHeaders = { Authorization: `Bearer ${token}` };
@@ -112,7 +112,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           dryRun: true,
         }),
       },
-      db
+      db,
     );
     expect(whRes.status).toBe(201);
     const webhookSecret = JSON.parse(whRes.body as string).data.secret;
@@ -129,7 +129,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           preset: 'obsidian',
         }),
       },
-      db
+      db,
     );
     expect(created.status).toBe(201);
     const projectId = JSON.parse(created.body as string).data.id;
@@ -141,7 +141,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: authHeaders,
         body: JSON.stringify({}),
       },
-      db
+      db,
     );
     expect(stitch.status).toBe(201);
     const build = JSON.parse(stitch.body as string);
@@ -156,7 +156,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: `/api/v1/builds/${build.id}/export`,
         headers: authHeaders,
       },
-      db
+      db,
     );
     expect(exported.status).toBe(200);
     const zip = await JSZip.loadAsync(exported.body as Buffer);
@@ -171,7 +171,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: authHeaders,
         body: JSON.stringify({ name: 'ReadOnly', scopes: ['projects:read'] }),
       },
-      db
+      db,
     );
     expect(keyRes.status).toBe(201);
     const apiKeyToken = JSON.parse(keyRes.body as string).token;
@@ -182,7 +182,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/audit',
         headers: { Authorization: `Bearer ${apiKeyToken}` },
       },
-      db
+      db,
     );
     expect(deniedAudit.status).toBe(403);
     expect(JSON.parse(deniedAudit.body as string).error.code).toBe('insufficient_scope');
@@ -202,7 +202,7 @@ function sendRawHttpRequest(
     path: string;
     headers?: Record<string, string | number>;
     body?: string | Buffer;
-  }
+  },
 ): Promise<HttpResponse> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -223,11 +223,14 @@ function sendRawHttpRequest(
             body: Buffer.concat(chunks).toString('utf8'),
           });
         });
-      }
+      },
     );
     req.on('error', (err) => {
       // Ignore write EPIPE/ECONNRESET if the server already responded with 413 and closed the socket.
-      if ((err as NodeJS.ErrnoException).code === 'EPIPE' || (err as NodeJS.ErrnoException).code === 'ECONNRESET') {
+      if (
+        (err as NodeJS.ErrnoException).code === 'EPIPE' ||
+        (err as NodeJS.ErrnoException).code === 'ECONNRESET'
+      ) {
         return;
       }
       reject(err);
@@ -411,7 +414,9 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
         },
         (res) => {
           const chunks: Buffer[] = [];
-          res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          res.on('data', (chunk) =>
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)),
+          );
           res.on('end', () => {
             resolve({
               status: res.statusCode || 0,
@@ -419,10 +424,13 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
               body: Buffer.concat(chunks).toString('utf8'),
             });
           });
-        }
+        },
       );
       req.on('error', (err) => {
-        if ((err as NodeJS.ErrnoException).code === 'EPIPE' || (err as NodeJS.ErrnoException).code === 'ECONNRESET') {
+        if (
+          (err as NodeJS.ErrnoException).code === 'EPIPE' ||
+          (err as NodeJS.ErrnoException).code === 'ECONNRESET'
+        ) {
           return;
         }
         reject(err);
@@ -510,7 +518,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const { token } = JSON.parse(login.body as string);
     return { Authorization: `Bearer ${token}` };
@@ -553,7 +561,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
           headers: authHeaders,
           body: JSON.stringify({ url: targetUrl, events: ['build.ready'] }),
         },
-        db
+        db,
       );
       expect(res.status, `expected 422 for ${targetUrl}`).toBe(422);
       expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
@@ -638,7 +646,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       {
         lookup: async () => [{ address: '127.0.0.1', family: 4 }],
         fetchImpl: fetchSpy,
-      }
+      },
     );
 
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -649,8 +657,8 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
         (entry: { action: string; severity: string; target: string }) =>
           entry.action === 'webhook.delivery_blocked' &&
           entry.severity === 'warning' &&
-          entry.target === 'https://rebind.example.test/hook'
-      )
+          entry.target === 'https://rebind.example.test/hook',
+      ),
     ).toBe(true);
   });
 
@@ -714,7 +722,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
             const pathName = new URL(url).pathname;
             return fetch(`${baseUrl}${pathName}`, init);
           },
-        }
+        },
       );
 
       expect(redirectResults[0].status).toBe('failed');
@@ -722,8 +730,8 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(
         dbRedirect.data.audit.some(
           (e: { action: string; severity: string }) =>
-            e.action === 'webhook.delivery_failed' && e.severity === 'warning'
-        )
+            e.action === 'webhook.delivery_failed' && e.severity === 'warning',
+        ),
       ).toBe(true);
 
       // 2. Slow endpoint must be aborted by AbortSignal.timeout
@@ -752,7 +760,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
             const pathName = new URL(url).pathname;
             return fetch(`${baseUrl}${pathName}`, init);
           },
-        }
+        },
       );
 
       expect(timeoutResults[0].status).toBe('failed');
@@ -760,8 +768,8 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(
         dbTimeout.data.audit.some(
           (e: { action: string; severity: string }) =>
-            e.action === 'webhook.delivery_failed' && e.severity === 'warning'
-        )
+            e.action === 'webhook.delivery_failed' && e.severity === 'warning',
+        ),
       ).toBe(true);
     } finally {
       if (openResponse) {

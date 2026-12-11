@@ -57,7 +57,7 @@ describe('fetchGitHubRepo', () => {
             topics: ['nextjs'],
             license: { spdx_id: 'MIT' },
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
       if (url.includes('/branches?')) {
@@ -79,7 +79,7 @@ describe('fetchGitHubRepo', () => {
               { path: 'src/components/Hero.tsx', type: 'blob', size: 2048 },
             ],
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
       if (url.includes('/contents/')) {
@@ -87,7 +87,10 @@ describe('fetchGitHubRepo', () => {
         const filePath = pathMatch ? decodeURIComponent(pathMatch[1]) : '';
         requestedContents.push(filePath);
         if (filePath === 'package.json') {
-          return new Response(JSON.stringify({ dependencies: { next: '15.0.0', react: '18.3.1' } }), { status: 200 });
+          return new Response(
+            JSON.stringify({ dependencies: { next: '15.0.0', react: '18.3.1' } }),
+            { status: 200 },
+          );
         }
         if (filePath === 'README.txt') {
           return new Response('Primary readme text from README.txt', { status: 200 });

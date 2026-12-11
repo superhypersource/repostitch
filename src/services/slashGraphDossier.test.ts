@@ -49,7 +49,7 @@ describe('extractRepoDossierSignals', () => {
     expect(dossier.envVars).toEqual(['DATABASE_URL', 'OPENAI_API_KEY', 'STRIPE_SECRET_KEY']);
     expect(dossier.stackSignals).toEqual(['Next.js', 'React', 'Tailwind CSS']);
     expect(dossier.compactSummary).toBe(
-      '[acme/fullstack] Stack: Next.js, React, Tailwind CSS (UI / Edge) | Routes: /api/users, /dashboard, /settings, /api/health, /api/billing, /v1/status | Schemas: schema.prisma, openapi.yaml, Account, SessionPayload, BillingRecord | Env: DATABASE_URL, OPENAI_API_KEY, STRIPE_SECRET_KEY'
+      '[acme/fullstack] Stack: Next.js, React, Tailwind CSS (UI / Edge) | Routes: /api/users, /dashboard, /settings, /api/health, /api/billing, /v1/status | Schemas: schema.prisma, openapi.yaml, Account, SessionPayload, BillingRecord | Env: DATABASE_URL, OPENAI_API_KEY, STRIPE_SECRET_KEY',
     );
   });
 

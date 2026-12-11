@@ -1,14 +1,14 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { type ChangeEvent, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
 import {
+  type ExtractedRepoEntry,
   extractGitHubReposFromText,
   extractWebContextUrlsFromText,
   fetchGoogleSheetCsv,
-  type ExtractedRepoEntry,
 } from '../../services/sheetImporter';
-import type { ExternalContextUrl } from '../../types/repostitch';
-import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import type { ExternalContextUrl } from '../../types/repostitch';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
 
@@ -66,7 +66,7 @@ export function ImportSheetModal() {
       closeImportSheetModal: s.closeImportSheetModal,
       importReposFromSheet: s.importReposFromSheet,
       launchWorkspaceWithRepos: s.launchWorkspaceWithRepos,
-    }))
+    })),
   );
 
   const navigate = useNavigate();
@@ -100,9 +100,7 @@ export function ImportSheetModal() {
     setExtracted(entries);
     setExtractedWebUrls(webUrls);
     if (entries.length === 0 && webUrls.length === 0) {
-      setErrorMsg(
-        'No GitHub repositories (owner/repo) or web/OpenAPI URLs found in the input.'
-      );
+      setErrorMsg('No GitHub repositories (owner/repo) or web/OpenAPI URLs found in the input.');
       setSelectedSlugs(new Set());
       setSelectedWebUrls(new Set());
     } else {
@@ -195,26 +193,33 @@ export function ImportSheetModal() {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="import-sheet-title"
       className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeImportSheetModal();
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') closeImportSheetModal();
+      }}
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="import-sheet-title"
-        className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.14)] flex flex-col overflow-hidden"
-      >
+      <section className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.14)] flex flex-col overflow-hidden">
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-[18px] text-secondary"
+                aria-hidden="true"
+              >
                 dataset
               </span>
             </span>
             <div className="min-w-0">
-              <h1 id="import-sheet-title" className="font-headline text-title-md text-on-background truncate">
+              <h1
+                id="import-sheet-title"
+                className="font-headline text-title-md text-on-background truncate"
+              >
                 Import Sheet / CSV Repo Extractor
               </h1>
               <p className="font-mono text-mono-sm text-on-surface-muted truncate">
@@ -261,7 +266,11 @@ export function ImportSheetModal() {
           </div>
 
           {/* Source Mode Tabs */}
-          <div role="tablist" aria-label="Import source type" className="grid grid-cols-3 gap-1 p-1 rounded bg-surface border border-outline">
+          <div
+            role="tablist"
+            aria-label="Import source type"
+            className="grid grid-cols-3 gap-1 p-1 rounded bg-surface border border-outline"
+          >
             {tabs.map((tab) => {
               const active = activeTab === tab.key;
               return (
@@ -292,7 +301,10 @@ export function ImportSheetModal() {
           {/* Tab 1: Google Sheet URL */}
           {activeTab === 'sheet' && (
             <div className="flex flex-col gap-2.5">
-              <label htmlFor="google-sheet-url" className="font-label text-label-md text-on-surface">
+              <label
+                htmlFor="google-sheet-url"
+                className="font-label text-label-md text-on-surface"
+              >
                 Public Google Sheet URL
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
@@ -317,7 +329,11 @@ export function ImportSheetModal() {
                 </button>
               </div>
               <p className="font-mono text-mono-sm text-on-surface-muted">
-                Requires Share → <span className="text-on-surface">&quot;Anyone with the link can view&quot;</span>. Private sheets? Export <code className="text-secondary">File → Download → .csv</code> and use the Upload CSV tab.
+                Requires Share →{' '}
+                <span className="text-on-surface">&quot;Anyone with the link can view&quot;</span>.
+                Private sheets? Export{' '}
+                <code className="text-secondary">File → Download → .csv</code> and use the Upload
+                CSV tab.
               </p>
             </div>
           )}
@@ -325,7 +341,10 @@ export function ImportSheetModal() {
           {/* Tab 2: Upload CSV / TXT */}
           {activeTab === 'csv' && (
             <label className="p-6 rounded-md bg-surface border border-dashed border-outline-strong hover:border-secondary transition-colors cursor-pointer flex flex-col items-center justify-center gap-2 text-center">
-              <span className="material-symbols-outlined text-[28px] text-secondary" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-[28px] text-secondary"
+                aria-hidden="true"
+              >
                 upload_file
               </span>
               <span className="font-label text-label-lg text-on-surface">
@@ -347,7 +366,10 @@ export function ImportSheetModal() {
           {activeTab === 'bulk' && (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
-                <label htmlFor="bulk-links-textarea" className="font-label text-label-md text-on-surface">
+                <label
+                  htmlFor="bulk-links-textarea"
+                  className="font-label text-label-md text-on-surface"
+                >
                   Paste rows, bookmarks, or social reel notes
                 </label>
                 <button
@@ -466,9 +488,7 @@ export function ImportSheetModal() {
                   Detected Web / OpenAPI / Spec URLs ({selectedWebUrls.size} of{' '}
                   {extractedWebUrls.length} bridged)
                 </span>
-                <span className="font-mono text-[11px] text-secondary">
-                  SLASH URL Bridge
-                </span>
+                <span className="font-mono text-[11px] text-secondary">SLASH URL Bridge</span>
               </div>
               <div className="max-h-36 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
                 {extractedWebUrls.map((item) => {

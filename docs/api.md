@@ -33,16 +33,16 @@ Errors use a consistent envelope:
 }
 ```
 
-| Status | Meaning |
-| --- | --- |
-| `400` | Invalid input |
-| `401` | Missing or invalid token |
-| `403` | Entitlement or scope failure |
-| `404` | Resource not found |
-| `409` | Conflict (duplicate slug, seat limit) |
-| `422` | Validation failure |
-| `429` | Rate limited |
-| `5xx` | Server error |
+| Status | Meaning                               |
+| ------ | ------------------------------------- |
+| `400`  | Invalid input                         |
+| `401`  | Missing or invalid token              |
+| `403`  | Entitlement or scope failure          |
+| `404`  | Resource not found                    |
+| `409`  | Conflict (duplicate slug, seat limit) |
+| `422`  | Validation failure                    |
+| `429`  | Rate limited                          |
+| `5xx`  | Server error                          |
 
 ## Rate limits
 

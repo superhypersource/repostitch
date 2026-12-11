@@ -1,11 +1,6 @@
-import type {
-  FrameworkType,
-  GitHubUser,
-  RepoAccent,
-  RepoItem,
-} from '../types/repostitch';
-import { analyzeRepoStack } from './stackAnalyzer';
+import type { FrameworkType, GitHubUser, RepoAccent, RepoItem } from '../types/repostitch';
 import { extractRepoDossierSignals } from './slashGraphDossier';
+import { analyzeRepoStack } from './stackAnalyzer';
 
 export const GITHUB_TOKEN_STORAGE_KEY = 'repostitch_github_token';
 
@@ -34,7 +29,7 @@ export function setStoredGitHubToken(token: string | null): void {
 
 function buildGitHubHeaders(
   token?: string | null,
-  accept = 'application/vnd.github+json'
+  accept = 'application/vnd.github+json',
 ): HeadersInit {
   const activeToken = token !== undefined ? token : getStoredGitHubToken();
   const headers: Record<string, string> = {
@@ -114,7 +109,11 @@ function toHumanComponentName(filePath: string): string {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function inferFramework(repoName: string, language: string | null, treePaths: string[]): FrameworkType {
+function inferFramework(
+  repoName: string,
+  language: string | null,
+  treePaths: string[],
+): FrameworkType {
   const joined = `${repoName} ${treePaths.slice(0, 40).join(' ')}`.toLowerCase();
   if (joined.includes('next.config') || repoName.includes('ai-chatbot')) return 'Next.js';
   if (language === 'Vue' || repoName.includes('vue')) return 'Vue';
@@ -140,9 +139,10 @@ interface GitHubRepoApiResponse {
   license?: { spdx_id?: string | null; name?: string | null } | null;
 }
 
-function classifyLicensePolicy(
-  spdxRaw?: string | null
-): { licenseSpdx: string | null; licensePolicy: 'permissive' | 'copyleft' | 'unlicensed' } {
+function classifyLicensePolicy(spdxRaw?: string | null): {
+  licenseSpdx: string | null;
+  licensePolicy: 'permissive' | 'copyleft' | 'unlicensed';
+} {
   const spdx = spdxRaw?.trim() || null;
   if (!spdx || spdx.toUpperCase() === 'NOASSERTION') {
     return { licenseSpdx: null, licensePolicy: 'unlicensed' };
@@ -209,7 +209,7 @@ export async function fetchUserPrivateRepos(token?: string | null): Promise<Repo
     'https://api.github.com/user/repos?visibility=private&affiliation=owner,collaborator&sort=updated&per_page=10',
     {
       headers: buildGitHubHeaders(activeToken),
-    }
+    },
   );
   if (!res.ok) {
     throw new Error(`Unable to load private repositories (${res.status}).`);
@@ -271,11 +271,13 @@ export async function fetchGitHubRepo(
     accent?: RepoAccent;
     existing?: RepoItem;
     token?: string | null;
-  }
+  },
 ): Promise<RepoItem> {
   const parsed = parseGitHubRepoUrl(input);
   if (!parsed) {
-    throw new Error(`Invalid GitHub repository format: "${input}". Use owner/repo or a github.com URL.`);
+    throw new Error(
+      `Invalid GitHub repository format: "${input}". Use owner/repo or a github.com URL.`,
+    );
   }
 
   const { owner, repo, displaySlug } = parsed;
@@ -285,12 +287,12 @@ export async function fetchGitHubRepo(
   if (!repoRes.ok) {
     if (repoRes.status === 404) {
       throw new Error(
-        `Repository "${owner}/${repo}" was not found (or is private—connect a GitHub PAT to access private repos).`
+        `Repository "${owner}/${repo}" was not found (or is private—connect a GitHub PAT to access private repos).`,
       );
     }
     if (repoRes.status === 403 || repoRes.status === 429) {
       throw new Error(
-        `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
+        `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`,
       );
     }
     throw new Error(`GitHub API returned ${repoRes.status} for "${owner}/${repo}".`);
@@ -303,7 +305,7 @@ export async function fetchGitHubRepo(
     fetch(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, { headers }),
     fetch(
       `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
-      { headers }
+      { headers },
     ),
   ]);
 
@@ -322,7 +324,7 @@ export async function fetchGitHubRepo(
   if (treeRes.status === 'fulfilled') {
     if (treeRes.value.status === 403 || treeRes.value.status === 429) {
       throw new Error(
-        `GitHub API rate limit reached while reading tree for "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
+        `GitHub API rate limit reached while reading tree for "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`,
       );
     }
     if (treeRes.value.ok) {
@@ -371,7 +373,13 @@ export async function fetchGitHubRepo(
   const fetchOptionalText = async (filePath?: string): Promise<string> => {
     if (!filePath) return '';
     try {
-      const txt = await fetchRepoComponentSource(owner, repo, targetBranch, filePath, options?.token);
+      const txt = await fetchRepoComponentSource(
+        owner,
+        repo,
+        targetBranch,
+        filePath,
+        options?.token,
+      );
       return txt.slice(0, 2500);
     } catch {
       return '';
@@ -422,7 +430,7 @@ export async function fetchGitHubRepo(
 
   const accent: RepoAccent = options?.accent ?? options?.existing?.accent ?? 'primary';
   const licenseMeta = classifyLicensePolicy(
-    repoJson.license?.spdx_id ?? repoJson.license?.name ?? null
+    repoJson.license?.spdx_id ?? repoJson.license?.name ?? null,
   );
 
   return {
@@ -469,7 +477,7 @@ export async function fetchRepoComponentSource(
   repo: string,
   branch: string,
   filePath: string,
-  token?: string | null
+  token?: string | null,
 ): Promise<string> {
   const cleanPath = filePath.replace(/^\/+/, '');
   const encodedPath = cleanPath
@@ -478,7 +486,7 @@ export async function fetchRepoComponentSource(
     .join('/');
 
   const contentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
-    repo
+    repo,
   )}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
 
   const res = await fetch(contentsUrl, {
@@ -493,7 +501,7 @@ export async function fetchRepoComponentSource(
   const activeToken = token !== undefined ? token : getStoredGitHubToken();
   if (!activeToken) {
     const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(
-      repo
+      repo,
     )}/${encodeURIComponent(branch)}/${encodedPath}`;
     const rawRes = await fetch(rawUrl);
     if (rawRes.ok) {
@@ -507,15 +515,18 @@ export async function fetchRepoComponentSource(
 export async function fetchRepoContextForSynthesis(
   owner: string,
   repo: string,
-  token?: string | null
+  token?: string | null,
 ): Promise<{ description: string; topics: string[]; readmeExcerpt: string }> {
   const [metaRes, readmeRes] = await Promise.allSettled([
     fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
       headers: buildGitHubHeaders(token),
     }),
-    fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, {
-      headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
-    }),
+    fetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`,
+      {
+        headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
+      },
+    ),
   ]);
 
   let description = '';
@@ -1105,9 +1116,7 @@ export async function pushProjectToNewGitHubRepo(params: {
 
   if (!createRes.ok || !created.full_name || !created.html_url) {
     if (createRes.status === 401 || createRes.status === 403) {
-      throw new Error(
-        'GitHub token lacks repository creation permission (requires "repo" scope).'
-      );
+      throw new Error('GitHub token lacks repository creation permission (requires "repo" scope).');
     }
     throw new Error(created.message || `GitHub repo creation failed (${createRes.status}).`);
   }
@@ -1125,13 +1134,11 @@ export async function pushProjectToNewGitHubRepo(params: {
           message: `chore: scaffold ${file.path} from RepoStitch`,
           content: encodeUtf8ToBase64(file.content),
         }),
-      }
+      },
     );
     if (!putRes.ok) {
       const errBody = (await putRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(
-        errBody.message || `Failed pushing ${file.path} (${putRes.status}).`
-      );
+      throw new Error(errBody.message || `Failed pushing ${file.path} (${putRes.status}).`);
     }
   }
 

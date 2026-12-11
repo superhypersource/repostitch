@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoItem } from '../types/repostitch';
-import {
-  analyzeStitchPossibilities,
-  buildContainerBundleFiles,
-} from './containerBundler';
+import { analyzeStitchPossibilities, buildContainerBundleFiles } from './containerBundler';
 
 function makeRepo(overrides: Partial<RepoItem>): RepoItem {
   return {
@@ -80,8 +77,6 @@ describe('containerBundler', () => {
     expect(map['docker-compose.yml']).toContain('postgres:16-alpine');
 
     const devcontainer = JSON.parse(map['.devcontainer/devcontainer.json']);
-    expect(devcontainer.customizations.vscode.extensions).toContain(
-      'ms-azuretools.vscode-docker'
-    );
+    expect(devcontainer.customizations.vscode.extensions).toContain('ms-azuretools.vscode-docker');
   });
 });

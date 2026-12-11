@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import { injectGuaranteedBaseStyles } from '../../services/generativeUiEngine';
 import { formatProviderModelBadge } from '../../services/llmProvider';
@@ -8,7 +9,6 @@ import {
   buildFourZoneArchitecture,
   getOrBuildRepoDossier,
 } from '../../services/slashGraphDossier';
-import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -81,7 +81,7 @@ export function LivePreviewPane() {
       webContainerUrl: s.webContainerUrl,
       webContainerError: s.webContainerError,
       runStitch: s.runStitch,
-    }))
+    })),
   );
 
   const [blueprintExpanded, setBlueprintExpanded] = useState(false);
@@ -97,37 +97,36 @@ export function LivePreviewPane() {
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
-    [designPresetId, workspaceRepos]
+    [designPresetId, workspaceRepos],
   );
 
   const fourZoneArchitecture = useMemo(
     () =>
       productBlueprint.fourZoneArchitecture ??
       buildFourZoneArchitecture(workspaceRepos, externalContextUrls),
-    [productBlueprint.fourZoneArchitecture, workspaceRepos, externalContextUrls]
+    [productBlueprint.fourZoneArchitecture, workspaceRepos, externalContextUrls],
   );
 
   const repoDossiers = useMemo(
     () => workspaceRepos.map((repo) => ({ repo, dossier: getOrBuildRepoDossier(repo) })),
-    [workspaceRepos]
+    [workspaceRepos],
   );
 
   const combinedDossierSummary = useMemo(
     () =>
       productBlueprint.combinedDossierSummary ??
       buildCombinedArchitectureDossierSummary(workspaceRepos, externalContextUrls),
-    [productBlueprint.combinedDossierSummary, workspaceRepos, externalContextUrls]
+    [productBlueprint.combinedDossierSummary, workspaceRepos, externalContextUrls],
   );
 
   const liveProjectArchitecture = useMemo(
     () =>
       productBlueprint.liveProjectArchitecture ??
       buildLiveProjectArchitecture(productBlueprint.productName, workspaceRepos),
-    [productBlueprint.liveProjectArchitecture, productBlueprint.productName, workspaceRepos]
+    [productBlueprint.liveProjectArchitecture, productBlueprint.productName, workspaceRepos],
   );
 
-  const activeSwarmLog =
-    swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? [];
+  const activeSwarmLog = swarmSteps.length > 0 ? swarmSteps : (productBlueprint.swarmLog ?? []);
 
   const handleCopyContract = async () => {
     try {
@@ -218,7 +217,13 @@ export function LivePreviewPane() {
           ? { left: '26%', top: '34%', width: '48%', height: '32%', dims: '356 × 224' }
           : { left: '6%', top: '36%', width: '88%', height: '30%', dims: '880 × 248' },
         cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '16%', y: '44%', note: `${workspaceRepos.length} stacks` },
+          {
+            name: 'Scout',
+            color: '#06B6D4',
+            x: '16%',
+            y: '44%',
+            note: `${workspaceRepos.length} stacks`,
+          },
           { name: 'Architect', color: '#8B5CF6', x: '54%', y: '40%', note: '1px borders' },
           { name: 'Inventor', color: '#10B981', x: '74%', y: '48%', note: `Wire ${surfaceMode}` },
           { name: 'Jerry', color: '#F59E0B', x: '34%', y: '78%', note: 'Audit JSX' },
@@ -256,18 +261,21 @@ export function LivePreviewPane() {
   const currentVersions = htmlVersions[surfaceMode] ?? [];
   const activeIdx = Math.min(
     activeHtmlVersionIndex[surfaceMode] ?? 0,
-    Math.max(0, currentVersions.length - 1)
+    Math.max(0, currentVersions.length - 1),
   );
   const activeVersion = currentVersions[activeIdx];
-  const totalRetakes =
-    (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
+  const totalRetakes = (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
   const rawHtml = activeVersion?.html ?? '';
   const activeHtml = useMemo(
     () =>
       rawHtml
-        ? injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos)
+        ? injectGuaranteedBaseStyles(
+            rawHtml,
+            activeVersion?.presetId ?? designPresetId,
+            workspaceRepos,
+          )
         : '',
-    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos]
+    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos],
   );
 
   const handleRefineSubmit = async (e: FormEvent) => {
@@ -327,7 +335,7 @@ export function LivePreviewPane() {
       s.key === 'dashboard' ||
       s.key === 'mobile' ||
       s.key === surfaceMode ||
-      productBrief.selectedScreens.includes(s.key)
+      productBrief.selectedScreens.includes(s.key),
   );
 
   const phaseLabel: Record<string, string> = {
@@ -443,6 +451,7 @@ export function LivePreviewPane() {
               aria-label="Open WebContainer preview in New Tab"
               className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
             >
+              <span className="sr-only">Open WebContainer preview in New Tab</span>
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 open_in_new
               </span>
@@ -628,7 +637,10 @@ export function LivePreviewPane() {
                 {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
               </span>
             )}
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0" aria-hidden="true">
+            <span
+              className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0"
+              aria-hidden="true"
+            >
               {blueprintExpanded ? 'expand_less' : 'expand_more'}
             </span>
           </button>
@@ -807,13 +819,14 @@ export function LivePreviewPane() {
                 <span className="font-mono text-[10px] uppercase tracking-wider text-warning">
                   Tom / Jerry Retake Improvements
                 </span>
-                {[...(productBlueprint.retakeImprovements ?? []), ...(activeVersion?.retakeNotes ?? [])].map(
-                  (note, idx) => (
-                    <div key={idx} className="font-mono text-[11px] text-on-surface-muted">
-                      • {note}
-                    </div>
-                  )
-                )}
+                {[
+                  ...(productBlueprint.retakeImprovements ?? []),
+                  ...(activeVersion?.retakeNotes ?? []),
+                ].map((note) => (
+                  <div key={note} className="font-mono text-[11px] text-on-surface-muted">
+                    • {note}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -851,7 +864,9 @@ export function LivePreviewPane() {
                     className="w-2.5 h-2.5 rounded-sm border border-outline-strong shrink-0"
                     style={{ backgroundColor: hex }}
                   />
-                  <span>{key}: {hex}</span>
+                  <span>
+                    {key}: {hex}
+                  </span>
                 </span>
               ))}
             </div>
@@ -859,15 +874,27 @@ export function LivePreviewPane() {
             {/* Typography & Surface Contracts */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="p-2 rounded bg-surface border border-outline space-y-1">
-                <div className="font-mono text-[10px] text-secondary uppercase">Typography Scale</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Display: {designContract.typographyScale.display}</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Body: {designContract.typographyScale.body}</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Mono: {designContract.typographyScale.mono}</div>
+                <div className="font-mono text-[10px] text-secondary uppercase">
+                  Typography Scale
+                </div>
+                <div className="font-mono text-[10px] text-on-surface-muted">
+                  Display: {designContract.typographyScale.display}
+                </div>
+                <div className="font-mono text-[10px] text-on-surface-muted">
+                  Body: {designContract.typographyScale.body}
+                </div>
+                <div className="font-mono text-[10px] text-on-surface-muted">
+                  Mono: {designContract.typographyScale.mono}
+                </div>
               </div>
               <div className="p-2 rounded bg-surface border border-outline space-y-1">
-                <div className="font-mono text-[10px] text-on-primary-soft uppercase">Layout Rules</div>
-                {designContract.layoutRules.map((rule, i) => (
-                  <div key={i} className="font-mono text-[10px] text-on-surface-muted">• {rule}</div>
+                <div className="font-mono text-[10px] text-on-primary-soft uppercase">
+                  Layout Rules
+                </div>
+                {designContract.layoutRules.map((rule) => (
+                  <div key={rule} className="font-mono text-[10px] text-on-surface-muted">
+                    • {rule}
+                  </div>
                 ))}
               </div>
             </div>
@@ -929,7 +956,10 @@ export function LivePreviewPane() {
                   item: fourZoneArchitecture.agentsAutomation,
                 },
               ].map((zone) => (
-                <div key={zone.title} className="p-2 rounded bg-surface border border-outline space-y-1.5">
+                <div
+                  key={zone.title}
+                  className="p-2 rounded bg-surface border border-outline space-y-1.5"
+                >
                   <div className={`font-mono text-[10px] uppercase tracking-wider ${zone.accent}`}>
                     {zone.title}
                   </div>
@@ -950,9 +980,9 @@ export function LivePreviewPane() {
                     )}
                     {zone.item.capabilities.length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {zone.item.capabilities.slice(0, 4).map((cap, idx) => (
+                        {zone.item.capabilities.slice(0, 4).map((cap) => (
                           <span
-                            key={`${cap}-${idx}`}
+                            key={cap}
                             className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline text-secondary"
                           >
                             {cap}
@@ -1064,8 +1094,8 @@ export function LivePreviewPane() {
                   Project Structure &amp; File Tree ({liveProjectArchitecture.fileTree.length})
                 </div>
                 <div className="space-y-1">
-                  {liveProjectArchitecture.fileTree.map((node, idx) => (
-                    <div key={`${node.path}-${idx}`} className="font-mono text-[10px] leading-snug">
+                  {liveProjectArchitecture.fileTree.map((node) => (
+                    <div key={node.path} className="font-mono text-[10px] leading-snug">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium truncate">{node.path}</span>
                         <span className="text-on-primary-soft shrink-0">{node.ownerRepo}</span>
@@ -1081,8 +1111,11 @@ export function LivePreviewPane() {
                   Repo-to-Role Wiring, DDD &amp; Git Reuse
                 </div>
                 <div className="space-y-2">
-                  {liveProjectArchitecture.wiringFlows.map((flow, idx) => (
-                    <div key={`${flow.sourceRepo}-${idx}`} className="font-mono text-[10px] leading-snug border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0">
+                  {liveProjectArchitecture.wiringFlows.map((flow) => (
+                    <div
+                      key={`${flow.sourceRepo}-${flow.dddLayer || flow.targetLayer}`}
+                      className="font-mono text-[10px] leading-snug border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium">{flow.sourceRepo}</span>
                         <span className="text-secondary">{flow.dddLayer || flow.targetLayer}</span>
@@ -1128,7 +1161,10 @@ export function LivePreviewPane() {
                 </div>
                 <div className="space-y-1 pt-1">
                   {liveProjectArchitecture.envChecklist.map((ev) => (
-                    <div key={ev.key} className="font-mono text-[10px] flex items-center justify-between gap-2">
+                    <div
+                      key={ev.key}
+                      className="font-mono text-[10px] flex items-center justify-between gap-2"
+                    >
                       <span className="text-warning truncate">{ev.key}</span>
                       <span className="text-on-surface-muted shrink-0">
                         {ev.required ? 'required' : 'optional'}
@@ -1143,8 +1179,11 @@ export function LivePreviewPane() {
                   Shipping Checklist
                 </div>
                 <div className="space-y-1">
-                  {liveProjectArchitecture.shippingSteps.map((step, idx) => (
-                    <div key={idx} className="font-mono text-[10px] leading-snug">
+                  {liveProjectArchitecture.shippingSteps.map((step) => (
+                    <div
+                      key={`${step.title}-${step.commandOrAction}`}
+                      className="font-mono text-[10px] leading-snug"
+                    >
                       <div className="text-on-surface">{step.title}</div>
                       <code className="text-secondary">{step.commandOrAction}</code>
                     </div>
@@ -1164,7 +1203,10 @@ export function LivePreviewPane() {
           >
             {isGeneratingDesign && (
               <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-center p-4">
-                <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
+                <span
+                  className="material-symbols-outlined text-[24px] text-primary animate-spin"
+                  aria-hidden="true"
+                >
                   progress_activity
                 </span>
                 <span className="font-mono text-mono-sm text-on-surface">
@@ -1183,7 +1225,7 @@ export function LivePreviewPane() {
 
             {/* Optional Swarm Build Replay Multiplayer Cursor Overlay */}
             {swarmReplayActive && currentReplayFrame && (
-              <div
+              <section
                 aria-label="Swarm Build Replay Overlay"
                 className="absolute inset-0 z-20 pointer-events-none overflow-hidden bg-background/15"
               >
@@ -1240,7 +1282,10 @@ export function LivePreviewPane() {
 
                 {/* Floating Replay Controls */}
                 <div className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_10px_28px_rgba(0,0,0,0.65)]">
-                  <span className="w-2 h-2 rounded-full bg-secondary animate-pulse shrink-0" aria-hidden="true" />
+                  <span
+                    className="w-2 h-2 rounded-full bg-secondary animate-pulse shrink-0"
+                    aria-hidden="true"
+                  />
                   <span className="font-mono text-[11px] text-on-surface whitespace-nowrap">
                     {Math.min(replayStep + 1, 4)}/4 · {currentReplayFrame.stageLabel}
                   </span>
@@ -1262,7 +1307,7 @@ export function LivePreviewPane() {
                     Skip to Live
                   </button>
                 </div>
-              </div>
+              </section>
             )}
           </div>
         ) : (
@@ -1282,9 +1327,7 @@ export function LivePreviewPane() {
                 <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_24px_rgba(6,182,212,0.18)]">
                   <span
                     className={`material-symbols-outlined text-[22px] ${
-                      webContainerPhase === 'error'
-                        ? 'text-error'
-                        : 'text-secondary animate-spin'
+                      webContainerPhase === 'error' ? 'text-error' : 'text-secondary animate-spin'
                     }`}
                     aria-hidden="true"
                   >
@@ -1359,7 +1402,10 @@ export function LivePreviewPane() {
               onSubmit={(e) => void handleRefineSubmit(e)}
               className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
-              <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0"
+                aria-hidden="true"
+              >
                 auto_awesome
               </span>
               <input
@@ -1395,12 +1441,12 @@ export function PreviewConsoleDrawer() {
       isConsoleOpen: s.isConsoleOpen,
       toggleConsole: s.toggleConsole,
       webContainerPhase: s.webContainerPhase,
-    }))
+    })),
   );
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isConsoleOpen) {
+    if (isConsoleOpen && consoleLogs.length >= 0) {
       logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [consoleLogs.length, isConsoleOpen]);
@@ -1436,7 +1482,10 @@ export function PreviewConsoleDrawer() {
             </span>
           )}
         </div>
-        <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
+        <span
+          className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0"
+          aria-hidden="true"
+        >
           {isConsoleOpen ? 'expand_more' : 'expand_less'}
         </span>
       </button>

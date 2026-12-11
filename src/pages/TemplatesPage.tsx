@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_GALLERY,
+  type TemplateGalleryItem,
+} from '../business/content';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
-import { PageHero, TemplateCard, CtaSection } from '../components/marketing/Marketing';
-import { Container } from '../design-system';
+import { CtaSection, PageHero, TemplateCard } from '../components/marketing/Marketing';
 import { Icon } from '../components/ui/Icon';
-import { TEMPLATE_CATEGORIES, TEMPLATE_GALLERY, type TemplateGalleryItem } from '../business/content';
+import { Container } from '../design-system';
 import { useStitchStore } from '../store/useStitchStore';
 
 export function TemplatesPage() {
@@ -44,7 +48,10 @@ export function TemplatesPage() {
         actions={
           <label className="relative w-full max-w-md">
             <span className="sr-only">Search templates</span>
-            <Icon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-muted" />
+            <Icon
+              name="search"
+              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-muted"
+            />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -86,7 +93,9 @@ export function TemplatesPage() {
         {filtered.length === 0 && (
           <div className="rounded-md border border-outline bg-surface/60 p-10 text-center">
             <p className="text-body-lg text-on-surface">No templates match “{query}”.</p>
-            <p className="text-body-md text-on-surface-muted mt-1">Try a different keyword or category.</p>
+            <p className="text-body-md text-on-surface-muted mt-1">
+              Try a different keyword or category.
+            </p>
           </div>
         )}
       </Container>

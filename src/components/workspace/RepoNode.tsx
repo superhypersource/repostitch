@@ -1,6 +1,6 @@
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import type { RepoItem } from '../../types/repostitch';
+import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
 import { useStitchStore } from '../../store/useStitchStore';
+import type { RepoItem } from '../../types/repostitch';
 
 export type RepoNodeData = {
   repo: RepoItem;
@@ -36,6 +36,12 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
   return (
     <article
       onClick={() => openInspector(repo.id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openInspector(repo.id);
+        }
+      }}
       className={`min-w-[248px] max-w-[272px] p-3 rounded-md bg-surface/95 border ${borderClass} ${glowShadow} flex flex-col gap-2 relative transition-colors duration-state-change ease-state-change cursor-pointer`}
       title={`Click to inspect ${repo.slug} components`}
     >

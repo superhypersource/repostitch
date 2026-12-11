@@ -5,13 +5,7 @@
  * Open Design Principle: WAI-ARIA compliant, keyboard first.
  */
 
-import {
-  forwardRef,
-  useEffect,
-  useRef,
-  type HTMLAttributes,
-  type ReactNode,
-} from 'react';
+import { forwardRef, type HTMLAttributes, type ReactNode, useEffect, useRef } from 'react';
 import { cn } from '../../lib/cn';
 
 export interface DialogProps {
@@ -87,7 +81,7 @@ export function Dialog({
     const timer = window.setTimeout(() => {
       if (panelRef.current?.contains(document.activeElement)) return;
       const focusable = panelRef.current?.querySelector<HTMLElement>(
-        'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button, [href], [tabindex]:not([tabindex="-1"])'
+        'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button, [href], [tabindex]:not([tabindex="-1"])',
       );
       focusable?.focus();
     }, 0);
@@ -117,8 +111,8 @@ export function Dialog({
 
       const focusables = Array.from(
         panelRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
       );
       if (focusables.length === 0) return;
 
@@ -162,7 +156,7 @@ export function Dialog({
         className={cn(
           'relative w-full bg-surface border border-outline-strong rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)] flex flex-col max-h-[90vh] animate-[modalIn_250ms_cubic-bezier(0.2,0,0,1)]',
           sizeStyles[size],
-          className
+          className,
         )}
       >
         {(title || showClose) && (
@@ -186,7 +180,14 @@ export function Dialog({
                 aria-label="Close dialog"
                 className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
                   <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
                 </svg>
               </button>
@@ -219,7 +220,7 @@ export const DialogSection = forwardRef<HTMLDivElement, DialogSectionProps>(
     <div ref={ref} className={cn('flex flex-col gap-3', className)} {...props}>
       {children}
     </div>
-  )
+  ),
 );
 
 DialogSection.displayName = 'DialogSection';

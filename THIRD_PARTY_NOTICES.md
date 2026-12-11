@@ -27,6 +27,17 @@ own licenses. This file is informational; each package ships its full text.
 | @babel/template | 7.29.17 | MIT |
 | @babel/traverse | 7.29.18 | MIT |
 | @babel/types | 7.29.18 | MIT |
+| @biomejs/biome | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-android-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-android-x64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-darwin-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-darwin-x64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-arm64-musl | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-x64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-x64-musl | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-win32-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-win32-x64 | 2.6.10 | MIT OR Apache-2.0 |
 | @esbuild/aix-ppc64 | 0.25.12 | MIT |
 | @esbuild/android-arm | 0.25.12 | MIT |
 | @esbuild/android-arm64 | 0.25.12 | MIT |

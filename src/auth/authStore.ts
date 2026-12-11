@@ -42,9 +42,14 @@ interface AuthState {
   accounts: AccountRecord[];
   signUp: (input: { name: string; email: string; password: string }) => AuthResult;
   signIn: (input: { email: string; password: string; provider?: AuthProvider }) => AuthResult;
-  signInOAuth: (provider: Exclude<AuthProvider, 'email'>, profile?: { name: string; email: string }) => void;
+  signInOAuth: (
+    provider: Exclude<AuthProvider, 'email'>,
+    profile?: { name: string; email: string },
+  ) => void;
   signOut: () => void;
-  updateProfile: (updates: Partial<Pick<AuthUser, 'name' | 'email' | 'avatarUrl' | 'plan'>>) => void;
+  updateProfile: (
+    updates: Partial<Pick<AuthUser, 'name' | 'email' | 'avatarUrl' | 'plan'>>,
+  ) => void;
   isAuthenticated: () => boolean;
 }
 
@@ -94,9 +99,13 @@ export const useAuthStore = create<AuthState>()(
         const normalized = normalizeEmail(email);
         if (!name.trim()) return { ok: false, error: 'Please enter your name.' };
         if (!isValidEmail(normalized)) return { ok: false, error: 'Enter a valid email address.' };
-        if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+        if (password.length < 8)
+          return { ok: false, error: 'Password must be at least 8 characters.' };
         if (get().accounts.some((a) => a.email === normalized)) {
-          return { ok: false, error: 'An account with this email already exists. Sign in instead.' };
+          return {
+            ok: false,
+            error: 'An account with this email already exists. Sign in instead.',
+          };
         }
 
         const account: AccountRecord = {
@@ -124,7 +133,10 @@ export const useAuthStore = create<AuthState>()(
         const normalized = normalizeEmail(email);
         const account = get().accounts.find((a) => a.email === normalized);
         if (!account) {
-          return { ok: false, error: 'No account found for that email. Create one to get started.' };
+          return {
+            ok: false,
+            error: 'No account found for that email. Create one to get started.',
+          };
         }
         if (account.passwordHash !== hashPassword(password)) {
           return { ok: false, error: 'Incorrect password. Try again.' };
@@ -145,15 +157,14 @@ export const useAuthStore = create<AuthState>()(
       signInOAuth: (provider, profile) => {
         const email = normalizeEmail(profile?.email ?? `${provider}.user@repostitch.dev`);
         const existing = get().accounts.find((a) => a.email === email);
-        const account: AccountRecord =
-          existing ?? {
-            id: `acct_${provider}_${Date.now().toString(36)}`,
-            name: profile?.name ?? (provider === 'github' ? 'GitHub User' : 'Google User'),
-            email,
-            passwordHash: hashPassword(`${provider}:${email}`),
-            provider,
-            createdAt: new Date().toISOString(),
-          };
+        const account: AccountRecord = existing ?? {
+          id: `acct_${provider}_${Date.now().toString(36)}`,
+          name: profile?.name ?? (provider === 'github' ? 'GitHub User' : 'Google User'),
+          email,
+          passwordHash: hashPassword(`${provider}:${email}`),
+          provider,
+          createdAt: new Date().toISOString(),
+        };
         const user: AuthUser = {
           id: account.id,
           name: account.name,
@@ -184,7 +195,7 @@ export const useAuthStore = create<AuthState>()(
             accounts: state.accounts.map((a) =>
               a.id === nextUser.id
                 ? { ...a, name: nextUser.name, email: normalizeEmail(nextUser.email) }
-                : a
+                : a,
             ),
           };
         }),
@@ -194,8 +205,8 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'repostitch.auth.v1',
       partialize: (state) => ({ user: state.user, accounts: state.accounts }),
-    }
-  )
+    },
+  ),
 );
 
 export const AUTH_STORAGE_KEY = 'repostitch.auth.v1';

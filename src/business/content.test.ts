@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import type { DesignPresetId } from '../types/repostitch';
 import {
   BLOG_POSTS,
   CAREERS,
   CHANGELOG,
   FAQS,
+  getBlogPost,
   TEAM,
   TEMPLATE_CATEGORIES,
   TEMPLATE_GALLERY,
   TESTIMONIALS,
-  getBlogPost,
 } from './content';
-import type { DesignPresetId } from '../types/repostitch';
 
 const PRESETS: DesignPresetId[] = [
   'auto',

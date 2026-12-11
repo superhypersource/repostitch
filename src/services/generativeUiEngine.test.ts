@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { PRESET_REPOS } from './github';
-import { buildLocalBlueprint } from './productSynthesizer';
 import {
   buildLocalStitchHtml,
   injectGuaranteedBaseStyles,
   refineStitchHtml,
 } from './generativeUiEngine';
+import { PRESET_REPOS } from './github';
+import { buildLocalBlueprint } from './productSynthesizer';
 
 const sampleRepos = [PRESET_REPOS['shadcn/ui'], PRESET_REPOS['open-webui']];
 const sampleBlueprint = buildLocalBlueprint(
@@ -18,7 +18,7 @@ const sampleBlueprint = buildLocalBlueprint(
     selectedComponents: r.components.map((c) => c.name),
     framework: r.framework,
     architectureLayer: r.architectureLayer,
-  }))
+  })),
 );
 
 describe('generativeUiEngine local synthesis & refinement', () => {
@@ -80,7 +80,10 @@ describe('generativeUiEngine local synthesis & refinement', () => {
   });
 
   it('switches light theme smoothly via injectGuaranteedBaseStyles', () => {
-    const styled = injectGuaranteedBaseStyles('<html><head></head><body><h1>Test</h1></body></html>', 'crisp-saas');
+    const styled = injectGuaranteedBaseStyles(
+      '<html><head></head><body><h1>Test</h1></body></html>',
+      'crisp-saas',
+    );
     expect(styled).toContain('--rs-bg: #F8FAFC');
     expect(styled).toContain('--rs-surface: #FFFFFF');
   });

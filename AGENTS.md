@@ -31,9 +31,24 @@ Welcome, coding agents and human contributors. Keep changes crisp, typed under s
 
 ## Verification Commands
 
+Activate the versioned pre-commit hook once per clone:
+
 ```bash
-npm run typecheck   # tsc -b
-npm run test        # vitest run
-npm run build       # tsc -b && vite build
-npm run check       # typecheck + test + build
+git config core.hooksPath .githooks
+# or: npm run hooks:install
+```
+
+Run the exact checks enforced by CI before pushing:
+
+```bash
+npm run lint                # biome lint .
+npm run format:check        # biome format .
+npm run format              # biome format --write .
+npm run secret-check        # repository secret scan
+npm run secret-check:staged # staged diff secret scan
+npm run typecheck           # tsc -b
+npm run test                # vitest run
+npm run build               # tsc -b && vite build && verify:bundle
+npm run check               # typecheck + test + build
+npm run licenses            # regenerate THIRD_PARTY_NOTICES.md
 ```

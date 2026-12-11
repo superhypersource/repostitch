@@ -39,7 +39,8 @@ export const DOCS: Doc[] = [
         body: 'On the canvas, each repository becomes a node. Open a node to inspect detected `.tsx`/`.jsx` components, switch branches, and toggle which components are stitched into the master app.',
         code: {
           lang: 'bash',
-          content: '# A typical stitch links React component libraries\ngithub.com/shadcn/ui\ngithub.com/vercel/ai-chatbot\ngithub.com/tldraw/tldraw',
+          content:
+            '# A typical stitch links React component libraries\ngithub.com/shadcn/ui\ngithub.com/vercel/ai-chatbot\ngithub.com/tldraw/tldraw',
         },
       },
       {
@@ -62,7 +63,8 @@ export const DOCS: Doc[] = [
         body: 'RepoStitch is a fully client-side application. GitHub’s REST API provides repository metadata and component source; `@webcontainer/api` provides the runtime; Zustand coordinates state; React Flow renders the canvas.',
         code: {
           lang: 'text',
-          content: 'Landing → Studio (repos + prompt) → Canvas (React Flow)\n                                   ↓\n                         WebContainer (Vite + React + Tailwind)\n                                   ↓\n                         Live preview + export',
+          content:
+            'Landing → Studio (repos + prompt) → Canvas (React Flow)\n                                   ↓\n                         WebContainer (Vite + React + Tailwind)\n                                   ↓\n                         Live preview + export',
         },
       },
       {
@@ -105,7 +107,8 @@ export const DOCS: Doc[] = [
         heading: 'Docker Compose',
         code: {
           lang: 'bash',
-          content: 'git clone https://github.com/your-org/repostitch.git\ncd repostitch\ndocker compose up -d --build\n# → http://localhost:8080',
+          content:
+            'git clone https://github.com/your-org/repostitch.git\ncd repostitch\ndocker compose up -d --build\n# → http://localhost:8080',
         },
       },
       {
@@ -113,7 +116,8 @@ export const DOCS: Doc[] = [
         body: 'WebContainers need SharedArrayBuffer, which browsers expose only under cross-origin isolation. The bundled nginx config sets both headers.',
         code: {
           lang: 'nginx',
-          content: 'add_header Cross-Origin-Opener-Policy same-origin always;\nadd_header Cross-Origin-Embedder-Policy require-corp always;',
+          content:
+            'add_header Cross-Origin-Opener-Policy same-origin always;\nadd_header Cross-Origin-Embedder-Policy require-corp always;',
         },
       },
       {
@@ -136,14 +140,16 @@ export const DOCS: Doc[] = [
         body: 'Create an API key in Settings → API keys. Send it as a bearer token. Keys are scoped to projects, stitching, and org resources.',
         code: {
           lang: 'bash',
-          content: 'curl https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer rsk_live_..."',
+          content:
+            'curl https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer rsk_live_..."',
         },
       },
       {
         heading: 'Create a project',
         code: {
           lang: 'bash',
-          content: 'curl -X POST https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer $REPOSTITCH_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"name":"AI Agent Studio","repos":["shadcn/ui","open-webui"]}\'',
+          content:
+            'curl -X POST https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer $REPOSTITCH_TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"name":"AI Agent Studio","repos":["shadcn/ui","open-webui"]}\'',
         },
       },
       {
@@ -178,7 +184,8 @@ export const DOCS: Doc[] = [
         heading: 'Stitch a project',
         code: {
           lang: 'bash',
-          content: 'repostitch stitch \\\n  --repo shadcn/ui \\\n  --repo open-webui \\\n  --preset framer \\\n  --out ./my-app',
+          content:
+            'repostitch stitch \\\n  --repo shadcn/ui \\\n  --repo open-webui \\\n  --preset framer \\\n  --out ./my-app',
         },
       },
       {

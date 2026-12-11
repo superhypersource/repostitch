@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
-import { useStitchStore } from '../../store/useStitchStore';
-import { pushProjectToNewGitHubRepo } from '../../services/github';
 import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
+import { pushProjectToNewGitHubRepo } from '../../services/github';
+import { useStitchStore } from '../../store/useStitchStore';
+import { GitHubIcon } from '../Logo';
 
 const importJSZip = () => import('jszip');
 let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
@@ -31,8 +31,9 @@ function loadWebContainerModule() {
   return webContainerModulePromise;
 }
 
-let productSynthesizerModulePromise: Promise<typeof import('../../services/productSynthesizer')> | null =
-  null;
+let productSynthesizerModulePromise: Promise<
+  typeof import('../../services/productSynthesizer')
+> | null = null;
 function loadProductSynthesizerModule() {
   if (!productSynthesizerModulePromise) {
     productSynthesizerModulePromise = import('../../services/productSynthesizer').catch((err) => {
@@ -77,7 +78,7 @@ export function ExportShareModal() {
       githubUser: s.githubUser,
       githubToken: s.githubToken,
       openGitHubModal: s.openGitHubModal,
-    }))
+    })),
   );
 
   const [copiedLink, setCopiedLink] = useState(false);
@@ -143,7 +144,9 @@ export function ExportShareModal() {
         repos: workspaceRepos.map((r) => ({
           slug: r.slug,
           branch: r.selectedBranch,
-          components: r.components.filter((c) => c.selected && !c.isPlaceholder).map((c) => c.filePath),
+          components: r.components
+            .filter((c) => c.selected && !c.isPlaceholder)
+            .map((c) => c.filePath),
         })),
       },
     };
@@ -154,7 +157,7 @@ export function ExportShareModal() {
     const appSource = generateStandaloneThreeSurfaceAppTsx(
       projectTitle,
       workspaceRepos,
-      productBlueprint
+      productBlueprint,
     );
 
     const liveArch =
@@ -172,12 +175,12 @@ export function ExportShareModal() {
       '## Repo-to-Role Wiring, DDD & Git Reuse Strategy',
       ...liveArch.wiringFlows.map(
         (w) =>
-          `- **${w.sourceRepo}** → \`${w.dddLayer || w.targetLayer}\` (${w.reuseMethod || 'Subtree'}): ${w.ownership} — Flow: ${w.dataFlow}${w.cliCommand ? ` | CLI: \`${w.cliCommand}\`` : ''}${w.licenseNote ? ` | Rule: ${w.licenseNote}` : ''}`
+          `- **${w.sourceRepo}** → \`${w.dddLayer || w.targetLayer}\` (${w.reuseMethod || 'Subtree'}): ${w.ownership} — Flow: ${w.dataFlow}${w.cliCommand ? ` | CLI: \`${w.cliCommand}\`` : ''}${w.licenseNote ? ` | Rule: ${w.licenseNote}` : ''}`,
       ),
       '',
       '## Environment Variables',
       ...liveArch.envChecklist.map(
-        (e) => `- \`${e.key}\` (${e.required ? 'required' : 'optional'}) — ${e.description}`
+        (e) => `- \`${e.key}\` (${e.required ? 'required' : 'optional'}) — ${e.description}`,
       ),
       '',
       '## Shipping Steps',
@@ -218,7 +221,10 @@ export function ExportShareModal() {
         path: 'index.html',
         content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${productBlueprint.productName}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
       },
-      { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
+      {
+        path: 'src/index.css',
+        content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n',
+      },
       {
         path: 'src/main.tsx',
         content:
@@ -229,7 +235,8 @@ export function ExportShareModal() {
       { path: 'ARCHITECTURE.md', content: archMarkdown },
       {
         path: '.env.example',
-        content: liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n',
+        content:
+          liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n',
       },
       {
         path: 'repostitch.architecture.json',
@@ -241,7 +248,7 @@ export function ExportShareModal() {
             fourZoneArchitecture: productBlueprint.fourZoneArchitecture ?? null,
           },
           null,
-          2
+          2,
         ),
       },
     ];
@@ -268,7 +275,7 @@ export function ExportShareModal() {
           projectName: productBlueprint.productName || projectTitle,
           slugifiedTitle,
           repos: workspaceRepos,
-        })
+        }),
       );
     }
 
@@ -307,9 +314,7 @@ export function ExportShareModal() {
     a.click();
     URL.revokeObjectURL(url);
 
-    setFeedbackMessage(
-      `Downloaded ${slugifiedTitle}.zip (Landing + Dashboard + Mobile prototype)`
-    );
+    setFeedbackMessage(`Downloaded ${slugifiedTitle}.zip (Landing + Dashboard + Mobile prototype)`);
     appendLog('success', `✓ Exported 3-surface archive ${slugifiedTitle}.zip`);
   };
 
@@ -359,24 +364,25 @@ export function ExportShareModal() {
 
   const handlePostToX = () => {
     const text = encodeURIComponent(
-      `Just stitched ${workspaceRepos.map((r) => r.slug).join(' + ')} into one live frontend with @RepoStitch: https://${shareUrl}`
+      `Just stitched ${workspaceRepos.map((r) => r.slug).join(' + ')} into one live frontend with @RepoStitch: https://${shareUrl}`,
     );
     window.open(`https://twitter.com/intent/tweet?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="export-modal-title"
       className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeExportModal();
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') closeExportModal();
+      }}
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="export-modal-title"
-        className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.12)] flex flex-col overflow-hidden"
-      >
+      <section className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.12)] flex flex-col overflow-hidden">
         {/* Header */}
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -416,14 +422,15 @@ export function ExportShareModal() {
               <h2 className="font-label text-label-md text-on-surface">
                 Shareable Zero-DB Workspace Link
               </h2>
-              <span className="font-mono text-mono-sm text-secondary">
-                Browser State (#s=...)
-              </span>
+              <span className="font-mono text-mono-sm text-secondary">Browser State (#s=...)</span>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <div className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 rounded bg-surface border border-outline-strong min-w-0">
-                <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+                <span
+                  className="material-symbols-outlined text-[16px] text-secondary shrink-0"
+                  aria-hidden="true"
+                >
                   link
                 </span>
                 <span className="font-mono text-mono-md text-on-surface truncate">{shareUrl}</span>
@@ -475,7 +482,12 @@ export function ExportShareModal() {
                 onClick={handlePostToX}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <svg className="w-3.5 h-3.5 text-on-surface shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <svg
+                  className="w-3.5 h-3.5 text-on-surface shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
                   <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
                 </svg>
                 <span>Post to X</span>
@@ -501,8 +513,16 @@ export function ExportShareModal() {
                 ))}
               </div>
 
-              <div className="hidden sm:flex sm:col-span-2 items-center justify-center" aria-hidden="true">
-                <svg className="w-full h-24 overflow-visible" viewBox="0 0 80 96" fill="none">
+              <div
+                className="hidden sm:flex sm:col-span-2 items-center justify-center"
+                aria-hidden="true"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="w-full h-24 overflow-visible"
+                  viewBox="0 0 80 96"
+                  fill="none"
+                >
                   <path d="M 0 12 C 40 12, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
                   <path d="M 0 36 C 40 36, 40 48, 80 48" stroke="#06B6D4" strokeWidth="1.75" />
                   <path d="M 0 60 C 40 60, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
@@ -551,7 +571,9 @@ export function ExportShareModal() {
                 type="button"
                 onClick={() => setShowGitHubPush((v) => !v)}
                 className={`h-full text-left p-4 rounded-md bg-surface border transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  showGitHubPush ? 'border-primary bg-surface-elevated' : 'border-outline hover:border-primary hover:bg-surface-elevated'
+                  showGitHubPush
+                    ? 'border-primary bg-surface-elevated'
+                    : 'border-outline hover:border-primary hover:bg-surface-elevated'
                 }`}
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
@@ -617,9 +639,7 @@ export function ExportShareModal() {
                       @{githubUser.login}
                     </span>
                   ) : (
-                    <span className="font-mono text-mono-sm text-warning">
-                      GitHub PAT required
-                    </span>
+                    <span className="font-mono text-mono-sm text-warning">GitHub PAT required</span>
                   )}
                 </div>
 
@@ -660,14 +680,14 @@ export function ExportShareModal() {
                         ↗ Open {pushedRepoUrl}
                       </a>
                     )}
-                    {pushError && (
-                      <p className="font-mono text-mono-sm text-error">{pushError}</p>
-                    )}
+                    {pushError && <p className="font-mono text-mono-sm text-error">{pushError}</p>}
                   </>
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-body-md text-on-surface-muted">
-                      Connect a GitHub Personal Access Token with <code className="font-mono text-on-surface">repo</code> scope to publish directly.
+                      Connect a GitHub Personal Access Token with{' '}
+                      <code className="font-mono text-on-surface">repo</code> scope to publish
+                      directly.
                     </span>
                     <button
                       type="button"

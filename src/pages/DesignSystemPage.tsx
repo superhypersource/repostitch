@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
@@ -13,8 +13,8 @@ import {
   CardSubtitle,
   CardTitle,
   Chip,
-  colors,
   Container,
+  colors,
   Dialog,
   DialogSection,
   Display,
@@ -23,9 +23,9 @@ import {
   Mono,
   Section,
   SectionHeader,
+  StatusDot,
   shadows,
   spacing,
-  StatusDot,
   Title,
 } from '../design-system';
 
@@ -66,14 +66,20 @@ export function DesignSystemPage() {
       {/* Nav */}
       <header className="sticky top-0 z-30 border-b border-outline bg-background/80 backdrop-blur-md">
         <Container className="h-16 flex items-center justify-between gap-gutter-md">
-          <Link to="/" className="inline-flex items-center gap-2.5" aria-label="Back to RepoStitch home">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2.5"
+            aria-label="Back to RepoStitch home"
+          >
             <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center">
               <RepoStitchLogo size={18} />
             </span>
             <span className="font-headline text-title-md text-on-background">RepoStitch</span>
           </Link>
           <div className="flex items-center gap-2">
-            <Badge variant="soft" tone="secondary" className="whitespace-nowrap">Open design system</Badge>
+            <Badge variant="soft" tone="secondary" className="whitespace-nowrap">
+              Open design system
+            </Badge>
             <Link
               to="/"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md hover:border-primary transition-colors"
@@ -88,7 +94,12 @@ export function DesignSystemPage() {
         <Section className="pb-6">
           <Container>
             <div className="flex flex-col gap-3 max-w-3xl">
-              <Badge variant="outline" tone="primary" className="self-start" icon={<StatusDot tone="primary" />}>
+              <Badge
+                variant="outline"
+                tone="primary"
+                className="self-start"
+                icon={<StatusDot tone="primary" />}
+              >
                 Living style guide
               </Badge>
               <Display className="text-display-lg-mobile md:text-display-lg">
@@ -96,7 +107,8 @@ export function DesignSystemPage() {
               </Display>
               <Body className="text-body-lg">
                 Every token, primitive, and pattern used across RepoStitch — documented in the open.
-                Tokens are the single source of truth; components consume them, never hard-code values.
+                Tokens are the single source of truth; components consume them, never hard-code
+                values.
               </Body>
             </div>
           </Container>
@@ -131,33 +143,46 @@ export function DesignSystemPage() {
             <Card variant="minimal" padding="lg" className="flex flex-col gap-6">
               <div className="flex flex-col gap-2">
                 <Mono className="text-[11px] uppercase tracking-wider">display-lg · 56 / 64</Mono>
-                <span className="font-display text-display-lg text-on-background">Stitch. Remix. Ship.</span>
+                <span className="font-display text-display-lg text-on-background">
+                  Stitch. Remix. Ship.
+                </span>
               </div>
               <div className="flex flex-col gap-2">
                 <Mono className="text-[11px] uppercase tracking-wider">headline-lg · 36 / 44</Mono>
-                <span className="font-headline text-headline-lg text-on-background">One canvas, every repo.</span>
+                <span className="font-headline text-headline-lg text-on-background">
+                  One canvas, every repo.
+                </span>
               </div>
               <div className="flex flex-col gap-2">
                 <Mono className="text-[11px] uppercase tracking-wider">title-md · 18 / 26</Mono>
-                <span className="font-headline text-title-md text-on-surface">Multi-repo workspace</span>
+                <span className="font-headline text-title-md text-on-surface">
+                  Multi-repo workspace
+                </span>
               </div>
               <div className="flex flex-col gap-2">
                 <Mono className="text-[11px] uppercase tracking-wider">body-md · 15 / 24</Mono>
                 <p className="font-body text-body-md text-on-surface-muted max-w-prose">
-                  Paste any GitHub URLs, pick components, and run them together instantly in your browser.
+                  Paste any GitHub URLs, pick components, and run them together instantly in your
+                  browser.
                 </p>
               </div>
               <div className="flex flex-col gap-2">
                 <Mono className="text-[11px] uppercase tracking-wider">mono-md · 13 / 18</Mono>
-                <span className="font-mono text-mono-md text-secondary">shadcn/ui · main · 4.2k ★</span>
+                <span className="font-mono text-mono-md text-secondary">
+                  shadcn/ui · main · 4.2k ★
+                </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-outline">
-                {Object.entries(fontSize).slice(0, 8).map(([name, token]) => (
-                  <div key={name} className="flex flex-col">
-                    <Mono className="text-mono-sm text-on-surface">{name}</Mono>
-                    <Mono className="text-[11px]">{token.value} · {token.fontWeight}</Mono>
-                  </div>
-                ))}
+                {Object.entries(fontSize)
+                  .slice(0, 8)
+                  .map(([name, token]) => (
+                    <div key={name} className="flex flex-col">
+                      <Mono className="text-mono-sm text-on-surface">{name}</Mono>
+                      <Mono className="text-[11px]">
+                        {token.value} · {token.fontWeight}
+                      </Mono>
+                    </div>
+                  ))}
               </div>
             </Card>
           </Container>
@@ -171,14 +196,25 @@ export function DesignSystemPage() {
               <Panel title="Spacing (8px base)">
                 {Object.entries(spacing).map(([name, token]) => (
                   <div key={name} className="flex items-center gap-2">
-                    <div className="rounded-sm bg-primary/60" style={{ width: token.value, height: token.value }} aria-hidden="true" />
-                    <Mono className="text-[11px]">{name} · {token.value}</Mono>
+                    <div
+                      className="rounded-sm bg-primary/60"
+                      style={{ width: token.value, height: token.value }}
+                      aria-hidden="true"
+                    />
+                    <Mono className="text-[11px]">
+                      {name} · {token.value}
+                    </Mono>
                   </div>
                 ))}
               </Panel>
               <Panel title="Radius">
                 {[6, 8, 12, 16, 20].map((r) => (
-                  <div key={r} className="w-12 h-12 bg-surface border border-outline-strong" style={{ borderRadius: r }} aria-hidden="true" />
+                  <div
+                    key={r}
+                    className="w-12 h-12 bg-surface border border-outline-strong"
+                    style={{ borderRadius: r }}
+                    aria-hidden="true"
+                  />
                 ))}
               </Panel>
             </div>
@@ -188,7 +224,11 @@ export function DesignSystemPage() {
         {/* Buttons */}
         <Section className="pt-0">
           <Container>
-            <SectionHeader eyebrow="Components" title="Button" description="Five variants, three sizes, loading and full-width states." />
+            <SectionHeader
+              eyebrow="Components"
+              title="Button"
+              description="Five variants, three sizes, loading and full-width states."
+            />
             <Card variant="minimal" padding="lg" className="flex flex-col gap-6">
               <div className="flex flex-wrap items-center gap-3">
                 <Button variant="primary">Primary</Button>
@@ -215,16 +255,32 @@ export function DesignSystemPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
               <Panel title="Badges">
                 <Badge variant="numeric">142</Badge>
-                <Badge variant="soft" tone="primary">Primary</Badge>
-                <Badge variant="soft" tone="secondary">Secondary</Badge>
-                <Badge variant="soft" tone="success">Success</Badge>
-                <Badge variant="soft" tone="warning">Warning</Badge>
-                <Badge variant="outline" tone="error">Error</Badge>
+                <Badge variant="soft" tone="primary">
+                  Primary
+                </Badge>
+                <Badge variant="soft" tone="secondary">
+                  Secondary
+                </Badge>
+                <Badge variant="soft" tone="success">
+                  Success
+                </Badge>
+                <Badge variant="soft" tone="warning">
+                  Warning
+                </Badge>
+                <Badge variant="outline" tone="error">
+                  Error
+                </Badge>
               </Panel>
               <Panel title="Chips">
-                <Chip variant="repo" dot="primary">shadcn/ui</Chip>
-                <Chip variant="repo" dot="secondary" onRemove={() => {}}>open-webui</Chip>
-                <Chip variant="filter" active>Framer Kinetic</Chip>
+                <Chip variant="repo" dot="primary">
+                  shadcn/ui
+                </Chip>
+                <Chip variant="repo" dot="secondary" onRemove={() => {}}>
+                  open-webui
+                </Chip>
+                <Chip variant="filter" active>
+                  Framer Kinetic
+                </Chip>
                 <Chip variant="filter">Webflow Editorial</Chip>
                 <Chip variant="action">AI Agent Studio</Chip>
               </Panel>
@@ -243,13 +299,17 @@ export function DesignSystemPage() {
                 header={
                   <CardHeader>
                     <CardTitle>AI Chat + Docs</CardTitle>
-                    <Badge variant="soft" tone="secondary">2 repos</Badge>
+                    <Badge variant="soft" tone="secondary">
+                      2 repos
+                    </Badge>
                   </CardHeader>
                 }
                 footer={
                   <CardFooter>
                     <Mono>142ms boot</Mono>
-                    <Button size="sm" variant="outline">Remix</Button>
+                    <Button size="sm" variant="outline">
+                      Remix
+                    </Button>
                   </CardFooter>
                 }
               >
@@ -287,8 +347,14 @@ export function DesignSystemPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
               <Panel title="Motion">
                 <div className="flex flex-col gap-2 w-full">
-                  {['state-change · 150ms ease-out', 'surface-enter · 250ms cubic-bezier(0.2,0,0,1)', 'surface-exit · 150ms cubic-bezier(0.3,0,1,1)'].map((m) => (
-                    <Mono key={m} className="text-mono-sm">{m}</Mono>
+                  {[
+                    'state-change · 150ms ease-out',
+                    'surface-enter · 250ms cubic-bezier(0.2,0,0,1)',
+                    'surface-exit · 150ms cubic-bezier(0.3,0,1,1)',
+                  ].map((m) => (
+                    <Mono key={m} className="text-mono-sm">
+                      {m}
+                    </Mono>
                   ))}
                 </div>
               </Panel>
@@ -316,8 +382,12 @@ export function DesignSystemPage() {
         description="Focus is trapped, Escape closes, and scroll is locked while open."
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={() => setDialogOpen(false)}>Confirm</Button>
+            <Button variant="ghost" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={() => setDialogOpen(false)}>
+              Confirm
+            </Button>
           </>
         }
       >

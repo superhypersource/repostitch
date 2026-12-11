@@ -5,104 +5,100 @@
  * Open Design Principle: A single, documented entry point for consumers.
  */
 
-// Tokens
+// Badge
 export {
-  colors,
-  borderRadius,
-  spacing,
-  fontFamily,
-  fontSize,
-  motion,
-  shadows,
-  breakpoints,
-  container,
-  zIndex,
-  opacity,
-  designTokens,
-  cssVars,
-  getTokenValue,
-  type ColorKey,
-  type BorderRadiusKey,
-  type SpacingKey,
-  type FontFamilyKey,
-  type FontSizeKey,
-  type MotionKey,
-  type ShadowKey,
-  type BreakpointKey,
-  type ZIndexKey,
-  type OpacityKey,
-} from './tokens';
+  Badge,
+  type BadgeProps,
+  type BadgeTone,
+  type BadgeVariant,
+  StatusDot,
+  type StatusDotProps,
+} from './components/Badge';
 
 // Button
 export {
   Button,
-  IconButton,
   type ButtonProps,
-  type IconButtonProps,
-  type ButtonVariant,
   type ButtonSize,
+  type ButtonVariant,
+  IconButton,
+  type IconButtonProps,
 } from './components/Button';
 
 // Card
 export {
   Card,
-  CardHeader,
-  CardTitle,
-  CardSubtitle,
   CardDescription,
-  CardFooter,
-  type CardProps,
-  type CardVariant,
-  type CardHeaderProps,
-  type CardTitleProps,
-  type CardSubtitleProps,
   type CardDescriptionProps,
+  CardFooter,
   type CardFooterProps,
+  CardHeader,
+  type CardHeaderProps,
+  type CardProps,
+  CardSubtitle,
+  type CardSubtitleProps,
+  CardTitle,
+  type CardTitleProps,
+  type CardVariant,
 } from './components/Card';
-
-// Badge
-export {
-  Badge,
-  StatusDot,
-  type BadgeProps,
-  type BadgeVariant,
-  type BadgeTone,
-  type StatusDotProps,
-} from './components/Badge';
-
 // Chip
 export { Chip, type ChipProps, type ChipVariant } from './components/Chip';
-
-// Input
-export {
-  Input,
-  InputBar,
-  BareInput,
-  type InputProps,
-  type InputBarProps,
-  type BareInputProps,
-} from './components/Input';
-
 // Dialog
 export {
   Dialog,
-  DialogSection,
   type DialogProps,
+  DialogSection,
   type DialogSectionProps,
 } from './components/Dialog';
 
+// Input
+export {
+  BareInput,
+  type BareInputProps,
+  Input,
+  InputBar,
+  type InputBarProps,
+  type InputProps,
+} from './components/Input';
 // Layout & typography
 export {
+  Body,
   Container,
-  Section,
-  SectionHeader,
+  type ContainerProps,
   Display,
   Headline,
-  Title,
-  Body,
   Mono,
-  type ContainerProps,
-  type SectionProps,
+  Section,
+  SectionHeader,
   type SectionHeaderProps,
+  type SectionProps,
+  Title,
   type TypographyProps,
 } from './components/Layout';
+// Tokens
+export {
+  type BorderRadiusKey,
+  type BreakpointKey,
+  borderRadius,
+  breakpoints,
+  type ColorKey,
+  colors,
+  container,
+  cssVars,
+  designTokens,
+  type FontFamilyKey,
+  type FontSizeKey,
+  fontFamily,
+  fontSize,
+  getTokenValue,
+  type MotionKey,
+  motion,
+  type OpacityKey,
+  opacity,
+  type ShadowKey,
+  type SpacingKey,
+  shadows,
+  spacing,
+  type ZIndexKey,
+  zIndex,
+} from './tokens';

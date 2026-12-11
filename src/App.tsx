@@ -1,95 +1,96 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { LandingPage } from './pages/LandingPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { RouteMeta } from './components/RouteMeta';
+import { LandingPage } from './pages/LandingPage';
 
 // Code-split heavy and secondary routes so the landing page ships a minimal
 // initial bundle. The workspace pulls in @xyflow/react + @webcontainer/api.
 const WorkspacePage = lazy(() =>
-  import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage }))
+  import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
 );
 const DesignSystemPage = lazy(() =>
-  import('./pages/DesignSystemPage').then((m) => ({ default: m.DesignSystemPage }))
+  import('./pages/DesignSystemPage').then((m) => ({ default: m.DesignSystemPage })),
 );
 const LoginPage = lazy(() =>
-  import('./pages/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
+  import('./pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
 );
 const SignupPage = lazy(() =>
-  import('./pages/auth/SignupPage').then((m) => ({ default: m.SignupPage }))
+  import('./pages/auth/SignupPage').then((m) => ({ default: m.SignupPage })),
 );
 const DashboardPage = lazy(() =>
-  import('./pages/app/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+  import('./pages/app/DashboardPage').then((m) => ({ default: m.DashboardPage })),
 );
 const SettingsPage = lazy(() =>
-  import('./pages/app/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+  import('./pages/app/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
 const TemplatesPage = lazy(() =>
-  import('./pages/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))
+  import('./pages/TemplatesPage').then((m) => ({ default: m.TemplatesPage })),
 );
 const PricingPage = lazy(() =>
-  import('./pages/PricingPage').then((m) => ({ default: m.PricingPage }))
+  import('./pages/PricingPage').then((m) => ({ default: m.PricingPage })),
 );
 const EnterprisePage = lazy(() =>
-  import('./pages/EnterprisePage').then((m) => ({ default: m.EnterprisePage }))
+  import('./pages/EnterprisePage').then((m) => ({ default: m.EnterprisePage })),
 );
-const DocsPage = lazy(() =>
-  import('./pages/docs/DocsPage').then((m) => ({ default: m.DocsPage }))
-);
+const DocsPage = lazy(() => import('./pages/docs/DocsPage').then((m) => ({ default: m.DocsPage })));
 const DocDetailPage = lazy(() =>
-  import('./pages/docs/DocsPage').then((m) => ({ default: m.DocDetailPage }))
+  import('./pages/docs/DocsPage').then((m) => ({ default: m.DocDetailPage })),
 );
 const ChangelogPage = lazy(() =>
-  import('./pages/ChangelogPage').then((m) => ({ default: m.ChangelogPage }))
+  import('./pages/ChangelogPage').then((m) => ({ default: m.ChangelogPage })),
 );
 const AboutPage = lazy(() =>
-  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.AboutPage }))
+  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.AboutPage })),
 );
 const CareersPage = lazy(() =>
-  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.CareersPage }))
+  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.CareersPage })),
 );
 const BlogPage = lazy(() =>
-  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.BlogPage }))
+  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.BlogPage })),
 );
 const BlogPostPage = lazy(() =>
-  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.BlogPostPage }))
+  import('./pages/marketing/CompanyPages').then((m) => ({ default: m.BlogPostPage })),
 );
 const ContactPage = lazy(() =>
-  import('./pages/ContactPage').then((m) => ({ default: m.ContactPage }))
+  import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })),
 );
 const SecurityPage = lazy(() =>
-  import('./pages/marketing/TrustPages').then((m) => ({ default: m.SecurityPage }))
+  import('./pages/marketing/TrustPages').then((m) => ({ default: m.SecurityPage })),
 );
 const StatusPage = lazy(() =>
-  import('./pages/marketing/TrustPages').then((m) => ({ default: m.StatusPage }))
+  import('./pages/marketing/TrustPages').then((m) => ({ default: m.StatusPage })),
 );
 const RoadmapPage = lazy(() =>
-  import('./pages/marketing/TrustPages').then((m) => ({ default: m.RoadmapPage }))
+  import('./pages/marketing/TrustPages').then((m) => ({ default: m.RoadmapPage })),
 );
 const TermsPage = lazy(() =>
-  import('./pages/legal/LegalPages').then((m) => ({ default: m.TermsPage }))
+  import('./pages/legal/LegalPages').then((m) => ({ default: m.TermsPage })),
 );
 const PrivacyPage = lazy(() =>
-  import('./pages/legal/LegalPages').then((m) => ({ default: m.PrivacyPage }))
+  import('./pages/legal/LegalPages').then((m) => ({ default: m.PrivacyPage })),
 );
 const LicensePage = lazy(() =>
-  import('./pages/legal/LegalPages').then((m) => ({ default: m.LicensePage }))
+  import('./pages/legal/LegalPages').then((m) => ({ default: m.LicensePage })),
 );
 const OpenSourcePage = lazy(() =>
-  import('./pages/marketing/OpenSourcePages').then((m) => ({ default: m.OpenSourcePage }))
+  import('./pages/marketing/OpenSourcePages').then((m) => ({ default: m.OpenSourcePage })),
 );
 const ContributingPage = lazy(() =>
-  import('./pages/marketing/OpenSourcePages').then((m) => ({ default: m.ContributingPage }))
+  import('./pages/marketing/OpenSourcePages').then((m) => ({ default: m.ContributingPage })),
 );
 const NotFoundPage = lazy(() =>
-  import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
+  import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
 );
 
 function RouteFallback() {
   return (
     <div className="min-h-screen bg-background text-on-background flex items-center justify-center">
       <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
-        <span className="w-8 h-8 rounded-full border-2 border-primary/30 border-t-primary animate-spin" aria-hidden="true" />
+        <span
+          className="w-8 h-8 rounded-full border-2 border-primary/30 border-t-primary animate-spin"
+          aria-hidden="true"
+        />
         <span className="font-mono text-mono-sm text-on-surface-muted">Loading…</span>
       </div>
     </div>

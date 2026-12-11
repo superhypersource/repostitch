@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
 import {
   Background,
   BackgroundVariant,
-  ReactFlow,
-  ReactFlowProvider,
-  useReactFlow,
   type Connection,
   type EdgeChange,
   type NodeChange,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
   type Viewport,
 } from '@xyflow/react';
+import { type DragEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import '@xyflow/react/dist/style.css';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
-import { RepoNode, type RepoFlowNode } from './RepoNode';
-import { MasterNode, type MasterFlowNode } from './MasterNode';
 import { GlowingEdge, type GlowingFlowEdge } from './GlowingEdge';
+import { type MasterFlowNode, MasterNode } from './MasterNode';
+import { type RepoFlowNode, RepoNode } from './RepoNode';
 
 const nodeTypes = {
   repoNode: RepoNode,
@@ -52,7 +52,7 @@ export function StitchCanvasInner() {
       addRepoToCanvas: s.addRepoToCanvas,
       autoLayout: s.autoLayout,
       runStitch: s.runStitch,
-    }))
+    })),
   );
 
   const { zoomIn, zoomOut, fitView } = useReactFlow();
@@ -70,7 +70,7 @@ export function StitchCanvasInner() {
 
     const selectedComponentsCount = workspaceRepos.reduce(
       (sum, r) => sum + r.components.filter((c) => c.selected && !c.isPlaceholder).length,
-      0
+      0,
     );
 
     const masterNode: MasterFlowNode = {
@@ -96,7 +96,7 @@ export function StitchCanvasInner() {
         type: 'glowingEdge',
         data: { accent: conn.accent },
       })),
-    [connections]
+    [connections],
   );
 
   const onNodesChange = useCallback(
@@ -107,7 +107,7 @@ export function StitchCanvasInner() {
         }
       }
     },
-    [updateNodePosition]
+    [updateNodePosition],
   );
 
   const onEdgesChange = useCallback(
@@ -118,7 +118,7 @@ export function StitchCanvasInner() {
         }
       }
     },
-    [removeConnection]
+    [removeConnection],
   );
 
   const onConnect = useCallback(
@@ -127,7 +127,7 @@ export function StitchCanvasInner() {
         connectRepoToMaster(connection.source);
       }
     },
-    [connectRepoToMaster]
+    [connectRepoToMaster],
   );
 
   const onViewportChange = useCallback((viewport: Viewport) => {
@@ -135,6 +135,7 @@ export function StitchCanvasInner() {
   }, []);
 
   useEffect(() => {
+    if (workspaceRepos.length < 0) return;
     const timer = setTimeout(() => {
       void fitView({ padding: 0.2, duration: 250 });
     }, 60);
@@ -162,7 +163,8 @@ export function StitchCanvasInner() {
   };
 
   return (
-    <div
+    <section
+      aria-label="Stitch canvas"
       className="relative flex-1 flex flex-col min-h-[460px] lg:min-h-0 bg-background"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
@@ -211,7 +213,6 @@ export function StitchCanvasInner() {
           <div className="flex items-center gap-1.5">
             <input
               type="text"
-              autoFocus
               value={repoInput}
               onChange={(e) => setRepoInput(e.target.value)}
               onKeyDown={(e) => {
@@ -286,7 +287,10 @@ export function StitchCanvasInner() {
             }}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change"
           >
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted" aria-hidden="true">
+            <span
+              className="material-symbols-outlined text-[15px] text-on-surface-muted"
+              aria-hidden="true"
+            >
               account_tree
             </span>
             <span>Auto-Layout</span>
@@ -303,7 +307,7 @@ export function StitchCanvasInner() {
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 

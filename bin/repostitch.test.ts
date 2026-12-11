@@ -37,7 +37,7 @@ describe('repostitch CLI security helpers', () => {
 
       expect(fs.readFileSync(path.join(outDir, 'README.md'), 'utf8')).toBe('# Hello RepoStitch\n');
       expect(fs.readFileSync(path.join(outDir, 'src', 'components', 'Button.tsx'), 'utf8')).toBe(
-        'export const Button = () => null;\n'
+        'export const Button = () => null;\n',
       );
     });
 

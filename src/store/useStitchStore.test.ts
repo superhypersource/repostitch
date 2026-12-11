@@ -52,10 +52,10 @@ describe('useStitchStore lazy initialization', () => {
     vi.resetModules();
 
     const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
-      '../services/generativeUiEngine'
+      '../services/generativeUiEngine',
     );
     const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
-      '../services/productSynthesizer'
+      '../services/productSynthesizer',
     );
 
     const buildLocalStitchHtmlSpy = vi.fn(actualUi.buildLocalStitchHtml);

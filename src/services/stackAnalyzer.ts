@@ -35,8 +35,10 @@ const AGENTS_TEXT_RE = /langchain|langgraph|crewai|autogen|openai|anthropic|agen
 const AGENTS_PATH_RE = /(^|\/)(agents?|prompts?|llm)\//;
 const API_ROUTE_PATH_RE = /(^|\/)(routes?|api|endpoints?)\//;
 
-const UI_FOLDERS_RE = /(^|\/)(src|components|pages|app|ui|widgets)\/.*\.(tsx|jsx|vue|svelte|astro|js|mjs|html)$/i;
-const UI_IGNORE_RE = /(\.test\.|\.spec\.|\.stories\.|tailwind\.config|vite\.config|postcss\.config)/i;
+const UI_FOLDERS_RE =
+  /(^|\/)(src|components|pages|app|ui|widgets)\/.*\.(tsx|jsx|vue|svelte|astro|js|mjs|html)$/i;
+const UI_IGNORE_RE =
+  /(\.test\.|\.spec\.|\.stories\.|tailwind\.config|vite\.config|postcss\.config)/i;
 const PRIMARY_UI_EXT_RE = /\.(tsx|jsx|vue|svelte|astro)$/i;
 const SECONDARY_UI_EXT_RE = /\.(js|mjs|html)$/i;
 const ROOT_VANILLA_RE = /^(index\.html|app\.js|main\.js|script\.js)$/i;
@@ -154,10 +156,11 @@ export function analyzeRepoStack(params: {
     readmeText = '',
   } = params;
 
-  const combinedText = `${repoName} ${description} ${packageJsonText} ${pyprojectText} ${cargoTomlText} ${goModText} ${readmeText.slice(
-    0,
-    1800
-  )}`.toLowerCase();
+  const combinedText =
+    `${repoName} ${description} ${packageJsonText} ${pyprojectText} ${cargoTomlText} ${goModText} ${readmeText.slice(
+      0,
+      1800,
+    )}`.toLowerCase();
 
   const detectedStacks: string[] = [];
 
@@ -207,7 +210,8 @@ export function analyzeRepoStack(params: {
     if (!hasRust && lower.endsWith('.rs')) hasRust = true;
     if (!hasGo && lower.endsWith('.go')) hasGo = true;
     if (!hasMcp && lower.includes('mcp')) hasMcp = true;
-    if (!hasDocker && (lower.endsWith('dockerfile') || lower.includes('docker-compose'))) hasDocker = true;
+    if (!hasDocker && (lower.endsWith('dockerfile') || lower.includes('docker-compose')))
+      hasDocker = true;
     if (!hasAgents && AGENTS_PATH_RE.test(lower)) hasAgents = true;
     if (!hasApiRoutePath && API_ROUTE_PATH_RE.test(lower)) hasApiRoutePath = true;
 
@@ -221,7 +225,12 @@ export function analyzeRepoStack(params: {
     }
 
     // Fallback root HTML/JS if a Vanilla repo keeps files in root (cap 4)
-    if (rootVanilla.length < 4 && primaryUi.length === 0 && secondaryUi.length === 0 && ROOT_VANILLA_RE.test(path)) {
+    if (
+      rootVanilla.length < 4 &&
+      primaryUi.length === 0 &&
+      secondaryUi.length === 0 &&
+      ROOT_VANILLA_RE.test(path)
+    ) {
       rootVanilla.push(b);
     }
 
@@ -247,11 +256,7 @@ export function analyzeRepoStack(params: {
 
   // Gate Vanilla JS after the loop because later blobs can set framework flags
   const hasVanillaHtmlJs =
-    !hasReact &&
-    !hasVue &&
-    !hasSvelte &&
-    !hasAstro &&
-    (hasHtmlFile || hasJsOrMjsFile);
+    !hasReact && !hasVue && !hasSvelte && !hasAstro && (hasHtmlFile || hasJsOrMjsFile);
 
   if (hasNext) detectedStacks.push('Next.js');
   if (hasReact) detectedStacks.push('React');
@@ -303,7 +308,14 @@ export function analyzeRepoStack(params: {
     architectureLayer = 'API & Routing';
   } else if (hasDocker && !hasReact && !hasVue && !hasSvelte && !hasPython) {
     architectureLayer = 'Data & Infra';
-  } else if (!hasReact && !hasVue && !hasSvelte && !hasAstro && !hasVanillaHtmlJs && (hasPython || hasRust || hasGo)) {
+  } else if (
+    !hasReact &&
+    !hasVue &&
+    !hasSvelte &&
+    !hasAstro &&
+    !hasVanillaHtmlJs &&
+    (hasPython || hasRust || hasGo)
+  ) {
     architectureLayer = hasAgents ? 'AI Agents' : 'API & Routing';
   }
 
@@ -316,7 +328,7 @@ export function analyzeRepoStack(params: {
     kind: ModuleKind,
     badgeText: string,
     sizeBytes?: number,
-    customName?: string
+    customName?: string,
   ) => {
     const id = `${repoSlug}::${filePath}`;
     if (seenIds.has(id) || modules.length >= 10) return;
@@ -373,7 +385,7 @@ export function analyzeRepoStack(params: {
         hasMcp ? 'tool' : hasAgents ? 'agent' : 'api',
         'Capability',
         2048,
-        heading
+        heading,
       );
     }
   }

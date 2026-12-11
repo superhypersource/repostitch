@@ -49,12 +49,16 @@ describe('demo sign-in', () => {
   });
 
   it('rejects a wrong password and an unknown email', () => {
-    const wrong = useAuthStore.getState().signIn({ ...DEMO_CREDENTIALS, password: 'wrong-password' });
+    const wrong = useAuthStore
+      .getState()
+      .signIn({ ...DEMO_CREDENTIALS, password: 'wrong-password' });
     expect(wrong.ok).toBe(false);
     expect(wrong.error).toContain('Incorrect password');
     expect(useAuthStore.getState().user).toBeNull();
 
-    const missing = useAuthStore.getState().signIn({ email: 'ghost@example.com', password: 'whatever' });
+    const missing = useAuthStore
+      .getState()
+      .signIn({ email: 'ghost@example.com', password: 'whatever' });
     expect(missing.ok).toBe(false);
     expect(missing.error).toContain('No account found');
   });
@@ -74,7 +78,9 @@ describe('sign-up', () => {
     expect(s.signUp({ name: '', email: 'a@b.co', password: 'longenough' }).ok).toBe(false);
     expect(s.signUp({ name: 'A', email: 'bad', password: 'longenough' }).ok).toBe(false);
     expect(s.signUp({ name: 'A', email: 'a@b.co', password: 'short' }).ok).toBe(false);
-    expect(s.signUp({ name: 'A', email: DEMO_CREDENTIALS.email, password: 'longenough' }).ok).toBe(false);
+    expect(s.signUp({ name: 'A', email: DEMO_CREDENTIALS.email, password: 'longenough' }).ok).toBe(
+      false,
+    );
   });
 
   it('creates a Free account and signs the user in', () => {
@@ -90,7 +96,7 @@ describe('sign-up', () => {
     expect(state.user?.plan).toBe('free');
     expect(state.accounts.filter((a) => a.email === 'ada@example.com')).toHaveLength(1);
     expect(state.accounts.find((a) => a.email === 'ada@example.com')?.passwordHash).toBe(
-      hashPassword('analytical-engine')
+      hashPassword('analytical-engine'),
     );
   });
 });
@@ -112,7 +118,9 @@ describe('profile and session', () => {
     useAuthStore.getState().signIn(DEMO_CREDENTIALS);
     useAuthStore.getState().updateProfile({ name: 'Renamed Demo' });
     expect(useAuthStore.getState().user?.name).toBe('Renamed Demo');
-    expect(useAuthStore.getState().accounts.find((a) => a.id === 'acct_demo')?.name).toBe('Renamed Demo');
+    expect(useAuthStore.getState().accounts.find((a) => a.id === 'acct_demo')?.name).toBe(
+      'Renamed Demo',
+    );
   });
 
   it('signs out without deleting the account', () => {

@@ -6,10 +6,10 @@ the project exempt from security review.
 
 ## Supported versions
 
-| Version | Supported |
-| --- | --- |
-| `1.x` | ✅ Active |
-| `0.x` | ⚠️ Security fixes only |
+| Version | Supported              |
+| ------- | ---------------------- |
+| `1.x`   | ✅ Active              |
+| `0.x`   | ⚠️ Security fixes only |
 
 Self-hosted operators are responsible for patching their own deployments. We
 publish container images and a changelog for every release.

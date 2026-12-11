@@ -19,12 +19,12 @@ operations share a codebase, and decisions about the core are made in public.
 
 ## Roles
 
-| Role | Responsibilities |
-| --- | --- |
-| **Contributor** | Opens issues/PRs, signs off commits, follows the Code of Conduct. |
-| **Reviewer** | Reviews PRs in an area, triages issues, mentors contributors. |
-| **Maintainer** | Merges PRs, cuts releases, owns a package or subsystem, sets direction. |
-| **Admin** | Manages infrastructure, billing, security advisories, and legal. |
+| Role            | Responsibilities                                                        |
+| --------------- | ----------------------------------------------------------------------- |
+| **Contributor** | Opens issues/PRs, signs off commits, follows the Code of Conduct.       |
+| **Reviewer**    | Reviews PRs in an area, triages issues, mentors contributors.           |
+| **Maintainer**  | Merges PRs, cuts releases, owns a package or subsystem, sets direction. |
+| **Admin**       | Manages infrastructure, billing, security advisories, and legal.        |
 
 New reviewers are nominated by maintainers after sustained, high-quality
 contributions. Reviewers become maintainers after demonstrating ownership of a

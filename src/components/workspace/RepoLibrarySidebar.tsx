@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { type DragEvent, type KeyboardEvent, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
+import { useStitchStore } from '../../store/useStitchStore';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
 
 const TRENDING_REPOS: RepoItem[] = [
@@ -43,7 +43,7 @@ export function RepoLibrarySidebar() {
       openInspector: s.openInspector,
       openGitHubModal: s.openGitHubModal,
       openImportSheetModal: s.openImportSheetModal,
-    }))
+    })),
   );
 
   const invalidCount = useMemo(
@@ -51,9 +51,9 @@ export function RepoLibrarySidebar() {
       workspaceRepos.filter(
         (r) =>
           r.fetchStatus === 'error' ||
-          (r.fetchStatus === 'live' && r.components.filter((c) => !c.isPlaceholder).length === 0)
+          (r.fetchStatus === 'live' && r.components.filter((c) => !c.isPlaceholder).length === 0),
       ).length,
-    [workspaceRepos]
+    [workspaceRepos],
   );
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -72,7 +72,7 @@ export function RepoLibrarySidebar() {
       (repo) =>
         repo.slug.toLowerCase().includes(q) ||
         repo.framework.toLowerCase().includes(q) ||
-        repo.description.toLowerCase().includes(q)
+        repo.description.toLowerCase().includes(q),
     );
   }, [repoLibraryTab, libraryRepos, privateRepos, repoSearchQuery]);
 
@@ -136,7 +136,10 @@ export function RepoLibrarySidebar() {
 
         {/* Search Bar */}
         <div className="relative flex items-center">
-          <span className="absolute left-2.5 text-on-surface-muted pointer-events-none" aria-hidden="true">
+          <span
+            className="absolute left-2.5 text-on-surface-muted pointer-events-none"
+            aria-hidden="true"
+          >
             <span className="material-symbols-outlined text-[16px]">search</span>
           </span>
           <input
@@ -181,11 +184,11 @@ export function RepoLibrarySidebar() {
         {/* Private Tab Auth Prompt or Guidance */}
         {repoLibraryTab === 'private' && !githubUser && (
           <div className="p-3 rounded bg-surface border border-outline flex flex-col gap-2">
-            <span className="font-label text-label-md text-on-surface">
-              Connect GitHub PAT
-            </span>
+            <span className="font-label text-label-md text-on-surface">Connect GitHub PAT</span>
             <p className="font-mono text-mono-sm text-on-surface-muted">
-              Add a Personal Access Token (<span className="text-on-surface">repo</span> scope) to browse &amp; stitch private repos like internal <span className="text-secondary">Tom-jerry.ai</span> swarms.
+              Add a Personal Access Token (<span className="text-on-surface">repo</span> scope) to
+              browse &amp; stitch private repos like internal{' '}
+              <span className="text-secondary">Tom-jerry.ai</span> swarms.
             </p>
             <button
               type="button"
@@ -202,7 +205,8 @@ export function RepoLibrarySidebar() {
               ✓ Connected @{githubUser.login}
             </span>
             <span className="font-mono text-[10px] text-on-surface-muted">
-              Click or drag any private repo below—or paste a private <code className="text-secondary">owner/repo</code> URL above to analyze with PAT.
+              Click or drag any private repo below—or paste a private{' '}
+              <code className="text-secondary">owner/repo</code> URL above to analyze with PAT.
             </span>
           </div>
         )}
@@ -221,13 +225,27 @@ export function RepoLibrarySidebar() {
             return (
               <div
                 key={repo.id}
+                role="option"
+                aria-selected={isLinked}
+                tabIndex={0}
                 draggable
                 onDragStart={(e) => handleDragStart(e, repo.slug)}
                 onClick={() => {
                   if (isLinked) openInspector(repo.id);
                   else void addRepoToCanvas(repo.slug);
                 }}
-                title={isLinked ? 'Click to inspect linked components' : 'Drag onto canvas or click to add'}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (isLinked) openInspector(repo.id);
+                    else void addRepoToCanvas(repo.slug);
+                  }
+                }}
+                title={
+                  isLinked
+                    ? 'Click to inspect linked components'
+                    : 'Drag onto canvas or click to add'
+                }
                 className={`p-2.5 rounded bg-surface border transition-colors duration-state-change ease-state-change flex items-start justify-between gap-2 cursor-grab active:cursor-grabbing ${
                   isLinked
                     ? 'border-outline-strong bg-surface-elevated/50'
@@ -236,7 +254,10 @@ export function RepoLibrarySidebar() {
               >
                 <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className={`w-1.5 h-1.5 rounded-full ${dotClass} shrink-0`} aria-hidden="true" />
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${dotClass} shrink-0`}
+                      aria-hidden="true"
+                    />
                     <span className="font-mono text-mono-sm text-on-surface truncate">
                       {repo.slug}
                     </span>
@@ -247,7 +268,7 @@ export function RepoLibrarySidebar() {
                     </span>
                     <span
                       className={`px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[11px] ${getFrameworkColor(
-                        repo.framework
+                        repo.framework,
                       )}`}
                     >
                       {repo.framework}

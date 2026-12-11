@@ -4,15 +4,15 @@
  * Open Design Principle: Composable, documented, accessible.
  */
 
-import { type HTMLAttributes, forwardRef, type ReactNode } from 'react';
+import { forwardRef, type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 export type CardVariant =
-  | 'elevated'      // Standard elevated card with border
-  | 'interactive'   // Hoverable card for clickable content
-  | 'action'        // Card with action footer
-  | 'preview'       // Preview window frame
-  | 'minimal';      // Minimal card, just surface
+  | 'elevated' // Standard elevated card with border
+  | 'interactive' // Hoverable card for clickable content
+  | 'action' // Card with action footer
+  | 'preview' // Preview window frame
+  | 'minimal'; // Minimal card, just surface
 
 export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   /** Visual variant of the card */
@@ -31,13 +31,15 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   padding?: 'none' | 'sm' | 'md' | 'lg';
 }
 
-const baseStyles = 'rounded-md bg-surface/85 backdrop-blur-md border border-outline transition-colors duration-[150ms] ease-out';
+const baseStyles =
+  'rounded-md bg-surface/85 backdrop-blur-md border border-outline transition-colors duration-[150ms] ease-out';
 
 const variantStyles: Record<CardVariant, string> = {
   elevated: 'bg-surface/95 border-outline-strong shadow-[0_0_20px_rgba(139,92,246,0.1)]',
   interactive: 'bg-surface/85 hover:border-outline-strong hover:bg-surface/95 cursor-pointer',
   action: 'bg-surface/85 border-outline flex flex-col',
-  preview: 'bg-background border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)]',
+  preview:
+    'bg-background border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)]',
   minimal: 'bg-surface/50 border-outline/70',
 };
 
@@ -60,7 +62,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
       padding = 'md',
       ...props
     },
-    ref
+    ref,
   ) => {
     const isInteractive = interactive || variant === 'interactive';
 
@@ -71,8 +73,9 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
           baseStyles,
           variantStyles[variant],
           paddingStyles[padding],
-          isInteractive && 'hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-          className
+          isInteractive &&
+            'hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          className,
         )}
         {...(isInteractive ? { tabIndex: 0, role: 'button' } : {})}
         {...props}
@@ -92,7 +95,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
         )}
       </div>
     );
-  }
+  },
 );
 
 Card.displayName = 'Card';
@@ -107,14 +110,10 @@ export interface CardHeaderProps extends HTMLAttributes<HTMLDivElement> {
 
 export const CardHeader = forwardRef<HTMLDivElement, CardHeaderProps>(
   ({ children, className = '', ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn('flex items-center justify-between gap-2', className)}
-      {...props}
-    >
+    <div ref={ref} className={cn('flex items-center justify-between gap-2', className)} {...props}>
       {children}
     </div>
-  )
+  ),
 );
 
 CardHeader.displayName = 'CardHeader';
@@ -137,15 +136,11 @@ export const CardTitle = forwardRef<HTMLHeadingElement, CardTitleProps>(
     };
 
     return (
-      <h3
-        ref={ref}
-        className={cn(sizeStyles[size], className)}
-        {...props}
-      >
+      <h3 ref={ref} className={cn(sizeStyles[size], className)} {...props}>
         {children}
       </h3>
     );
-  }
+  },
 );
 
 CardTitle.displayName = 'CardTitle';
@@ -168,15 +163,11 @@ export const CardSubtitle = forwardRef<HTMLParagraphElement, CardSubtitleProps>(
     };
 
     return (
-      <p
-        ref={ref}
-        className={cn(accentStyles[accent], className)}
-        {...props}
-      >
+      <p ref={ref} className={cn(accentStyles[accent], className)} {...props}>
         {children}
       </p>
     );
-  }
+  },
 );
 
 CardSubtitle.displayName = 'CardSubtitle';
@@ -197,13 +188,13 @@ export const CardDescription = forwardRef<HTMLParagraphElement, CardDescriptionP
       className={cn(
         'text-body-md text-on-surface-muted',
         lines && `line-clamp-${lines}`,
-        className
+        className,
       )}
       {...props}
     >
       {children}
     </p>
-  )
+  ),
 );
 
 CardDescription.displayName = 'CardDescription';
@@ -224,13 +215,13 @@ export const CardFooter = forwardRef<HTMLDivElement, CardFooterProps>(
       className={cn(
         'flex items-center justify-between gap-2',
         divided && 'pt-3 border-t border-outline',
-        className
+        className,
       )}
       {...props}
     >
       {children}
     </div>
-  )
+  ),
 );
 
 CardFooter.displayName = 'CardFooter';

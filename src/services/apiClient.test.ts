@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  checkBackendHealth,
-  createBackendProject,
-  submitContactToBackend,
-} from './apiClient';
+import { checkBackendHealth, createBackendProject, submitContactToBackend } from './apiClient';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -22,7 +18,7 @@ describe('apiClient graceful fallback and requests', () => {
       vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ reference: 'RS-TEST01', status: 'received' }),
-      })
+      }),
     );
     const res = await submitContactToBackend({
       name: 'Ada',

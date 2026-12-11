@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
+import { useAuthStore } from '../auth/authStore';
 import { RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
+import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
+import { ExportShareModal } from '../components/modals/ExportShareModal';
+import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
+import { ImportSheetModal } from '../components/modals/ImportSheetModal';
+import { InspectorModal } from '../components/modals/InspectorModal';
+import { ProductBriefModal } from '../components/modals/ProductBriefModal';
+import { LivePreviewPane } from '../components/workspace/LivePreviewPane';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
-import { LivePreviewPane } from '../components/workspace/LivePreviewPane';
-import { InspectorModal } from '../components/modals/InspectorModal';
-import { ExportShareModal } from '../components/modals/ExportShareModal';
-import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
-import { ImportSheetModal } from '../components/modals/ImportSheetModal';
-import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
-import { ProductBriefModal } from '../components/modals/ProductBriefModal';
-import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
-import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
@@ -75,7 +75,7 @@ export function WorkspacePage() {
       bootWebContainer: s.bootWebContainer,
       ensureWorkspaceInitialized: s.ensureWorkspaceInitialized,
       restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
-    }))
+    })),
   );
 
   const hasActiveAiKey =
@@ -264,7 +264,10 @@ export function WorkspacePage() {
               title="Save stitch to your Dashboard projects"
               className="hidden sm:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
             >
-              <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-[15px] text-secondary"
+                aria-hidden="true"
+              >
                 {savedNotice ? 'check' : 'bookmark_add'}
               </span>
               <span className="hidden lg:inline">{savedNotice ? 'Saved' : 'Save'}</span>
@@ -276,7 +279,10 @@ export function WorkspacePage() {
             onClick={openExportModal}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
+            <span
+              className="material-symbols-outlined text-[16px] text-on-surface-muted"
+              aria-hidden="true"
+            >
               ios_share
             </span>
             <span className="hidden sm:inline">Share / Export</span>
@@ -303,7 +309,11 @@ export function WorkspacePage() {
       </header>
 
       {/* Main 3-Pane Workspace */}
-      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none"
+      >
         {viewMode !== 'preview' && <RepoLibrarySidebar />}
 
         {viewMode !== 'preview' && (

@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { PageHero } from '../components/marketing/Marketing';
-import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
+import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
 import { submitContactToBackend } from '../services/apiClient';
 
 const INTENT_LABELS: Record<string, string> = {
@@ -65,7 +65,11 @@ export function ContactPage() {
             ? 'A 30-minute call covers SSO, SCIM, data flow and a self-hosted proof of concept.'
             : 'We answer every message. For security reports, use the dedicated process on the security page.'
         }
-        actions={<Badge variant="soft" tone="secondary">{INTENT_LABELS[intent] ?? INTENT_LABELS.default}</Badge>}
+        actions={
+          <Badge variant="soft" tone="secondary">
+            {INTENT_LABELS[intent] ?? INTENT_LABELS.default}
+          </Badge>
+        }
       />
 
       <Container className="pb-16">
@@ -78,35 +82,65 @@ export function ContactPage() {
                 </span>
                 <Title className="text-title-lg text-on-surface">Message received</Title>
                 <Body>
-                  Thanks, {name.split(' ')[0]}. We’ll reply to <span className="text-on-surface">{email}</span> within one
-                  business day.
+                  Thanks, {name.split(' ')[0]}. We’ll reply to{' '}
+                  <span className="text-on-surface">{email}</span> within one business day.
                 </Body>
                 <Mono className="text-[11px]">Reference: {sent}</Mono>
-                <Button variant="outline" size="sm" onClick={() => { setSent(null); setMessage(''); }}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSent(null);
+                    setMessage('');
+                  }}
+                >
                   Send another
                 </Button>
               </div>
             ) : (
               <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input label="Full name" placeholder="Ada Lovelace" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-                  <Input label="Work email" type="email" placeholder="ada@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-                  <Input label="Company" placeholder="Acme Labs" value={company} onChange={(e) => setCompany(e.target.value)} />
+                  <Input
+                    label="Full name"
+                    placeholder="Ada Lovelace"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    autoFocus
+                  />
+                  <Input
+                    label="Work email"
+                    type="email"
+                    placeholder="ada@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                  <Input
+                    label="Company"
+                    placeholder="Acme Labs"
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                  />
                   <label className="flex flex-col gap-1.5">
-                    <span className="font-label text-label-md text-on-surface-muted">Team size</span>
+                    <span className="font-label text-label-md text-on-surface-muted">
+                      Team size
+                    </span>
                     <select
                       value={teamSize}
                       onChange={(e) => setTeamSize(e.target.value)}
                       className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30"
                     >
                       {['1-10', '11-50', '51-200', '201-1000', '1000+'].map((s) => (
-                        <option key={s} value={s}>{s}</option>
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
                       ))}
                     </select>
                   </label>
                 </div>
                 <label className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-on-surface-muted">How can we help?</span>
+                  <span className="font-label text-label-md text-on-surface-muted">
+                    How can we help?
+                  </span>
                   <textarea
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
@@ -117,7 +151,13 @@ export function ContactPage() {
                 </label>
                 {error && <p className="font-label text-label-md text-error">{error}</p>}
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button type="submit" variant="primary" size="md" disabled={submitting} startIcon={<Icon name="mail" className="w-4 h-4" />}>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="md"
+                    disabled={submitting}
+                    startIcon={<Icon name="mail" className="w-4 h-4" />}
+                  >
                     {submitting ? 'Sending…' : 'Send message'}
                   </Button>
                   <Mono className="text-[11px]">We reply within one business day.</Mono>
@@ -133,14 +173,20 @@ export function ContactPage() {
                 { icon: 'mail', label: 'hello@repostitch.dev', hint: 'General & sales' },
                 { icon: 'shield', label: 'security@repostitch.dev', hint: 'Vulnerability reports' },
                 { icon: 'briefcase', label: 'careers@repostitch.dev', hint: 'Hiring' },
-                { icon: 'terminal', label: 'github.com/superhypersource/repostitch', hint: 'Issues & PRs' },
+                {
+                  icon: 'terminal',
+                  label: 'github.com/superhypersource/repostitch',
+                  hint: 'Issues & PRs',
+                },
               ].map((c) => (
                 <div key={c.label} className="flex items-start gap-2.5">
                   <span className="w-8 h-8 rounded bg-surface border border-outline text-on-surface-muted flex items-center justify-center shrink-0">
                     <Icon name={c.icon} className="w-4 h-4" />
                   </span>
                   <div className="min-w-0">
-                    <div className="font-label text-label-md text-on-surface truncate">{c.label}</div>
+                    <div className="font-label text-label-md text-on-surface truncate">
+                      {c.label}
+                    </div>
                     <Mono className="text-[11px]">{c.hint}</Mono>
                   </div>
                 </div>
@@ -150,12 +196,28 @@ export function ContactPage() {
             <Card variant="minimal" padding="lg" className="flex flex-col gap-2">
               <Title className="text-title-md text-on-surface">Enterprise buyer?</Title>
               <Body className="text-body-md">
-                Skip the form and read the architecture, security posture and self-hosting guide first.
+                Skip the form and read the architecture, security posture and self-hosting guide
+                first.
               </Body>
               <div className="flex flex-col gap-1.5">
-                <Link to="/enterprise" className="font-label text-label-md text-secondary hover:underline">Enterprise overview →</Link>
-                <Link to="/security" className="font-label text-label-md text-secondary hover:underline">Security & compliance →</Link>
-                <Link to="/docs/self-hosting" className="font-label text-label-md text-secondary hover:underline">Self-hosting guide →</Link>
+                <Link
+                  to="/enterprise"
+                  className="font-label text-label-md text-secondary hover:underline"
+                >
+                  Enterprise overview →
+                </Link>
+                <Link
+                  to="/security"
+                  className="font-label text-label-md text-secondary hover:underline"
+                >
+                  Security & compliance →
+                </Link>
+                <Link
+                  to="/docs/self-hosting"
+                  className="font-label text-label-md text-secondary hover:underline"
+                >
+                  Self-hosting guide →
+                </Link>
               </div>
             </Card>
           </div>
