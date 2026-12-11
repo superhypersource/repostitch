@@ -16,6 +16,8 @@ services:
     environment:
       - PORT=8080
       - REPOSTITCH_REGION=${REPOSTITCH_REGION:-us-east-1}
+      - REPOSTITCH_LOG_LEVEL=${REPOSTITCH_LOG_LEVEL:-info}
+      - REPOSTITCH_ALLOWED_ORIGINS=${REPOSTITCH_ALLOWED_ORIGINS:-}
       - REPOSTITCH_DATA_FILE=/data/repostitch.db.json
       - TZ=${TZ:-UTC}
     volumes:

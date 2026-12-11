@@ -17,6 +17,70 @@ import {
 const startedAt = Date.now();
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 
+const LOG_LEVEL_WEIGHTS = {
+  debug: 10,
+  info: 20,
+  warn: 30,
+  warning: 30,
+  error: 40,
+  silent: 50,
+};
+
+export function resolveLogLevel(optionValue) {
+  const candidate = optionValue ?? process.env.REPOSTITCH_LOG_LEVEL;
+  if (typeof candidate === 'string') {
+    const normalized = candidate.trim().toLowerCase();
+    if (normalized === 'warning') return 'warn';
+    if (normalized in LOG_LEVEL_WEIGHTS) return normalized;
+  }
+  return 'info';
+}
+
+export function createServerLogger(levelOrOptions = {}) {
+  const isString = typeof levelOrOptions === 'string';
+  const level = resolveLogLevel(isString ? levelOrOptions : levelOrOptions?.level);
+  const sink = (!isString && levelOrOptions?.sink) || console;
+  const threshold = LOG_LEVEL_WEIGHTS[level];
+
+  const write = (method, weight, args) => {
+    if (weight < threshold) return;
+    const fn = typeof sink[method] === 'function' ? sink[method] : sink.log;
+    if (typeof fn === 'function') {
+      fn.apply(sink, args);
+    }
+  };
+
+  return {
+    level,
+    debug: (...args) => write('debug', LOG_LEVEL_WEIGHTS.debug, args),
+    info: (...args) => write('info', LOG_LEVEL_WEIGHTS.info, args),
+    warn: (...args) => write('warn', LOG_LEVEL_WEIGHTS.warn, args),
+    error: (...args) => write('error', LOG_LEVEL_WEIGHTS.error, args),
+  };
+}
+
+export function resolveAllowedOrigins(optionValue) {
+  const candidate = optionValue ?? process.env.REPOSTITCH_ALLOWED_ORIGINS;
+  if (Array.isArray(candidate)) {
+    const entries = candidate.map((entry) => String(entry).trim()).filter(Boolean);
+    return entries.length > 0 ? new Set(entries) : null;
+  }
+  if (typeof candidate === 'string') {
+    const entries = candidate
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    return entries.length > 0 ? new Set(entries) : null;
+  }
+  return null;
+}
+
+function isOriginAllowed(origin, allowedOrigins) {
+  if (!origin) return true;
+  if (!allowedOrigins) return true;
+  return allowedOrigins.has('*') || allowedOrigins.has(origin);
+}
+
 function resolveMaxBodyBytes(optionValue) {
   const candidate = optionValue ?? process.env.REPOSTITCH_MAX_BODY_BYTES;
   if (candidate !== undefined && candidate !== null && candidate !== '') {
@@ -1051,14 +1115,21 @@ export function createRequestListener(options = {}) {
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
+  const allowedOrigins = resolveAllowedOrigins(options.allowedOrigins);
+  const logger = options.logger || createServerLogger({ level: options.logLevel });
 
   return async (req, res) => {
     try {
       const reqUrl = req.url || '/';
       const origin = req.headers.origin;
+      const originAllowed = isOriginAllowed(origin, allowedOrigins);
       if (origin) {
-        res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
+        if (originAllowed) {
+          res.setHeader('Access-Control-Allow-Origin', origin);
+        } else {
+          logger.warn(`[repostitch] Blocked disallowed CORS origin: ${origin}`);
+        }
       }
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
@@ -1066,6 +1137,12 @@ export function createRequestListener(options = {}) {
       res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
       if (req.method === 'OPTIONS') {
+        if (origin && !originAllowed) {
+          const forbidden = apiError(403, 'origin_not_allowed', 'Origin is not allowed by server policy.');
+          res.writeHead(forbidden.status, forbidden.headers);
+          res.end(forbidden.body);
+          return;
+        }
         res.writeHead(204);
         res.end();
         return;
@@ -1086,12 +1163,14 @@ export function createRequestListener(options = {}) {
           res.end(payloadTooLarge.body, () => {
             req.destroy();
           });
+          logger.warn(`[repostitch] ${req.method} ${reqUrl} -> 413 (payload too large)`);
           return;
         }
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
           db
         );
+        logger.debug(`[repostitch] ${req.method} ${reqUrl} -> ${result.status}`);
         res.writeHead(result.status, result.headers);
         res.end(result.body);
         return;
@@ -1109,7 +1188,7 @@ export function createRequestListener(options = {}) {
         const ext = path.extname(filePath).toLowerCase();
         const stream = fs.createReadStream(filePath);
         stream.on('error', (err) => {
-          console.error('[repostitch] Static file read error:', err);
+          logger.error('[repostitch] Static file read error:', err);
           if (!res.headersSent && !res.writableEnded && !res.destroyed) {
             const internal = apiError(500, 'internal_error', 'An unexpected error occurred.');
             res.writeHead(internal.status, internal.headers);
@@ -1127,7 +1206,7 @@ export function createRequestListener(options = {}) {
       res.writeHead(notFound.status, notFound.headers);
       res.end(notFound.body);
     } catch (err) {
-      console.error('[repostitch] Unhandled request error:', err);
+      logger.error('[repostitch] Unhandled request error:', err);
       if (!res.headersSent && !res.writableEnded && !res.destroyed) {
         const internal = apiError(500, 'internal_error', 'An unexpected error occurred.');
         res.writeHead(internal.status, internal.headers);

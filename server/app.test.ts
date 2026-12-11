@@ -6,9 +6,12 @@ import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createRequestListener,
+  createServerLogger,
   dispatchApiRequest,
   emitWebhookEvent,
   isBlockedIp,
+  resolveAllowedOrigins,
+  resolveLogLevel,
   validateWebhookTarget,
 } from './app.mjs';
 import { RepoStitchDb, signWebhookPayload } from './db.mjs';
@@ -769,5 +772,122 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Self-hosted server environment config and Nginx proxy alignment', () => {
+  const originalLogLevel = process.env.REPOSTITCH_LOG_LEVEL;
+  const originalAllowedOrigins = process.env.REPOSTITCH_ALLOWED_ORIGINS;
+
+  afterEach(() => {
+    if (originalLogLevel === undefined) {
+      delete process.env.REPOSTITCH_LOG_LEVEL;
+    } else {
+      process.env.REPOSTITCH_LOG_LEVEL = originalLogLevel;
+    }
+    if (originalAllowedOrigins === undefined) {
+      delete process.env.REPOSTITCH_ALLOWED_ORIGINS;
+    } else {
+      process.env.REPOSTITCH_ALLOWED_ORIGINS = originalAllowedOrigins;
+    }
+  });
+
+  it('honors REPOSTITCH_LOG_LEVEL filtering across debug, info, warn, error, and silent', () => {
+    process.env.REPOSTITCH_LOG_LEVEL = 'warn';
+    expect(resolveLogLevel()).toBe('warn');
+
+    const sink = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      log: vi.fn(),
+    };
+    const warnLogger = createServerLogger({ sink });
+    warnLogger.debug('d');
+    warnLogger.info('i');
+    warnLogger.warn('w');
+    warnLogger.error('e');
+    expect(sink.debug).not.toHaveBeenCalled();
+    expect(sink.info).not.toHaveBeenCalled();
+    expect(sink.warn).toHaveBeenCalledWith('w');
+    expect(sink.error).toHaveBeenCalledWith('e');
+
+    const silentSink = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() };
+    const silentLogger = createServerLogger({ level: 'silent', sink: silentSink });
+    silentLogger.error('should not log');
+    expect(silentSink.error).not.toHaveBeenCalled();
+  });
+
+  it('enforces REPOSTITCH_ALLOWED_ORIGINS allowlist on CORS requests and preflights', async () => {
+    process.env.REPOSTITCH_ALLOWED_ORIGINS = 'https://studio.example.com, https://admin.example.com';
+    const parsed = resolveAllowedOrigins();
+    expect(parsed?.has('https://studio.example.com')).toBe(true);
+    expect(parsed?.has('https://admin.example.com')).toBe(true);
+
+    const db = new RepoStitchDb({ inMemory: true });
+    const sink = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() };
+    const listener = createRequestListener({
+      db,
+      serveStatic: false,
+      logger: createServerLogger({ level: 'debug', sink }),
+    });
+    const server = http.createServer((req, res) => {
+      void listener(req, res);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('Failed to bind test server');
+
+    try {
+      // Allowed origin receives ACAO header
+      const allowedRes = await sendRawHttpRequest(addr.port, {
+        method: 'GET',
+        path: '/api/v1/health',
+        headers: { Origin: 'https://studio.example.com' },
+      });
+      expect(allowedRes.status).toBe(200);
+      expect(allowedRes.headers['access-control-allow-origin']).toBe('https://studio.example.com');
+      expect(allowedRes.headers.vary).toBe('Origin');
+      expect(sink.debug).toHaveBeenCalled();
+
+      // Disallowed origin does NOT receive ACAO header and emits a warning
+      const blockedRes = await sendRawHttpRequest(addr.port, {
+        method: 'GET',
+        path: '/api/v1/health',
+        headers: { Origin: 'https://evil.example' },
+      });
+      expect(blockedRes.status).toBe(200);
+      expect(blockedRes.headers['access-control-allow-origin']).toBeUndefined();
+      expect(blockedRes.headers.vary).toBe('Origin');
+      expect(sink.warn).toHaveBeenCalled();
+
+      // Disallowed OPTIONS preflight is rejected with 403
+      const blockedPreflight = await sendRawHttpRequest(addr.port, {
+        method: 'OPTIONS',
+        path: '/api/v1/health',
+        headers: { Origin: 'https://evil.example' },
+      });
+      expect(blockedPreflight.status).toBe(403);
+      expect(blockedPreflight.headers['access-control-allow-origin']).toBeUndefined();
+
+      // Allowed OPTIONS preflight succeeds with 204
+      const allowedPreflight = await sendRawHttpRequest(addr.port, {
+        method: 'OPTIONS',
+        path: '/api/v1/health',
+        headers: { Origin: 'https://admin.example.com' },
+      });
+      expect(allowedPreflight.status).toBe(204);
+      expect(allowedPreflight.headers['access-control-allow-origin']).toBe('https://admin.example.com');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('proxies /api/ to port 8080 in nginx.conf while preserving COOP and COEP headers', () => {
+    const nginxConf = fs.readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf8');
+    expect(nginxConf).toMatch(/location\s+\/api\/\s*\{[\s\S]*?proxy_pass\s+http:\/\/repostitch:8080;/);
+    expect(nginxConf).toMatch(/location\s+\/api\/\s*\{[\s\S]*?Cross-Origin-Opener-Policy\s+"same-origin"/);
+    expect(nginxConf).toMatch(/location\s+\/api\/\s*\{[\s\S]*?Cross-Origin-Embedder-Policy\s+"credentialless"/);
   });
 });

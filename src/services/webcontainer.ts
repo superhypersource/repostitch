@@ -1,4 +1,4 @@
-import { WebContainer, type FileSystemTree } from '@webcontainer/api';
+import { WebContainer, type FileSystemTree, type WebContainerProcess } from '@webcontainer/api';
 import type {
   ProductBlueprint,
   RepoComponent,
@@ -12,12 +12,18 @@ export type LogLevel = 'info' | 'success' | 'warning' | 'error';
 export type LogCallback = (level: LogLevel, message: string) => void;
 export type PhaseCallback = (phase: WebContainerPhase) => void;
 
+export const MAX_DEV_SERVER_RESTARTS = 3;
+const STABLE_UPTIME_RESET_MS = 30_000;
+
 interface WebContainerGlobalState {
   baseMounted: boolean;
   depsInstalled: boolean;
   installPromise: Promise<void> | null;
   devServerUrl: string | null;
   devServerPromise: Promise<string> | null;
+  devServerProcess: WebContainerProcess | null;
+  devServerReadyAt: number | null;
+  devServerRestartCount: number;
   stitchChain: Promise<string>;
 }
 
@@ -35,10 +41,19 @@ function getWcState(): WebContainerGlobalState {
       installPromise: null,
       devServerUrl: null,
       devServerPromise: null,
+      devServerProcess: null,
+      devServerReadyAt: null,
+      devServerRestartCount: 0,
       stitchChain: Promise.resolve(''),
     };
   }
   return globalThis.__REPOSTITCH_WC_STATE__;
+}
+
+export function resetWebContainerStateForTesting(): void {
+  globalThis.__REPOSTITCH_WC_INSTANCE__ = undefined;
+  globalThis.__REPOSTITCH_WC_PROMISE__ = undefined;
+  globalThis.__REPOSTITCH_WC_STATE__ = undefined;
 }
 
 function stripAnsi(str: string): string {
@@ -615,7 +630,7 @@ export async function bootWebContainerSingleton(
   return globalThis.__REPOSTITCH_WC_PROMISE__;
 }
 
-async function ensureBaseAndServer(
+export async function ensureBaseAndServer(
   onLog: LogCallback,
   onPhase: PhaseCallback,
   onServerReady: (url: string) => void
@@ -650,17 +665,32 @@ async function ensureBaseAndServer(
     await state.installPromise;
   }
 
-  if (state.devServerUrl) {
+  if (state.devServerUrl && state.devServerProcess) {
     onServerReady(state.devServerUrl);
     return { wc, url: state.devServerUrl };
   }
 
   if (!state.devServerPromise) {
+    if (state.devServerRestartCount > MAX_DEV_SERVER_RESTARTS) {
+      const msg = `Vite dev server exceeded maximum restart attempts (${MAX_DEV_SERVER_RESTARTS}). Fix syntax or runtime errors in the stitched components before retrying.`;
+      onLog('error', `[vite] ${msg}`);
+      throw new Error(msg);
+    }
+
+    if (state.devServerRestartCount > 0) {
+      onLog(
+        'info',
+        `[vite] Restarting Vite dev server (attempt ${state.devServerRestartCount}/${MAX_DEV_SERVER_RESTARTS})...`
+      );
+    }
+
     state.devServerPromise = new Promise<string>((resolve, reject) => {
       let settled = false;
+      let activeProc: WebContainerProcess | null = null;
 
       const unsubscribe = wc.on('server-ready', (_port, url) => {
         state.devServerUrl = url;
+        state.devServerReadyAt = Date.now();
         onLog('success', `✓ Vite dev server ready at ${url}`);
         onServerReady(url);
         if (!settled) {
@@ -673,19 +703,69 @@ async function ensureBaseAndServer(
       void wc
         .spawn('npm', ['run', 'dev'])
         .then((devProc) => {
+          activeProc = devProc;
+          state.devServerProcess = devProc;
           void streamReadableToLogs(devProc.output, 'info', onLog);
           return devProc.exit;
         })
         .then((code) => {
+          const isCurrentProc = activeProc !== null && state.devServerProcess === activeProc;
           if (!settled) {
             settled = true;
+            unsubscribe();
+            if (isCurrentProc) {
+              state.devServerProcess = null;
+            }
+            state.devServerUrl = null;
+            state.devServerReadyAt = null;
+            state.devServerRestartCount += 1;
             reject(new Error(`Vite dev server exited unexpectedly (code ${code})`));
+            return;
+          }
+
+          if (isCurrentProc) {
+            const uptimeMs = state.devServerReadyAt ? Date.now() - state.devServerReadyAt : 0;
+            state.devServerProcess = null;
+            state.devServerUrl = null;
+            state.devServerPromise = null;
+            state.devServerReadyAt = null;
+            state.devServerRestartCount =
+              uptimeMs >= STABLE_UPTIME_RESET_MS ? 1 : state.devServerRestartCount + 1;
+
+            if (state.devServerRestartCount <= MAX_DEV_SERVER_RESTARTS) {
+              onLog(
+                'warning',
+                `[vite] Dev server exited unexpectedly after startup (code ${code}). Cleared stale preview URL; Vite will restart automatically on the next preview (attempt ${state.devServerRestartCount}/${MAX_DEV_SERVER_RESTARTS}).`
+              );
+            } else {
+              onLog(
+                'warning',
+                `[vite] Dev server exited unexpectedly after startup (code ${code}). Cleared stale preview URL; maximum restart attempts (${MAX_DEV_SERVER_RESTARTS}) reached.`
+              );
+            }
           }
         })
         .catch((err) => {
+          const isCurrentProc = activeProc !== null && state.devServerProcess === activeProc;
+          if (isCurrentProc) {
+            state.devServerProcess = null;
+          }
           if (!settled) {
             settled = true;
+            unsubscribe();
+            state.devServerUrl = null;
+            state.devServerReadyAt = null;
+            state.devServerRestartCount += 1;
             reject(err);
+          } else if (isCurrentProc) {
+            state.devServerUrl = null;
+            state.devServerPromise = null;
+            state.devServerReadyAt = null;
+            state.devServerRestartCount += 1;
+            onLog(
+              'warning',
+              `[vite] Dev server process error after startup: ${err instanceof Error ? err.message : String(err)}. Cleared stale preview URL.`
+            );
           }
         });
     }).catch((err) => {
