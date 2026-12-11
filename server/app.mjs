@@ -7,8 +7,8 @@ import JSZip from 'jszip';
 import {
   RepoStitchDb,
   TEMPLATE_LIST,
+  hashApiKey,
   hashPasswordScrypt,
-  hashToken,
   signWebhookPayload,
   slugify,
   uid,
@@ -879,7 +879,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       {
         name,
         prefix: `${rawToken.slice(0, 14)}…`,
-        tokenHash: hashToken(rawToken),
+        tokenHash: hashApiKey(rawToken),
         scopes,
       },
       { actor: auth.actor }

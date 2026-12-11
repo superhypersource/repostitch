@@ -24,11 +24,31 @@ export function verifyPasswordScrypt(password, storedHash) {
   return crypto.timingSafeEqual(expected, actual);
 }
 
+const API_KEY_KDF_SALT = process.env.REPOSTITCH_API_KEY_SALT || 'repostitch:api-key:v1';
+const SESSION_TOKEN_KDF_SALT = process.env.REPOSTITCH_SESSION_SALT || 'repostitch:session:v1';
+
 /**
- * Hash a bearer/API token using SHA-256 hex digest.
+ * Hash an API key using Node's built-in scrypt KDF for indexed storage and verification.
+ */
+export function hashApiKey(apiKey) {
+  return crypto.scryptSync(String(apiKey), API_KEY_KDF_SALT, 32).toString('hex');
+}
+
+let demoCiTokenHashCache = null;
+function getDemoCiTokenHash() {
+  if (!demoCiTokenHashCache) {
+    demoCiTokenHashCache = hashApiKey('rsk_live_demo_ci_token');
+  }
+  return demoCiTokenHashCache;
+}
+
+/**
+ * Hash an ephemeral session bearer token using Node's built-in scrypt KDF.
  */
 export function hashToken(token) {
-  return crypto.createHash('sha256').update(String(token)).digest('hex');
+  return crypto
+    .scryptSync(String(token), SESSION_TOKEN_KDF_SALT, 32, { N: 1024, r: 8, p: 1 })
+    .toString('hex');
 }
 
 /**
@@ -271,7 +291,7 @@ export function createSeedState() {
         id: 'key_1',
         name: 'CI / GitHub Actions',
         prefix: 'rsk_live_7f2a',
-        tokenHash: hashToken('rsk_live_demo_ci_token'),
+        tokenHash: getDemoCiTokenHash(),
         scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
         createdAt: daysAgo(40),
         lastUsedAt: daysAgo(0.5),
@@ -604,6 +624,8 @@ export class RepoStitchDb {
   #db;
   #txDepth = 0;
   #stmts;
+  #apiKeyHashCache = new Map();
+  #sessionHashCache = new Map();
 
   constructor(options = {}) {
     this.inMemory = Boolean(options.inMemory);
@@ -650,6 +672,8 @@ export class RepoStitchDb {
   }
 
   close() {
+    this.#apiKeyHashCache.clear();
+    this.#sessionHashCache.clear();
     if (this.#db) {
       this.#db.close();
       this.#db = null;
@@ -1078,13 +1102,33 @@ export class RepoStitchDb {
 
   getSessionWithUser(rawToken) {
     if (!rawToken) return null;
-    const row = this.#stmts.getSessionWithUser.get(hashToken(rawToken));
+    const tokenStr = String(rawToken);
+    let tokenHash = this.#sessionHashCache.get(tokenStr);
+    const wasCached = Boolean(tokenHash);
+    if (!tokenHash) {
+      tokenHash = hashToken(tokenStr);
+    }
+    const row = this.#stmts.getSessionWithUser.get(tokenHash);
+    if (!row) {
+      if (wasCached) this.#sessionHashCache.delete(tokenStr);
+      return null;
+    }
+    if (!wasCached) {
+      if (this.#sessionHashCache.size >= 512) {
+        const oldestKey = this.#sessionHashCache.keys().next().value;
+        this.#sessionHashCache.delete(oldestKey);
+      }
+      this.#sessionHashCache.set(tokenStr, tokenHash);
+    }
     return mapUserRow(row);
   }
 
   deleteSession(rawToken) {
     if (!rawToken) return;
-    this.#stmts.deleteSession.run(hashToken(rawToken));
+    const tokenStr = String(rawToken);
+    const tokenHash = this.#sessionHashCache.get(tokenStr) || hashToken(tokenStr);
+    this.#sessionHashCache.delete(tokenStr);
+    this.#stmts.deleteSession.run(tokenHash);
   }
 
   signupUser({ name, email, passwordHash, plan = 'free', ip = '127.0.0.1' }) {
@@ -1507,8 +1551,25 @@ export class RepoStitchDb {
   }
 
   authenticateApiKey(rawToken) {
-    const row = this.#stmts.getActiveApiKeyByHash.get(hashToken(rawToken));
-    if (!row) return null;
+    if (!rawToken) return null;
+    const tokenStr = String(rawToken);
+    let tokenHash = this.#apiKeyHashCache.get(tokenStr);
+    const wasCached = Boolean(tokenHash);
+    if (!tokenHash) {
+      tokenHash = hashApiKey(tokenStr);
+    }
+    const row = this.#stmts.getActiveApiKeyByHash.get(tokenHash);
+    if (!row) {
+      if (wasCached) this.#apiKeyHashCache.delete(tokenStr);
+      return null;
+    }
+    if (!wasCached) {
+      if (this.#apiKeyHashCache.size >= 256) {
+        const oldestKey = this.#apiKeyHashCache.keys().next().value;
+        this.#apiKeyHashCache.delete(oldestKey);
+      }
+      this.#apiKeyHashCache.set(tokenStr, tokenHash);
+    }
     const lastUsedAt = nowIso();
     this.#stmts.touchApiKeyLastUsed.run(lastUsedAt, row.id);
     const apiKey = mapApiKeyRow({ ...row, last_used_at: lastUsedAt }, false);

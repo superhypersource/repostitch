@@ -14,7 +14,7 @@ import {
   isBlockedIp,
   validateWebhookTarget,
 } from './app.mjs';
-import { RepoStitchDb, createSeedState, signWebhookPayload } from './db.mjs';
+import { RepoStitchDb, createSeedState, hashApiKey, signWebhookPayload } from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
@@ -1231,7 +1231,7 @@ describe('Embedded SQLite WAL storage, pagination, migration, and concurrency', 
       db.createApiKey({
         name: 'Scale Key',
         prefix: `${benchApiToken.slice(0, 14)}…`,
-        tokenHash: crypto.createHash('sha256').update(benchApiToken).digest('hex'),
+        tokenHash: hashApiKey(benchApiToken),
         scopes: ['projects:read'],
       });
 
