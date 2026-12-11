@@ -16,6 +16,18 @@ import type {
   PreviewMode,
   SurfaceMode,
 } from '../../types/repostitch';
+import {
+  BareInput,
+  Button,
+  Chip,
+  Icon,
+  IconButton,
+  Select,
+  StatusDot,
+  Tabs,
+  colors,
+  type IconName,
+} from '../../design-system';
 
 export function LivePreviewPane() {
   const {
@@ -206,10 +218,10 @@ export function LivePreviewPane() {
           ? { left: '26%', top: '12%', width: '48%', height: '22%', dims: '356 × 132' }
           : { left: '6%', top: '10%', width: '88%', height: '26%', dims: '960 × 184' },
         cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '22%', y: '18%', note: `AST ${primarySlug}` },
-          { name: 'Architect', color: '#8B5CF6', x: '72%', y: '15%', note: 'Grid tokens' },
-          { name: 'Inventor', color: '#10B981', x: '45%', y: '68%', note: 'Copy queue' },
-          { name: 'Jerry', color: '#F59E0B', x: '80%', y: '74%', note: 'Standby' },
+          { name: 'Scout', color: colors.secondary.value, x: '22%', y: '18%', note: `AST ${primarySlug}` },
+          { name: 'Architect', color: colors.primary.value, x: '72%', y: '15%', note: 'Grid tokens' },
+          { name: 'Inventor', color: colors.success.value, x: '45%', y: '68%', note: 'Copy queue' },
+          { name: 'Jerry', color: colors.warning.value, x: '80%', y: '74%', note: 'Standby' },
         ],
       },
       {
@@ -218,10 +230,10 @@ export function LivePreviewPane() {
           ? { left: '26%', top: '34%', width: '48%', height: '32%', dims: '356 × 224' }
           : { left: '6%', top: '36%', width: '88%', height: '30%', dims: '880 × 248' },
         cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '16%', y: '44%', note: `${workspaceRepos.length} stacks` },
-          { name: 'Architect', color: '#8B5CF6', x: '54%', y: '40%', note: '1px borders' },
-          { name: 'Inventor', color: '#10B981', x: '74%', y: '48%', note: `Wire ${surfaceMode}` },
-          { name: 'Jerry', color: '#F59E0B', x: '34%', y: '78%', note: 'Audit JSX' },
+          { name: 'Scout', color: colors.secondary.value, x: '16%', y: '44%', note: `${workspaceRepos.length} stacks` },
+          { name: 'Architect', color: colors.primary.value, x: '54%', y: '40%', note: '1px borders' },
+          { name: 'Inventor', color: colors.success.value, x: '74%', y: '48%', note: `Wire ${surfaceMode}` },
+          { name: 'Jerry', color: colors.warning.value, x: '34%', y: '78%', note: 'Audit JSX' },
         ],
       },
       {
@@ -230,10 +242,10 @@ export function LivePreviewPane() {
           ? { left: '26%', top: '52%', width: '48%', height: '34%', dims: '356 × 260' }
           : { left: '12%', top: '54%', width: '78%', height: '34%', dims: '820 × 220' },
         cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '24%', y: '62%', note: 'Routes bound' },
-          { name: 'Architect', color: '#8B5CF6', x: '66%', y: '30%', note: 'Contrast OK' },
-          { name: 'Inventor', color: '#10B981', x: '48%', y: '64%', note: 'JS events ✓' },
-          { name: 'Jerry', color: '#F59E0B', x: '78%', y: '70%', note: 'Retake pass' },
+          { name: 'Scout', color: colors.secondary.value, x: '24%', y: '62%', note: 'Routes bound' },
+          { name: 'Architect', color: colors.primary.value, x: '66%', y: '30%', note: 'Contrast OK' },
+          { name: 'Inventor', color: colors.success.value, x: '48%', y: '64%', note: 'JS events ✓' },
+          { name: 'Jerry', color: colors.warning.value, x: '78%', y: '70%', note: 'Retake pass' },
         ],
       },
       {
@@ -242,10 +254,10 @@ export function LivePreviewPane() {
           ? { left: '24%', top: '8%', width: '52%', height: '84%', dims: '356 × 560 ✓' }
           : { left: '4%', top: '8%', width: '92%', height: '84%', dims: '100% × Auto ✓' },
         cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '14%', y: '20%', note: 'Synced ✓' },
-          { name: 'Architect', color: '#8B5CF6', x: '82%', y: '22%', note: 'Tokens ✓' },
-          { name: 'Inventor', color: '#10B981', x: '28%', y: '80%', note: 'Interactive ✓' },
-          { name: 'Jerry', color: '#F59E0B', x: '68%', y: '82%', note: '0 leaks ✓' },
+          { name: 'Scout', color: colors.secondary.value, x: '14%', y: '20%', note: 'Synced ✓' },
+          { name: 'Architect', color: colors.primary.value, x: '82%', y: '22%', note: 'Tokens ✓' },
+          { name: 'Inventor', color: colors.success.value, x: '28%', y: '80%', note: 'Interactive ✓' },
+          { name: 'Jerry', color: colors.warning.value, x: '68%', y: '82%', note: '0 leaks ✓' },
         ],
       },
     ];
@@ -302,9 +314,9 @@ export function LivePreviewPane() {
         ? 'max-w-[520px] mx-auto w-full'
         : 'w-full';
 
-  const devices: { key: PreviewDevice; icon: string; label: string }[] = [
-    { key: 'desktop', icon: 'desktop_windows', label: 'Desktop preview' },
-    { key: 'tablet', icon: 'tablet_mac', label: 'Tablet preview' },
+  const devices: { key: PreviewDevice; icon: IconName; label: string }[] = [
+    { key: 'desktop', icon: 'monitor', label: 'Desktop preview' },
+    { key: 'tablet', icon: 'tablet', label: 'Tablet preview' },
     { key: 'mobile', icon: 'smartphone', label: 'Mobile preview' },
   ];
 
@@ -313,12 +325,12 @@ export function LivePreviewPane() {
     { key: 'webcontainer', label: 'WebContainer Live' },
   ];
 
-  const allSurfaces: { key: SurfaceMode; label: string; icon: string }[] = [
-    { key: 'landing', label: 'Landing Page', icon: 'web' },
-    { key: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  const allSurfaces: { key: SurfaceMode; label: string; icon: IconName }[] = [
+    { key: 'landing', label: 'Landing Page', icon: 'globe' },
+    { key: 'dashboard', label: 'Dashboard', icon: 'grid' },
     { key: 'mobile', label: 'Mobile App', icon: 'smartphone' },
-    { key: 'onboarding', label: 'Onboarding', icon: 'verified_user' },
-    { key: 'pricing', label: 'Pricing', icon: 'payments' },
+    { key: 'onboarding', label: 'Onboarding', icon: 'shield' },
+    { key: 'pricing', label: 'Pricing', icon: 'card' },
   ];
 
   const surfaces = allSurfaces.filter(
@@ -351,101 +363,89 @@ export function LivePreviewPane() {
           {devices.map((dev) => {
             const active = previewDevice === dev.key;
             return (
-              <button
+              <IconButton
                 key={dev.key}
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-label={dev.label}
                 aria-pressed={active}
                 onClick={() => setPreviewDevice(dev.key)}
-                className={`p-1 rounded-sm transition-colors duration-state-change ease-state-change ${
+                className={`w-7 h-7 rounded-sm ${
                   active
                     ? 'bg-surface-elevated text-on-surface'
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  {dev.icon}
-                </span>
-              </button>
+                <Icon name={dev.icon} className="w-3.5 h-3.5" />
+              </IconButton>
             );
           })}
         </div>
 
         {/* Mode Toggle: AI Stitch Design vs WebContainer Live */}
-        <div
-          role="tablist"
+        <Tabs<PreviewMode>
           aria-label="Preview runtime mode"
-          className="flex items-center p-0.5 rounded bg-surface-muted border border-outline min-w-0"
-        >
-          {previewModes.map((m) => {
-            const active = previewMode === m.key;
-            return (
-              <button
-                key={m.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setPreviewMode(m.key)}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    m.key === 'stitch'
-                      ? isGeneratingDesign
-                        ? 'bg-warning animate-pulse'
-                        : 'bg-primary'
-                      : webContainerUrl
-                        ? 'bg-success'
-                        : 'bg-secondary'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{m.label}</span>
-              </button>
-            );
-          })}
-        </div>
+          value={previewMode}
+          onChange={setPreviewMode}
+          size="sm"
+          className="bg-surface-muted min-w-0"
+          tabClassName="font-mono py-0.5"
+          options={previewModes.map((m) => ({
+            value: m.key,
+            label: m.label,
+            icon: (
+              <StatusDot
+                tone={
+                  m.key === 'stitch'
+                    ? isGeneratingDesign
+                      ? 'warning'
+                      : 'primary'
+                    : webContainerUrl
+                      ? 'success'
+                      : 'secondary'
+                }
+                pulse={m.key === 'stitch' && isGeneratingDesign}
+                className="w-1.5 h-1.5"
+              />
+            ),
+          }))}
+        />
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             title="Download active HTML"
             aria-label="Download generated HTML"
             onClick={handleDownloadHtml}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-7 h-7 rounded-sm"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              download
-            </span>
-          </button>
-          <button
+            <Icon name="download" className="w-4 h-4" />
+          </IconButton>
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label="Refresh preview"
             onClick={() => {
               refreshPreview();
               appendLog('info', '[preview] Refreshed preview frame');
             }}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-7 h-7 rounded-sm"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              refresh
-            </span>
-          </button>
+            <Icon name="refresh" className="w-4 h-4" />
+          </IconButton>
           {webContainerUrl && (
             <a
               href={webContainerUrl}
               target="_blank"
               rel="noreferrer"
               aria-label="Open WebContainer preview in New Tab"
-              className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                open_in_new
-              </span>
+              <Icon name="external" className="w-4 h-4" />
             </a>
           )}
         </div>
@@ -453,60 +453,50 @@ export function LivePreviewPane() {
 
       {/* 3-Surface Switcher + Design System Preset + Version History */}
       <div className="px-3 py-1.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div
-          role="tablist"
+        <Tabs<SurfaceMode>
           aria-label="Product surface switcher"
-          className="flex flex-wrap items-center gap-1 p-0.5 rounded bg-surface border border-outline"
-        >
-          {surfaces.map((s) => {
-            const active = surfaceMode === s.key;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSurfaceMode(s.key)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
-                  active
-                    ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {s.icon}
-                </span>
-                <span>{s.label}</span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={openBriefModal}
-            title="Edit Product Goal, Target Audience & Screen Toggles"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
-          >
-            <span>+ Screens / Brief</span>
-          </button>
-        </div>
+          value={surfaceMode}
+          onChange={setSurfaceMode}
+          variant="primary"
+          size="sm"
+          className="flex-wrap"
+          options={surfaces.map((s) => ({
+            value: s.key,
+            label: s.label,
+            icon: <Icon name={s.icon} className="w-3.5 h-3.5" />,
+          }))}
+          trailing={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={openBriefModal}
+              title="Edit Product Goal, Target Audience & Screen Toggles"
+              className="px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:text-secondary"
+            >
+              + Screens / Brief
+            </Button>
+          }
+        />
 
         {/* Design System Preset Selector */}
-        <div className="flex items-center gap-1.5">
-          <select
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <Select
             aria-label="Select Design System Preset"
+            controlSize="sm"
             value={designPresetId}
             onChange={(e) => void setDesignPreset(e.target.value as DesignPresetId)}
-            className="px-2 py-1 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-          >
-            {DESIGN_PRESET_LIST.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.name}
-              </option>
-            ))}
-          </select>
+            options={DESIGN_PRESET_LIST.map((preset) => ({
+              value: preset.id,
+              label: preset.name,
+            }))}
+            wrapperClassName="w-auto"
+          />
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setIsContractOpen((v) => !v);
               setIsDossierOpen(false);
@@ -514,20 +504,20 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isContractOpen}
             title="Inspect OpenDesign System Contract"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            startIcon={<Icon name="palette" className="w-3.5 h-3.5" />}
+            className={`px-2 py-1 font-mono text-[11px] ${
               isContractOpen
-                ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
-                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+                ? 'bg-primary-soft border-primary/50 text-on-primary-soft hover:bg-primary-soft'
+                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              palette
-            </span>
-            <span>Contract</span>
-          </button>
+            Contract
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setIsDossierOpen((v) => !v);
               setIsContractOpen(false);
@@ -535,20 +525,20 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isDossierOpen}
             title="Inspect 4-Zone Architecture & Dense Repo Dossier"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            startIcon={<Icon name="network" className="w-3.5 h-3.5" />}
+            className={`px-2 py-1 font-mono text-[11px] ${
               isDossierOpen
-                ? 'bg-secondary/15 border-secondary/60 text-secondary'
-                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+                ? 'bg-secondary/15 border-secondary/60 text-secondary hover:bg-secondary/15'
+                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              account_tree
-            </span>
-            <span>4-Zone</span>
-          </button>
+            4-Zone
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setIsArchitectureOpen((v) => !v);
               setIsContractOpen(false);
@@ -556,119 +546,129 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isArchitectureOpen}
             title="Inspect Live Project File Tree, Repo Wiring & Shipping Checklist"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            startIcon={<Icon name="folderCode" className="w-3.5 h-3.5" />}
+            className={`px-2 py-1 font-mono text-[11px] ${
               isArchitectureOpen
-                ? 'bg-success/15 border-success/60 text-success'
-                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+                ? 'bg-success/15 border-success/60 text-success hover:bg-success/15'
+                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              folder_code
-            </span>
-            <span>Arch / Ship</span>
-          </button>
+            Arch / Ship
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateDesign()}
             title="Generate bespoke interactive UI for current surface"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
+            startIcon={<Icon name="wand" className="w-3.5 h-3.5" />}
+            className="px-2 py-1 font-mono text-[11px] text-secondary"
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              auto_fix_high
-            </span>
-            <span>{isGeneratingDesign ? 'Designing...' : 'Generate Design'}</span>
-          </button>
+            {isGeneratingDesign ? 'Designing...' : 'Generate Design'}
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateAllSelectedScreens()}
             title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
+            className="px-2 py-1 bg-primary/15 border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25"
           >
-            <span>Build All ({productBrief.selectedScreens.length})</span>
-          </button>
+            Build All ({productBrief.selectedScreens.length})
+          </Button>
         </div>
       </div>
 
       {/* Collapsible Product Blueprint Banner + Version Switcher */}
       <div className="border-b border-outline bg-surface/80 shrink-0">
         <div className="px-3 py-1.5 flex items-center justify-between gap-2">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => setBlueprintExpanded((v) => !v)}
             aria-expanded={blueprintExpanded}
-            className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
+            className="px-1 py-0.5 min-w-0 text-left justify-start hover:bg-transparent hover:opacity-90"
+            endIcon={
+              <Icon
+                name={blueprintExpanded ? 'chevronUp' : 'chevronDown'}
+                className="w-3.5 h-3.5 text-on-surface-muted"
+              />
+            }
           >
-            <span
-              className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
-              title="AI Provider & Model used for this screen"
-            >
-              {activeVersion?.source === 'openrouter' || activeVersion?.source === 'gemini'
-                ? formatProviderModelBadge(activeVersion.source, activeVersion.modelId)
-                : productBlueprint.synthesizedBy !== 'local'
-                  ? `${formatProviderModelBadge(productBlueprint.synthesizedBy, productBlueprint.synthesizedModel)} · Local UI`
-                  : 'Local Synthesizer'}
-            </span>
-            <span className="font-label text-label-md text-on-background truncate">
-              {productBlueprint.productName}
-            </span>
-            {(activeVersion?.fallbackReason || productBlueprint.synthesisError) && (
+            <span className="inline-flex items-center gap-2 min-w-0">
               <span
-                title={activeVersion?.fallbackReason || productBlueprint.synthesisError}
-                className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/40 font-mono text-[10px] text-error truncate max-w-[180px]"
+                className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
+                title="AI Provider & Model used for this screen"
               >
-                LLM Fallback: {activeVersion?.fallbackReason || productBlueprint.synthesisError}
+                {activeVersion?.source === 'openrouter' || activeVersion?.source === 'gemini'
+                  ? formatProviderModelBadge(activeVersion.source, activeVersion.modelId)
+                  : productBlueprint.synthesizedBy !== 'local'
+                    ? `${formatProviderModelBadge(productBlueprint.synthesizedBy, productBlueprint.synthesizedModel)} · Local UI`
+                    : 'Local Synthesizer'}
               </span>
-            )}
-            {totalRetakes > 0 && (
-              <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
-                {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
+              <span className="font-label text-label-md text-on-background truncate">
+                {productBlueprint.productName}
               </span>
-            )}
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0" aria-hidden="true">
-              {blueprintExpanded ? 'expand_less' : 'expand_more'}
+              {(activeVersion?.fallbackReason || productBlueprint.synthesisError) && (
+                <span
+                  title={activeVersion?.fallbackReason || productBlueprint.synthesisError}
+                  className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/40 font-mono text-[10px] text-error truncate max-w-[180px]"
+                >
+                  LLM Fallback: {activeVersion?.fallbackReason || productBlueprint.synthesisError}
+                </span>
+              )}
+              {totalRetakes > 0 && (
+                <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
+                  {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
+                </span>
+              )}
             </span>
-          </button>
+          </Button>
 
           {/* Version History Switcher (v1, v2, v3) */}
           <div className="flex items-center gap-1 shrink-0">
-            <button
+            <IconButton
               type="button"
+              variant="ghost"
+              size="sm"
               disabled={activeIdx <= 0}
               onClick={() => selectHtmlVersion(activeIdx - 1)}
+              aria-label="Undo to previous version"
               title="Undo to previous version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+              className="w-6 h-6"
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                undo
-              </span>
-            </button>
+              <Icon name="undo" className="w-3.5 h-3.5" />
+            </IconButton>
             <div className="flex items-center gap-0.5 bg-surface-muted border border-outline rounded p-0.5">
               {currentVersions.slice(-4).map((ver) => {
                 const realIdx = currentVersions.indexOf(ver);
                 const isActive = realIdx === activeIdx;
                 return (
-                  <button
+                  <Button
                     key={ver.id}
                     type="button"
+                    variant={isActive ? 'primary' : 'ghost'}
+                    size="sm"
                     onClick={() => selectHtmlVersion(realIdx)}
                     title={ver.prompt}
-                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
-                      isActive
-                        ? 'bg-primary text-on-primary font-semibold'
-                        : 'text-on-surface-muted hover:text-on-surface'
+                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] shadow-none ${
+                      isActive ? 'font-semibold' : ''
                     }`}
                   >
                     {ver.versionLabel}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => {
                 if (swarmReplayActive) {
                   setSwarmReplayActive(false);
@@ -678,26 +678,31 @@ export function LivePreviewPane() {
               }}
               aria-pressed={swarmReplayActive}
               title="Toggle multiplayer agent cursor rebuild replay over preview"
-              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+              startIcon={
+                <Icon
+                  name={swarmReplayActive ? 'stopCircle' : 'refresh'}
+                  className="w-3 h-3"
+                />
+              }
+              className={`ml-1 px-2 py-0.5 font-mono text-[10px] ${
                 swarmReplayActive
                   ? 'bg-secondary/20 border-secondary text-secondary'
-                  : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
+                  : 'text-on-surface-muted hover:text-on-surface hover:border-secondary'
               }`}
             >
-              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                {swarmReplayActive ? 'stop_circle' : 'replay'}
-              </span>
-              <span>Swarm Replay</span>
-            </button>
-            <button
+              Swarm Replay
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={isSynthesizing}
               onClick={() => void inventProduct()}
               title="Re-synthesize product blueprint"
-              className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
+              className="ml-1 px-2 py-0.5 font-mono text-[10px]"
             >
               {isSynthesizing ? '...' : 'Invent'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -726,16 +731,18 @@ export function LivePreviewPane() {
                 <span className="font-mono text-[10px] uppercase tracking-wider text-secondary">
                   4-Zone Business Architecture
                 </span>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => {
                     setIsDossierOpen(true);
                     setIsContractOpen(false);
                   }}
-                  className="font-mono text-[10px] text-secondary hover:underline"
+                  className="px-1.5 py-0.5 font-mono text-[10px] text-secondary hover:text-secondary"
                 >
                   Open Full Dossier →
-                </button>
+                </Button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {[
@@ -831,13 +838,15 @@ export function LivePreviewPane() {
                   {designContract.aesthetic}
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void handleCopyContract()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 font-mono text-[11px] text-secondary shrink-0"
               >
                 {copiedContract ? 'Copied!' : 'Copy Contract JSON'}
-              </button>
+              </Button>
             </div>
 
             {/* Palette Swatches */}
@@ -896,13 +905,15 @@ export function LivePreviewPane() {
                   {Math.max(1, Math.ceil(combinedDossierSummary.length / 4))} est. tokens)
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void handleCopyDossier()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 font-mono text-[11px] text-secondary shrink-0"
               >
                 {copiedDossier ? 'Copied!' : 'Copy Dossier'}
-              </button>
+              </Button>
             </div>
 
             {/* 4-Zone Architecture Grid */}
@@ -1048,13 +1059,15 @@ export function LivePreviewPane() {
                   {liveProjectArchitecture.summary}
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void handleCopyArchitecture()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 font-mono text-[11px] text-secondary shrink-0"
               >
                 {copiedArchitecture ? 'Copied!' : 'Copy Arch JSON'}
-              </button>
+              </Button>
             </div>
 
             {/* Project Tree & Repo-to-Role Wiring */}
@@ -1164,9 +1177,7 @@ export function LivePreviewPane() {
           >
             {isGeneratingDesign && (
               <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-center p-4">
-                <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
-                  progress_activity
-                </span>
+                <Icon name="loader" className="w-6 h-6 text-primary animate-spin" />
                 <span className="font-mono text-mono-sm text-on-surface">
                   Synthesizing bespoke {surfaceMode} UI...
                 </span>
@@ -1220,20 +1231,18 @@ export function LivePreviewPane() {
                       <path
                         d="M2 2L15 7.5L9.2 9.8L7 15.5L2 2Z"
                         fill={cursor.color}
-                        stroke="#09090B"
+                        stroke={colors.surface.value}
                         strokeWidth="1.2"
                       />
                     </svg>
                     <div
-                      className="mt-2 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium shadow-md whitespace-nowrap flex items-center gap-1"
+                      className="mt-2 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium shadow-md whitespace-nowrap flex items-center gap-1 bg-surface-muted/95 text-on-surface"
                       style={{
-                        backgroundColor: 'rgba(18, 18, 21, 0.92)',
                         borderColor: cursor.color,
-                        color: '#FAFAFA',
                       }}
                     >
                       <span style={{ color: cursor.color }}>{cursor.name}</span>
-                      <span className="text-[#A1A1AA]">· {cursor.note}</span>
+                      <span className="text-on-surface-muted">· {cursor.note}</span>
                     </div>
                   </div>
                 ))}
@@ -1244,23 +1253,27 @@ export function LivePreviewPane() {
                   <span className="font-mono text-[11px] text-on-surface whitespace-nowrap">
                     {Math.min(replayStep + 1, 4)}/4 · {currentReplayFrame.stageLabel}
                   </span>
-                  <button
+                  <Button
                     type="button"
+                    variant="secondary"
+                    size="sm"
                     onClick={startSwarmReplay}
-                    className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary hover:border-secondary"
+                    className="px-2 py-0.5 font-mono text-[10px] text-secondary"
                   >
                     Replay
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="primary"
+                    size="sm"
                     onClick={() => {
                       setSwarmReplayActive(false);
                       setReplayStep(0);
                     }}
-                    className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
+                    className="px-2 py-0.5 font-mono text-[10px]"
                   >
                     Skip to Live
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -1280,20 +1293,22 @@ export function LivePreviewPane() {
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
                 <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_24px_rgba(6,182,212,0.18)]">
-                  <span
-                    className={`material-symbols-outlined text-[22px] ${
+                  <Icon
+                    name={
+                      webContainerPhase === 'error'
+                        ? 'alertCircle'
+                        : webContainerPhase === 'idle'
+                          ? 'terminal'
+                          : 'loader'
+                    }
+                    className={`w-5 h-5 ${
                       webContainerPhase === 'error'
                         ? 'text-error'
-                        : 'text-secondary animate-spin'
+                        : webContainerPhase === 'idle'
+                          ? 'text-secondary'
+                          : 'text-secondary animate-spin'
                     }`}
-                    aria-hidden="true"
-                  >
-                    {webContainerPhase === 'error'
-                      ? 'error_outline'
-                      : webContainerPhase === 'idle'
-                        ? 'terminal'
-                        : 'progress_activity'}
-                  </span>
+                  />
                 </div>
 
                 <div className="space-y-1.5 max-w-sm">
@@ -1308,23 +1323,23 @@ export function LivePreviewPane() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="primary"
+                    size="sm"
+                    startIcon={<Icon name="play" className="w-4 h-4" />}
                     onClick={runStitch}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
                   >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      play_arrow
-                    </span>
-                    <span>{webContainerPhase === 'idle' ? 'Run Stitch Now' : 'Retry Stitch'}</span>
-                  </button>
-                  <button
+                    {webContainerPhase === 'idle' ? 'Run Stitch Now' : 'Retry Stitch'}
+                  </Button>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => setPreviewMode('stitch')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md hover:border-outline-strong"
                   >
-                    <span>AI Stitch Design</span>
-                  </button>
+                    AI Stitch Design
+                  </Button>
                 </div>
               </div>
             )}
@@ -1344,39 +1359,40 @@ export function LivePreviewPane() {
                 { label: '+ Analytics', cmd: 'Add live analytics chart' },
                 { label: 'Light Mode', cmd: 'Switch to light mode' },
               ].map((chip) => (
-                <button
+                <Chip
                   key={chip.label}
-                  type="button"
-                  disabled={isGeneratingDesign}
-                  onClick={() => void refineDesign(chip.cmd)}
-                  className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
+                  variant="action"
+                  onClick={() => {
+                    if (!isGeneratingDesign) void refineDesign(chip.cmd);
+                  }}
+                  className={isGeneratingDesign ? 'opacity-45 pointer-events-none text-[10px]' : 'text-[10px]'}
                 >
                   {chip.label}
-                </button>
+                </Chip>
               ))}
             </div>
             <form
               onSubmit={(e) => void handleRefineSubmit(e)}
               className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
-              <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
-                auto_awesome
-              </span>
-              <input
+              <Icon name="sparkles" className="w-4 h-4 text-primary ml-1.5" />
+              <BareInput
                 type="text"
                 value={refinePrompt}
                 onChange={(e) => setRefinePrompt(e.target.value)}
                 placeholder="Refine design: add pricing table, add agent console, switch to light mode..."
                 aria-label="Refine generated design prompt"
-                className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-sm focus:ring-0 focus:outline-none py-1"
+                className="min-w-0 text-mono-sm"
               />
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                size="sm"
                 disabled={isGeneratingDesign || !refinePrompt.trim()}
-                className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors disabled:opacity-45 shrink-0"
+                className="shrink-0"
               >
                 {isGeneratingDesign ? 'Refining...' : 'Refine'}
-              </button>
+              </Button>
             </form>
           </div>
         )}
@@ -1407,25 +1423,38 @@ export function PreviewConsoleDrawer() {
 
   return (
     <div className="border-t border-outline bg-surface shrink-0">
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="sm"
+        fullWidth
         onClick={toggleConsole}
         aria-expanded={isConsoleOpen}
         aria-controls="webcontainer-logs"
-        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
+        className="px-3 py-1.5 rounded-none justify-between hover:bg-surface-elevated"
+        endIcon={
+          <Icon
+            name={isConsoleOpen ? 'chevronDown' : 'chevronUp'}
+            className="w-4 h-4 text-on-surface-muted"
+          />
+        }
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
+        <span className="inline-flex items-center gap-2 min-w-0">
+          <StatusDot
+            tone={
               webContainerPhase === 'error'
-                ? 'bg-error'
+                ? 'error'
                 : webContainerPhase === 'installing' ||
                     webContainerPhase === 'booting' ||
                     webContainerPhase === 'stitching'
-                  ? 'bg-warning animate-pulse'
-                  : 'bg-success'
-            }`}
-            aria-hidden="true"
+                  ? 'warning'
+                  : 'success'
+            }
+            pulse={
+              webContainerPhase === 'installing' ||
+              webContainerPhase === 'booting' ||
+              webContainerPhase === 'stitching'
+            }
           />
           <span className="font-mono text-mono-sm text-on-surface shrink-0">
             Console ({consoleLogs.length})
@@ -1435,11 +1464,8 @@ export function PreviewConsoleDrawer() {
               {consoleLogs[consoleLogs.length - 1].message}
             </span>
           )}
-        </div>
-        <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
-          {isConsoleOpen ? 'expand_more' : 'expand_less'}
         </span>
-      </button>
+      </Button>
 
       {isConsoleOpen && (
         <div

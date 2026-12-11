@@ -1,5 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { useStitchStore } from '../../store/useStitchStore';
+import { StatusDot } from '../../design-system';
 
 export type MasterNodeData = {
   linkedCount: number;
@@ -22,7 +23,7 @@ export function MasterNode({ data }: NodeProps<MasterFlowNode>) {
       />
       <header className="flex items-center justify-between gap-2">
         <span className="font-label text-label-md text-on-background">Stitched Frontend</span>
-        <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+        <StatusDot tone="success" label="Stitched frontend ready" />
       </header>
       <p className="font-mono text-mono-sm text-on-surface-muted">
         Vite + React · {designPresetId} · {surfaceMode}

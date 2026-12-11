@@ -23,7 +23,7 @@ jobs:
       typecheck-command: 'npm run typecheck'
       test-command: 'npm run test'
       build-command: 'npm run build'
-      extra-verify-command: 'npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md'
+      extra-verify-command: 'npm run verify:ds && npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md'
       upload-dist-artifact: true
       dist-path: 'dist'
 

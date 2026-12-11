@@ -1,4 +1,5 @@
 import { BaseEdge, getBezierPath, type Edge, type EdgeProps } from '@xyflow/react';
+import { colors } from '../../design-system';
 
 export type GlowingEdgeData = {
   accent?: 'primary' | 'secondary';
@@ -26,7 +27,8 @@ export function GlowingEdge({
   });
 
   const isSecondary = data?.accent === 'secondary';
-  const strokeColor = isSecondary ? '#06B6D4' : '#8B5CF6';
+  const strokeColor = isSecondary ? colors.secondary.value : colors.primary.value;
+  const pulseColor = isSecondary ? colors.onSecondarySoft.value : colors.onPrimarySoft.value;
 
   return (
     <g className="react-flow__edge">
@@ -53,7 +55,7 @@ export function GlowingEdge({
       <path
         d={edgePath}
         fill="none"
-        stroke={isSecondary ? '#ACEDFF' : '#E9DDFF'}
+        stroke={pulseColor}
         strokeWidth={1.75}
         strokeOpacity={0.9}
         className="stitch-edge-animated"

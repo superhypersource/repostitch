@@ -7,8 +7,21 @@ import {
 } from '../../services/llmProvider';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import {
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  Icon,
+  IconButton,
+  Input,
+  Tabs,
+} from '../../design-system';
+
+const FORM_ID = 'gemini-key-form';
 
 export function GeminiKeyModal() {
+  const formId = FORM_ID;
   const {
     isGeminiModalOpen,
     closeGeminiModal,
@@ -44,17 +57,6 @@ export function GeminiKeyModal() {
     }
   }, [isGeminiModalOpen, llmProvider, geminiApiKey, openRouterApiKey, openRouterModel]);
 
-  useEffect(() => {
-    if (!isGeminiModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeGeminiModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isGeminiModalOpen, closeGeminiModal]);
-
-  if (!isGeminiModalOpen) return null;
-
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     saveLlmSettings({
@@ -67,232 +69,204 @@ export function GeminiKeyModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeGeminiModal();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ai-provider-key-title"
-        className="w-full max-w-[540px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] flex flex-col overflow-hidden"
-      >
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-              <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                neurology
-              </span>
-            </span>
-            <div>
-              <h1 id="ai-provider-key-title" className="font-headline text-title-md text-on-background">
-                AI Model &amp; Provider Engine
-              </h1>
-              <p className="font-mono text-mono-sm text-on-surface-muted">
-                Google Gemini or OpenRouter (NVIDIA Nemotron)
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={closeGeminiModal}
-            aria-label="Close AI Provider modal"
-            className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </header>
-
-        <form onSubmit={handleSubmit} className="p-gutter-lg flex flex-col gap-4">
-          {/* Provider Switcher */}
-          <div className="grid grid-cols-2 gap-2 p-1 rounded bg-surface border border-outline">
-            <button
+    <Dialog
+      open={isGeminiModalOpen}
+      onClose={closeGeminiModal}
+      size="md"
+      closeLabel="Close AI Provider modal"
+      headerIcon={
+        <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
+          <Icon name="brain" className="w-4 h-4 text-primary" />
+        </span>
+      }
+      title="AI Model & Provider Engine"
+      description={
+        <span className="font-mono text-mono-sm text-on-surface-muted">
+          Google Gemini or OpenRouter (NVIDIA Nemotron)
+        </span>
+      }
+      footerClassName="justify-between"
+      footer={
+        <>
+          {geminiApiKey || openRouterApiKey ? (
+            <Button
               type="button"
-              onClick={() => setProvider('openrouter')}
-              className={`px-3 py-2 rounded-sm font-label text-label-md flex items-center justify-center gap-1.5 transition-colors ${
-                provider === 'openrouter'
-                  ? 'bg-primary text-on-primary shadow-[0_0_16px_rgba(139,92,246,0.35)]'
-                  : 'text-on-surface-muted hover:text-on-surface'
-              }`}
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                setGeminiInput('');
+                setOpenRouterInput('');
+                saveLlmSettings({
+                  provider,
+                  geminiApiKey: null,
+                  openRouterApiKey: null,
+                  openRouterModel: modelInput.trim() || DEFAULT_OPENROUTER_MODEL,
+                });
+                closeGeminiModal();
+              }}
             >
-              <span>OpenRouter (Nemotron)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setProvider('gemini')}
-              className={`px-3 py-2 rounded-sm font-label text-label-md flex items-center justify-center gap-1.5 transition-colors ${
-                provider === 'gemini'
-                  ? 'bg-primary text-on-primary shadow-[0_0_16px_rgba(139,92,246,0.35)]'
-                  : 'text-on-surface-muted hover:text-on-surface'
-              }`}
-            >
-              <span>Google Gemini</span>
-            </button>
-          </div>
-
-          {provider === 'openrouter' ? (
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label text-label-md text-on-surface">
-                  Nemotron &amp; OpenRouter Model Presets
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {OPENROUTER_MODEL_PRESETS.map((preset) => {
-                    const active = modelInput.trim() === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setModelInput(preset.id)}
-                        className={`p-2 rounded border text-left transition-colors ${
-                          active
-                            ? 'bg-surface-elevated border-secondary text-on-surface'
-                            : 'bg-surface border-outline text-on-surface-muted hover:border-outline-strong'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-label text-[11px] text-on-surface truncate">
-                            {preset.label}
-                          </span>
-                          <span className="font-mono text-[10px] text-secondary shrink-0">
-                            {preset.badge}
-                          </span>
-                        </div>
-                        <div className="font-mono text-[10px] text-on-surface-muted truncate mt-0.5">
-                          {preset.id}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="openrouter-model-id" className="font-label text-label-md text-on-surface">
-                  Custom OpenRouter Model ID
-                </label>
-                <input
-                  id="openrouter-model-id"
-                  type="text"
-                  value={modelInput}
-                  onChange={(e) => setModelInput(e.target.value)}
-                  placeholder={DEFAULT_OPENROUTER_MODEL}
-                  className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="openrouter-api-key-input" className="font-label text-label-md text-on-surface">
-                  OpenRouter API Key (Browser Direct)
-                </label>
-                <div className="relative flex items-center">
-                  <input
-                    id="openrouter-api-key-input"
-                    type={showKey ? 'text' : 'password'}
-                    value={openRouterInput}
-                    onChange={(e) => setOpenRouterInput(e.target.value)}
-                    placeholder="sk-or-v1-..."
-                    className="w-full pl-3 pr-10 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey((v) => !v)}
-                    aria-label={showKey ? 'Hide API key' : 'Show API key'}
-                    className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
-                  >
-                    <span className="material-symbols-outlined text-[17px]">
-                      {showKey ? 'visibility_off' : 'visibility'}
-                    </span>
-                  </button>
-                </div>
-                <p className="text-body-md text-on-surface-muted">
-                  Calls <code className="font-mono text-mono-sm text-secondary">openrouter.ai/api/v1/chat/completions</code> directly from your browser with key stored in <code className="font-mono text-mono-sm text-secondary">localStorage</code>.
-                </p>
-              </div>
-            </div>
+              Clear Keys
+            </Button>
           ) : (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <label htmlFor="gemini-api-key-input" className="font-label text-label-md text-on-surface">
-                  Google Gemini API Key
-                </label>
-                <span className="font-mono text-[11px] text-secondary">{DEFAULT_GEMINI_MODEL}</span>
-              </div>
-              <div className="relative flex items-center">
-                <input
-                  id="gemini-api-key-input"
-                  type={showKey ? 'text' : 'password'}
-                  value={geminiInput}
-                  onChange={(e) => setGeminiInput(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full pl-3 pr-10 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((v) => !v)}
-                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
-                  className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
-                >
-                  <span className="material-symbols-outlined text-[17px]">
-                    {showKey ? 'visibility_off' : 'visibility'}
-                  </span>
-                </button>
-              </div>
-              <p className="text-body-md text-on-surface-muted">
-                Stored locally in <code className="font-mono text-mono-sm text-secondary">localStorage</code>. Uses{' '}
-                <code className="font-mono text-mono-sm text-on-primary-soft">{DEFAULT_GEMINI_MODEL}</code> for synthesis and UI generation. Without a key, the built-in local synthesizer runs automatically.
-              </p>
-            </div>
+            <span className="font-mono text-[11px] text-on-surface-muted">
+              Local fallback always available
+            </span>
           )}
 
-          <div className="flex items-center justify-between pt-2 border-t border-outline">
-            {(geminiApiKey || openRouterApiKey) ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setGeminiInput('');
-                  setOpenRouterInput('');
-                  saveLlmSettings({
-                    provider,
-                    geminiApiKey: null,
-                    openRouterApiKey: null,
-                    openRouterModel: modelInput.trim() || DEFAULT_OPENROUTER_MODEL,
-                  });
-                  closeGeminiModal();
-                }}
-                className="px-3 py-1.5 rounded bg-surface border border-outline font-label text-label-md text-error hover:border-error/50"
-              >
-                Clear Keys
-              </button>
-            ) : (
-              <span className="font-mono text-[11px] text-on-surface-muted">
-                Local fallback always available
-              </span>
-            )}
+          <div className="flex items-center gap-gutter-sm">
+            <Button type="button" variant="outline" size="md" onClick={closeGeminiModal}>
+              Cancel
+            </Button>
+            <Button type="submit" form={formId} variant="primary" size="md">
+              Save Provider Config
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <Tabs<LlmProviderId>
+          aria-label="AI model provider"
+          value={provider}
+          onChange={setProvider}
+          variant="subtle"
+          fullWidth
+          options={[
+            { value: 'openrouter', label: 'OpenRouter (Nemotron)' },
+            { value: 'gemini', label: 'Google Gemini' },
+          ]}
+        />
 
-            <div className="flex items-center gap-gutter-sm">
-              <button
-                type="button"
-                onClick={closeGeminiModal}
-                className="px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md hover:border-outline-strong hover:bg-surface-elevated"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft shadow-[0_0_20px_rgba(139,92,246,0.45)]"
-              >
-                Save Provider Config
-              </button>
+        {provider === 'openrouter' ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-on-surface">
+                Nemotron &amp; OpenRouter Model Presets
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {OPENROUTER_MODEL_PRESETS.map((preset) => {
+                  const active = modelInput.trim() === preset.id;
+                  return (
+                    <Card
+                      key={preset.id}
+                      variant="interactive"
+                      padding="none"
+                      aria-pressed={active}
+                      onClick={() => setModelInput(preset.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setModelInput(preset.id);
+                        }
+                      }}
+                      className={`p-2 rounded text-left ${
+                        active
+                          ? 'bg-surface-elevated border-secondary text-on-surface'
+                          : 'bg-surface border-outline text-on-surface-muted hover:border-outline-strong'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-label text-[11px] text-on-surface truncate">
+                          {preset.label}
+                        </span>
+                        <span className="font-mono text-[10px] text-secondary shrink-0">
+                          {preset.badge}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[10px] text-on-surface-muted truncate mt-0.5">
+                        {preset.id}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+
+            <Input
+              id="openrouter-model-id"
+              label="Custom OpenRouter Model ID"
+              type="text"
+              value={modelInput}
+              onChange={(e) => setModelInput(e.target.value)}
+              placeholder={DEFAULT_OPENROUTER_MODEL}
+              className="font-mono text-mono-sm"
+            />
+
+            <div className="flex flex-col gap-1.5">
+              <Input
+                id="openrouter-api-key-input"
+                label="OpenRouter API Key (Browser Direct)"
+                type={showKey ? 'text' : 'password'}
+                value={openRouterInput}
+                onChange={(e) => setOpenRouterInput(e.target.value)}
+                placeholder="sk-or-v1-..."
+                className="font-mono text-mono-sm"
+                endIcon={
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowKey((v) => !v)}
+                    aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                    className="w-6 h-6"
+                  >
+                    <Icon name={showKey ? 'eyeOff' : 'eye'} className="w-4 h-4" />
+                  </IconButton>
+                }
+              />
+              <p className="text-body-md text-on-surface-muted">
+                Calls{' '}
+                <code className="font-mono text-mono-sm text-secondary">
+                  openrouter.ai/api/v1/chat/completions
+                </code>{' '}
+                directly from your browser with key stored in{' '}
+                <code className="font-mono text-mono-sm text-secondary">localStorage</code>.
+              </p>
             </div>
           </div>
-        </form>
-      </section>
-    </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="font-label text-label-md text-on-surface">
+                Google Gemini API Key
+              </span>
+              <Badge variant="soft" tone="secondary">
+                {DEFAULT_GEMINI_MODEL}
+              </Badge>
+            </div>
+            <Input
+              id="gemini-api-key-input"
+              aria-label="Google Gemini API Key"
+              type={showKey ? 'text' : 'password'}
+              value={geminiInput}
+              onChange={(e) => setGeminiInput(e.target.value)}
+              placeholder="AIzaSy..."
+              className="font-mono text-mono-sm"
+              endIcon={
+                <IconButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowKey((v) => !v)}
+                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                  className="w-6 h-6"
+                >
+                  <Icon name={showKey ? 'eyeOff' : 'eye'} className="w-4 h-4" />
+                </IconButton>
+              }
+            />
+            <p className="text-body-md text-on-surface-muted">
+              Stored locally in{' '}
+              <code className="font-mono text-mono-sm text-secondary">localStorage</code>. Uses{' '}
+              <code className="font-mono text-mono-sm text-on-primary-soft">
+                {DEFAULT_GEMINI_MODEL}
+              </code>{' '}
+              for synthesis and UI generation. Without a key, the built-in local synthesizer runs
+              automatically.
+            </p>
+          </div>
+        )}
+      </form>
+    </Dialog>
   );
 }

@@ -8,11 +8,13 @@
 import {
   forwardRef,
   useEffect,
+  useId,
   useRef,
   type HTMLAttributes,
   type ReactNode,
 } from 'react';
 import { cn } from '../../lib/cn';
+import { Icon } from './Icon';
 
 export interface DialogProps {
   /** Whether the dialog is open */
@@ -23,16 +25,26 @@ export interface DialogProps {
   title?: ReactNode;
   /** Dialog description */
   description?: ReactNode;
+  /** Optional leading icon or badge rendered beside the title */
+  headerIcon?: ReactNode;
+  /** Optional action controls rendered in the header before the close button */
+  headerActions?: ReactNode;
   /** Content */
   children?: ReactNode;
   /** Footer actions */
   footer?: ReactNode;
   /** Width preset */
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   /** Whether to show the built-in close button */
   showClose?: boolean;
+  /** Accessible label for the close button */
+  closeLabel?: string;
   /** Additional className for the panel */
   className?: string;
+  /** Additional className for the scrollable body container */
+  bodyClassName?: string;
+  /** Additional className for the footer container */
+  footerClassName?: string;
 }
 
 const sizeStyles = {
@@ -40,6 +52,7 @@ const sizeStyles = {
   md: 'max-w-lg',
   lg: 'max-w-2xl',
   xl: 'max-w-4xl',
+  '2xl': 'max-w-[960px]',
 };
 
 export function Dialog({
@@ -47,12 +60,19 @@ export function Dialog({
   onClose,
   title,
   description,
+  headerIcon,
+  headerActions,
   children,
   footer,
   size = 'md',
   showClose = true,
+  closeLabel = 'Close dialog',
   className = '',
+  bodyClassName = '',
+  footerClassName = '',
 }: DialogProps) {
+  const titleId = useId();
+  const descriptionId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   // Updated during render so the focus tracker knows not to record elements
@@ -157,47 +177,53 @@ export function Dialog({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? 'dialog-title' : undefined}
-        aria-describedby={description ? 'dialog-description' : undefined}
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'relative w-full bg-surface border border-outline-strong rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)] flex flex-col max-h-[90vh] animate-[modalIn_250ms_cubic-bezier(0.2,0,0,1)]',
+          'relative w-full bg-surface border border-outline-strong rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)] flex flex-col max-h-[90vh] overflow-hidden animate-[modalIn_250ms_cubic-bezier(0.2,0,0,1)]',
           sizeStyles[size],
           className
         )}
       >
-        {(title || showClose) && (
-          <div className="flex items-start justify-between gap-4 p-5 border-b border-outline">
-            <div className="flex flex-col gap-1 min-w-0">
-              {title && (
-                <h2 id="dialog-title" className="font-headline text-headline-md text-on-surface">
-                  {title}
-                </h2>
-              )}
-              {description && (
-                <p id="dialog-description" className="text-body-md text-on-surface-muted">
-                  {description}
-                </p>
-              )}
+        {(title || headerIcon || headerActions || showClose) && (
+          <div className="flex items-start justify-between gap-4 p-5 border-b border-outline shrink-0">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
+              {headerIcon && <div className="shrink-0">{headerIcon}</div>}
+              <div className="flex flex-col gap-1 min-w-0 flex-1">
+                {title && (
+                  <h2 id={titleId} className="font-headline text-title-md text-on-surface">
+                    {title}
+                  </h2>
+                )}
+                {description && (
+                  <p id={descriptionId} className="text-body-md text-on-surface-muted">
+                    {description}
+                  </p>
+                )}
+              </div>
             </div>
-            {showClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close dialog"
-                className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
-                </svg>
-              </button>
+            {(headerActions || showClose) && (
+              <div className="flex items-center gap-2 shrink-0">
+                {headerActions}
+                {showClose && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label={closeLabel}
+                    className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <Icon name="x" className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div className={cn('flex-1 overflow-y-auto p-5', bodyClassName)}>{children}</div>
 
         {footer && (
-          <div className="flex items-center justify-end gap-2 p-5 border-t border-outline">
+          <div className={cn('flex items-center justify-end gap-2 p-5 border-t border-outline shrink-0', footerClassName)}>
             {footer}
           </div>
         )}

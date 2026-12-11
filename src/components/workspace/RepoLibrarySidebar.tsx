@@ -3,6 +3,15 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
+import {
+  Badge,
+  Button,
+  Card,
+  Icon,
+  Input,
+  Tabs,
+  type BadgeTone,
+} from '../../design-system';
 
 const TRENDING_REPOS: RepoItem[] = [
   PRESET_REPOS['open-webui'],
@@ -107,18 +116,18 @@ export function RepoLibrarySidebar() {
     e.dataTransfer.effectAllowed = 'copy';
   };
 
-  const tabs: { key: RepoLibraryTab; label: string }[] = [
-    { key: 'public', label: 'Public' },
-    { key: 'private', label: 'My Private' },
-    { key: 'trending', label: 'Trending' },
+  const tabs: { value: RepoLibraryTab; label: string }[] = [
+    { value: 'public', label: 'Public' },
+    { value: 'private', label: 'My Private' },
+    { value: 'trending', label: 'Trending' },
   ];
 
-  const getFrameworkColor = (fw: RepoItem['framework']) => {
-    if (fw === 'React' || fw === 'Svelte') return 'text-secondary';
-    if (fw === 'Next.js' || fw === 'Astro') return 'text-on-primary-soft';
-    if (fw === 'Vue' || fw === 'Python') return 'text-success';
-    if (fw === 'Rust' || fw === 'Go' || fw === 'MCP') return 'text-warning';
-    return 'text-on-surface-muted';
+  const getFrameworkTone = (fw: RepoItem['framework']): BadgeTone => {
+    if (fw === 'React' || fw === 'Svelte') return 'secondary';
+    if (fw === 'Next.js' || fw === 'Astro') return 'primary';
+    if (fw === 'Vue' || fw === 'Python') return 'success';
+    if (fw === 'Rust' || fw === 'Go' || fw === 'MCP') return 'warning';
+    return 'neutral';
   };
 
   return (
@@ -135,65 +144,41 @@ export function RepoLibrarySidebar() {
         </div>
 
         {/* Search Bar */}
-        <div className="relative flex items-center">
-          <span className="absolute left-2.5 text-on-surface-muted pointer-events-none" aria-hidden="true">
-            <span className="material-symbols-outlined text-[16px]">search</span>
-          </span>
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={repoSearchQuery}
-            onChange={(e) => setRepoSearchQuery(e.target.value)}
-            onKeyDown={handleSearchKeyDown}
-            aria-label="Paste GitHub URL or search repositories"
-            placeholder="Paste GitHub URL or search..."
-            className="w-full pl-8 pr-2.5 py-1.5 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-          />
-        </div>
+        <Input
+          ref={searchInputRef}
+          type="search"
+          controlSize="sm"
+          value={repoSearchQuery}
+          onChange={(e) => setRepoSearchQuery(e.target.value)}
+          onKeyDown={handleSearchKeyDown}
+          aria-label="Paste GitHub URL or search repositories"
+          placeholder="Paste GitHub URL or search..."
+          startIcon={<Icon name="search" className="w-3.5 h-3.5 text-on-surface-muted" />}
+          className="font-mono text-mono-sm bg-surface"
+        />
 
         {/* Tabs: Public, My Private, Trending */}
-        <div
-          role="tablist"
+        <Tabs<RepoLibraryTab>
           aria-label="Repository source"
-          className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline"
-        >
-          {tabs.map((tab) => {
-            const active = repoLibraryTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setRepoLibraryTab(tab.key)}
-                className={`flex-1 px-2 py-1 rounded-sm font-label text-label-md whitespace-nowrap transition-colors duration-state-change ease-state-change ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+          value={repoLibraryTab}
+          onChange={setRepoLibraryTab}
+          options={tabs}
+          fullWidth
+          tabClassName="px-1.5 text-[11px]"
+        />
 
         {/* Private Tab Auth Prompt or Guidance */}
         {repoLibraryTab === 'private' && !githubUser && (
           <div className="p-3 rounded bg-surface border border-outline flex flex-col gap-2">
-            <span className="font-label text-label-md text-on-surface">
-              Connect GitHub PAT
-            </span>
+            <span className="font-label text-label-md text-on-surface">Connect GitHub PAT</span>
             <p className="font-mono text-mono-sm text-on-surface-muted">
-              Add a Personal Access Token (<span className="text-on-surface">repo</span> scope) to browse &amp; stitch private repos like internal <span className="text-secondary">Tom-jerry.ai</span> swarms.
+              Add a Personal Access Token (<span className="text-on-surface">repo</span> scope) to
+              browse &amp; stitch private repos like internal{' '}
+              <span className="text-secondary">Tom-jerry.ai</span> swarms.
             </p>
-            <button
-              type="button"
-              onClick={openGitHubModal}
-              className="px-2.5 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
-            >
+            <Button type="button" variant="primary" size="sm" fullWidth onClick={openGitHubModal}>
               Connect GitHub
-            </button>
+            </Button>
           </div>
         )}
         {repoLibraryTab === 'private' && githubUser && (
@@ -202,7 +187,8 @@ export function RepoLibrarySidebar() {
               ✓ Connected @{githubUser.login}
             </span>
             <span className="font-mono text-[10px] text-on-surface-muted">
-              Click or drag any private repo below—or paste a private <code className="text-secondary">owner/repo</code> URL above to analyze with PAT.
+              Click or drag any private repo below—or paste a private{' '}
+              <code className="text-secondary">owner/repo</code> URL above to analyze with PAT.
             </span>
           </div>
         )}
@@ -227,7 +213,11 @@ export function RepoLibrarySidebar() {
                   if (isLinked) openInspector(repo.id);
                   else void addRepoToCanvas(repo.slug);
                 }}
-                title={isLinked ? 'Click to inspect linked components' : 'Drag onto canvas or click to add'}
+                title={
+                  isLinked
+                    ? 'Click to inspect linked components'
+                    : 'Drag onto canvas or click to add'
+                }
                 className={`p-2.5 rounded bg-surface border transition-colors duration-state-change ease-state-change flex items-start justify-between gap-2 cursor-grab active:cursor-grabbing ${
                   isLinked
                     ? 'border-outline-strong bg-surface-elevated/50'
@@ -236,7 +226,10 @@ export function RepoLibrarySidebar() {
               >
                 <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className={`w-1.5 h-1.5 rounded-full ${dotClass} shrink-0`} aria-hidden="true" />
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${dotClass} shrink-0`}
+                      aria-hidden="true"
+                    />
                     <span className="font-mono text-mono-sm text-on-surface truncate">
                       {repo.slug}
                     </span>
@@ -245,41 +238,46 @@ export function RepoLibrarySidebar() {
                     <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
                       ★ {repo.starsFormatted}
                     </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[11px] ${getFrameworkColor(
-                        repo.framework
-                      )}`}
+                    <Badge
+                      variant="outline"
+                      tone={getFrameworkTone(repo.framework)}
+                      className="rounded-sm px-1.5 py-0 text-[11px]"
                     >
                       {repo.framework}
-                    </span>
+                    </Badge>
                     <span className="font-mono text-[10px] text-on-surface-muted truncate">
                       {repo.architectureLayer}
                     </span>
                   </div>
                 </div>
-                <span
-                  className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0 mt-0.5"
-                  aria-hidden="true"
-                >
-                  {isLinked ? 'check_circle' : 'drag_indicator'}
-                </span>
+                <Icon
+                  name={isLinked ? 'checkCircle' : 'gripVertical'}
+                  className="w-4 h-4 text-on-surface-muted mt-0.5"
+                />
               </div>
             );
           })}
 
           {filteredRepos.length === 0 && repoSearchQuery.trim() && (
-            <button
-              type="button"
+            <Card
+              variant="interactive"
+              padding="none"
               onClick={() => void handleImportQuery()}
-              className="p-2.5 rounded bg-surface border border-primary/50 text-left flex flex-col gap-1 hover:bg-surface-elevated transition-colors"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  void handleImportQuery();
+                }
+              }}
+              className="p-2.5 rounded border-primary/50 text-left flex flex-col gap-1"
             >
-              <span className="font-mono text-mono-sm text-on-primary-soft truncate">
+              <span className="font-mono text-mono-sm text-on-primary-soft truncate block">
                 + Fetch {repoSearchQuery.trim()}
               </span>
-              <span className="font-mono text-mono-sm text-on-surface-muted">
+              <span className="font-mono text-mono-sm text-on-surface-muted block">
                 Press Enter to inspect GitHub repo
               </span>
-            </button>
+            </Card>
           )}
         </div>
       </div>
@@ -287,57 +285,55 @@ export function RepoLibrarySidebar() {
       {/* Bottom Import & Cleanup Actions */}
       <div className="p-3 border-t border-outline flex flex-col gap-2">
         <div className="grid grid-cols-2 gap-1.5">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             disabled={invalidCount === 0}
             onClick={removeInvalidCanvasRepos}
             title="Remove errored or empty repositories from canvas"
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-warning hover:border-warning/60 transition-colors disabled:opacity-40"
+            startIcon={<Icon name="eraser" className="w-3.5 h-3.5" />}
+            className="px-1.5 gap-1 font-mono text-[11px] text-on-surface-muted hover:text-warning hover:border-warning/60"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              cleaning_services
-            </span>
-            <span className="truncate">
-              Remove Invalid{invalidCount > 0 ? ` (${invalidCount})` : ''}
-            </span>
-          </button>
+            {invalidCount > 0 ? `Invalid (${invalidCount})` : 'Clean'}
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="danger"
+            size="sm"
             disabled={workspaceRepos.length === 0}
             onClick={clearCanvasRepos}
             title="Clear all repository nodes from canvas"
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
+            startIcon={<Icon name="trash" className="w-3.5 h-3.5" />}
+            className="px-1.5 gap-1 font-mono text-[11px]"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              delete_sweep
-            </span>
-            <span className="truncate">Clear All</span>
-          </button>
+            Clear All
+          </Button>
         </div>
 
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="sm"
+          fullWidth
           onClick={openImportSheetModal}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+          startIcon={<Icon name="table" className="w-4 h-4 text-secondary" />}
         >
-          <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">
-            table_view
-          </span>
-          <span>Import Sheet / CSV</span>
-        </button>
+          Import Sheet / CSV
+        </Button>
 
-        <button
+        <Button
           type="button"
-          disabled={importing}
+          variant="outline"
+          size="sm"
+          fullWidth
+          loading={importing}
           onClick={() => void handleImportQuery()}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+          startIcon={<Icon name="link" className="w-4 h-4" />}
         >
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-            add_link
-          </span>
-          <span>{importing ? 'Importing...' : 'Import from GitHub'}</span>
-        </button>
+          {importing ? 'Importing...' : 'Import from GitHub'}
+        </Button>
       </div>
     </aside>
   );

@@ -16,6 +16,7 @@ import { useStitchStore } from '../../store/useStitchStore';
 import { RepoNode, type RepoFlowNode } from './RepoNode';
 import { MasterNode, type MasterFlowNode } from './MasterNode';
 import { GlowingEdge, type GlowingFlowEdge } from './GlowingEdge';
+import { Button, Icon, IconButton, Input } from '../../design-system';
 
 const nodeTypes = {
   repoNode: RepoNode,
@@ -199,18 +200,21 @@ export function StitchCanvasInner() {
         <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="font-label text-label-md text-on-surface">Link GitHub Repository</span>
-            <button
+            <IconButton
               type="button"
+              variant="ghost"
+              size="sm"
               aria-label="Close add repo popover"
               onClick={() => setShowAddPopover(false)}
-              className="text-on-surface-muted hover:text-on-surface"
+              className="w-6 h-6"
             >
-              <span className="material-symbols-outlined text-[16px]">close</span>
-            </button>
+              <Icon name="x" className="w-3.5 h-3.5" />
+            </IconButton>
           </div>
           <div className="flex items-center gap-1.5">
-            <input
+            <Input
               type="text"
+              controlSize="sm"
               autoFocus
               value={repoInput}
               onChange={(e) => setRepoInput(e.target.value)}
@@ -218,16 +222,14 @@ export function StitchCanvasInner() {
                 if (e.key === 'Enter') handleAddRepoSubmit();
                 if (e.key === 'Escape') setShowAddPopover(false);
               }}
+              aria-label="GitHub repository slug or URL"
               placeholder="owner/repo or github.com/..."
-              className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+              wrapperClassName="flex-1 min-w-0"
+              className="font-mono text-mono-sm"
             />
-            <button
-              type="button"
-              onClick={handleAddRepoSubmit}
-              className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change"
-            >
+            <Button type="button" variant="primary" size="sm" onClick={handleAddRepoSubmit}>
               Add
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -235,72 +237,71 @@ export function StitchCanvasInner() {
       {/* Bottom Bar: Zoom/Pan Controls (Left) + Floating Action Bar (Right) */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-gutter-md py-3 relative z-20 pointer-events-none">
         <div className="inline-flex items-center gap-1 p-1 rounded bg-surface border border-outline pointer-events-auto">
-          <button
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label="Zoom out"
             onClick={() => void zoomOut({ duration: 150 })}
-            className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-7 h-7"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              remove
-            </span>
-          </button>
+            <Icon name="minus" className="w-4 h-4" />
+          </IconButton>
           <span className="px-2 font-mono text-mono-sm text-on-surface tabular-nums">
             {zoomPercent}%
           </span>
-          <button
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label="Zoom in"
             onClick={() => void zoomIn({ duration: 150 })}
-            className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-7 h-7"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              add
-            </span>
-          </button>
-          <button
+            <Icon name="plus" className="w-4 h-4" />
+          </IconButton>
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label="Fit canvas"
             onClick={() => void fitView({ padding: 0.2, duration: 200 })}
-            className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-7 h-7"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              fit_screen
-            </span>
-          </button>
+            <Icon name="maximize" className="w-4 h-4" />
+          </IconButton>
         </div>
 
         <div className="inline-flex items-center gap-1.5 p-1.5 rounded-md bg-surface/95 border border-outline-strong shadow-[0_8px_24px_rgba(0,0,0,0.5)] pointer-events-auto">
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => setShowAddPopover((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change"
           >
-            <span>+ Add Repo</span>
-          </button>
-          <button
+            + Add Repo
+          </Button>
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
+            startIcon={<Icon name="network" className="w-3.5 h-3.5 text-on-surface-muted" />}
             onClick={() => {
               autoLayout();
               setTimeout(() => void fitView({ padding: 0.2, duration: 250 }), 40);
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change"
           >
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted" aria-hidden="true">
-              account_tree
-            </span>
-            <span>Auto-Layout</span>
-          </button>
-          <button
+            Auto-Layout
+          </Button>
+          <Button
             type="button"
+            variant="primary"
+            size="sm"
+            startIcon={<Icon name="play" className="w-3.5 h-3.5" />}
             onClick={runStitch}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-[0_0_16px_rgba(139,92,246,0.4)]"
           >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              play_arrow
-            </span>
-            <span>Run Stitch</span>
-          </button>
+            Run Stitch
+          </Button>
         </div>
       </div>
     </div>

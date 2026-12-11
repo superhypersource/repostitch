@@ -83,6 +83,36 @@ export {
   type BareInputProps,
 } from './components/Input';
 
+// Select
+export {
+  Select,
+  type SelectProps,
+  type SelectOption,
+} from './components/Select';
+
+// Textarea
+export {
+  Textarea,
+  type TextareaProps,
+} from './components/Textarea';
+
+// Tabs
+export {
+  Tabs,
+  type TabsProps,
+  type TabOption,
+  type TabsVariant,
+  type TabsSize,
+} from './components/Tabs';
+
+// Icon
+export {
+  Icon,
+  ICON_NAMES,
+  type IconProps,
+  type IconName,
+} from './components/Icon';
+
 // Dialog
 export {
   Dialog,

@@ -2,21 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-.material-symbols-outlined,
-.material-symbols-rounded,
-.material-symbols-sharp,
-.material-icons {
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  line-height: 1 !important;
-  box-sizing: content-box;
-  overflow: hidden;
-  white-space: nowrap;
-  direction: ltr;
-  vertical-align: middle;
-}
-
 .dot-grid-bg {
   background-image: radial-gradient(rgba(161, 161, 170, 0.16) 1px, transparent 1px);
   background-size: 24px 24px;

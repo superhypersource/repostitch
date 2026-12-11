@@ -1,6 +1,7 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { RepoItem } from '../../types/repostitch';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Badge, Button, Icon, IconButton } from '../../design-system';
 
 export type RepoNodeData = {
   repo: RepoItem;
@@ -27,8 +28,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
     : 'border-outline-strong hover:border-primary/70';
 
   const pillActiveClass = isPrimary
-    ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
-    : 'bg-secondary-soft border-secondary/50 text-on-secondary-soft';
+    ? 'bg-primary-soft border-primary/50 text-on-primary-soft hover:bg-primary-soft'
+    : 'bg-secondary-soft border-secondary/50 text-on-secondary-soft hover:bg-secondary-soft';
 
   const realComponents = repo.components.filter((c) => !c.isPlaceholder);
   const visibleComponents = realComponents.slice(0, 4);
@@ -49,48 +50,48 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             <span className="font-mono text-mono-sm text-secondary animate-pulse">sync</span>
           )}
           <span className="font-mono text-[11px] text-on-surface-muted">{repo.versionLabel}</span>
-          <button
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label={`Remove ${repo.slug} from canvas`}
             title={`Remove ${repo.slug}`}
             onClick={(e) => {
               e.stopPropagation();
               removeRepoFromCanvas(repo.id);
             }}
-            className="nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors"
+            className="nodrag nopan w-5 h-5 rounded-sm text-on-surface-muted hover:text-error"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              close
-            </span>
-          </button>
+            <Icon name="x" className="w-3.5 h-3.5" />
+          </IconButton>
         </div>
       </header>
 
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[10px] text-secondary">
+        <Badge variant="outline" tone="secondary" className="rounded-sm px-1.5 py-0 text-[10px]">
           {repo.framework}
-        </span>
-        <span className="px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-[10px] text-on-surface-muted">
+        </Badge>
+        <Badge variant="numeric" className="rounded-sm px-1.5 py-0 text-[10px] text-on-surface-muted">
           {repo.architectureLayer}
-        </span>
+        </Badge>
         {repo.licensePolicy === 'unlicensed' && repo.fetchStatus === 'live' ? (
-          <span
+          <Badge
+            variant="soft"
+            tone="warning"
             title="No permissive OSS license detected — verify before copying source"
-            className="px-1.5 py-0.5 rounded-sm bg-warning/15 border border-warning/40 font-mono text-[10px] text-warning"
+            className="rounded-sm px-1.5 py-0 text-[10px]"
           >
             No License
-          </span>
+          </Badge>
         ) : repo.licenseSpdx ? (
-          <span
+          <Badge
+            variant="soft"
+            tone={repo.licensePolicy === 'copyleft' ? 'warning' : 'success'}
             title={`License: ${repo.licenseSpdx}`}
-            className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] ${
-              repo.licensePolicy === 'copyleft'
-                ? 'bg-warning/15 border-warning/40 text-warning'
-                : 'bg-success/10 border-success/40 text-success'
-            }`}
+            className="rounded-sm px-1.5 py-0 text-[10px]"
           >
             {repo.licenseSpdx}
-          </span>
+          </Badge>
         ) : null}
       </div>
 
@@ -100,19 +101,19 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             Analyzing stack &amp; modules...
           </span>
         ) : repo.isRateLimited ? (
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
+            startIcon={<Icon name="key" className="w-3 h-3" />}
             onClick={(e) => {
               e.stopPropagation();
               openGitHubModal();
             }}
-            className="nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-warning/50 font-mono text-mono-sm text-warning hover:bg-surface-elevated transition-colors"
+            className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-warning/50 font-mono text-mono-sm text-warning hover:border-warning"
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              key
-            </span>
-            <span>Rate limited — Connect GitHub</span>
-          </button>
+            Rate limited — Connect GitHub
+          </Button>
         ) : visibleComponents.length === 0 ? (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
             {repo.statusNotice || 'No UI components found'}
@@ -120,30 +121,35 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
         ) : (
           <>
             {visibleComponents.map((comp) => (
-              <button
+              <Button
                 key={comp.id}
                 type="button"
+                variant="outline"
+                size="sm"
                 aria-pressed={comp.selected}
+                startIcon={
+                  <Icon
+                    name={comp.selected ? 'checkSquare' : 'square'}
+                    className="w-3 h-3"
+                  />
+                }
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleComponentSelection(repo.id, comp.id);
                 }}
-                className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border font-mono text-mono-sm transition-colors duration-state-change ease-state-change ${
+                className={`nodrag nopan px-2 py-0.5 rounded-sm font-mono text-mono-sm max-w-[140px] ${
                   comp.selected
                     ? pillActiveClass
                     : 'bg-surface-muted border-outline text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {comp.selected ? 'check_box' : 'check_box_outline_blank'}
-                </span>
-                <span className="truncate max-w-[110px]">{comp.name}</span>
-              </button>
+                {comp.name}
+              </Button>
             ))}
             {realComponents.length > 4 && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
+              <Badge variant="numeric" className="rounded-sm px-1.5 py-0.5 text-on-surface-muted">
                 +{realComponents.length - 4}
-              </span>
+              </Badge>
             )}
           </>
         )}

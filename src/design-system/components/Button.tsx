@@ -142,16 +142,22 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'startIc
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
   ({ 'aria-label': ariaLabel, children, variant = 'outline', size = 'md', className = '', ...props }, ref) => {
     return (
-      <Button
+      <button
         ref={ref}
-        variant={variant}
-        size={size}
-        className={cn('p-0', size === 'sm' && 'w-8 h-8', size === 'md' && 'w-9 h-9', size === 'lg' && 'w-10 h-10', className)}
         aria-label={ariaLabel}
+        className={cn(
+          baseStyles,
+          variantStyles[variant],
+          'p-0 shrink-0',
+          size === 'sm' && 'w-8 h-8',
+          size === 'md' && 'w-9 h-9',
+          size === 'lg' && 'w-10 h-10',
+          className
+        )}
         {...props}
       >
         {children}
-      </Button>
+      </button>
     );
   }
 );
