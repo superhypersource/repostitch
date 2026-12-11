@@ -64,7 +64,18 @@ function publicUser(user) {
   };
 }
 
-function resolveAuth(headers, db) {
+const verifiedApiKeyCache = new WeakMap();
+
+function getVerifiedApiKeyCache(db) {
+  let cache = verifiedApiKeyCache.get(db);
+  if (!cache) {
+    cache = new Map();
+    verifiedApiKeyCache.set(db, cache);
+  }
+  return cache;
+}
+
+async function resolveAuth(headers, db) {
   const rawAuth = headers?.authorization || headers?.Authorization || '';
   const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
@@ -72,8 +83,30 @@ function resolveAuth(headers, db) {
   if (!token) return null;
 
   if (token.startsWith('rsk_')) {
-    const hash = crypto.createHash('sha256').update(token).digest('hex');
-    const apiKey = db.data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
+    const cache = getVerifiedApiKeyCache(db);
+    let apiKey = null;
+    const cached = cache.get(token);
+    if (cached) {
+      apiKey = db.data.apiKeys.find(
+        (k) => !k.revoked && k.id === cached.id && k.tokenHash === cached.tokenHash
+      );
+      if (!apiKey) {
+        cache.delete(token);
+      }
+    }
+    if (!apiKey) {
+      for (const candidate of db.data.apiKeys) {
+        if (candidate.revoked) continue;
+        if (await verifyPasswordScrypt(token, candidate.tokenHash)) {
+          apiKey = candidate;
+          if (cache.size >= 512) {
+            cache.clear();
+          }
+          cache.set(token, { id: candidate.id, tokenHash: candidate.tokenHash });
+          break;
+        }
+      }
+    }
     if (!apiKey) return null;
     db.touchApiKey(apiKey);
     return {
@@ -322,7 +355,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     return apiJson(200, { token, user: publicUser(user) });
   }
 
-  const auth = resolveAuth(headers, db);
+  const auth = await resolveAuth(headers, db);
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
@@ -607,7 +640,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       id: uid('key'),
       name,
       prefix: `${rawToken.slice(0, 14)}…`,
-      tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      tokenHash: await hashPasswordScrypt(rawToken),
       scopes,
       createdAt: new Date().toISOString(),
       lastUsedAt: null,

@@ -438,4 +438,77 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('hashes API keys with async scrypt and immediately rejects revoked keys', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const scryptSyncSpy = vi.spyOn(crypto, 'scryptSync');
+
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    const keyRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/api-keys',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Scrypt Key', scopes: ['projects:read'] }),
+      },
+      db
+    );
+    expect(keyRes.status).toBe(201);
+    const { data: createdKey, token: rawApiKey } = JSON.parse(keyRes.body as string);
+    const storedKey = db.data.apiKeys.find((k: { id: string }) => k.id === createdKey.id);
+    expect(storedKey.tokenHash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+
+    // First and second requests succeed (second hits the verified-token cache)
+    const first = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${rawApiKey}` },
+      },
+      db
+    );
+    expect(first.status).toBe(200);
+
+    const second = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${rawApiKey}` },
+      },
+      db
+    );
+    expect(second.status).toBe(200);
+
+    // Revoking the key must immediately reject subsequent requests
+    const revoke = await dispatchApiRequest(
+      {
+        method: 'DELETE',
+        url: `/api/v1/api-keys/${createdKey.id}`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(revoke.status).toBe(200);
+
+    const afterRevoke = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${rawApiKey}` },
+      },
+      db
+    );
+    expect(afterRevoke.status).toBe(401);
+    expect(scryptSyncSpy).not.toHaveBeenCalled();
+  });
 });
