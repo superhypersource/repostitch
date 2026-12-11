@@ -56,6 +56,11 @@ const KNOWN_ALIASES: Record<string, { owner: string; repo: string; displaySlug: 
   tailwindcss: { owner: 'tailwindlabs', repo: 'tailwindcss', displaySlug: 'tailwindcss' },
 };
 
+const README_CANDIDATES = new Set(['readme.md', 'readme.mdx', 'readme.txt']);
+const ENV_EXAMPLE_CANDIDATES = new Set(['.env.example', '.env.sample', '.env.template']);
+const SCHEMA_PATH_RE =
+  /(^|\/)(prisma\/schema\.prisma|openapi\.(json|ya?ml)|swagger\.(json|ya?ml)|schema\.(ts|sql)|models\.py)$/i;
+
 export function formatStarCount(count: number): string {
   if (count >= 1000) {
     return `${(count / 1000).toFixed(1)}k`;
@@ -326,23 +331,42 @@ export async function fetchGitHubRepo(
     }
   }
 
-  const blobs = treeItems.filter((item) => item.type === 'blob');
+  // Single pass over treeItems to collect blobs, treePaths, and manifest/schema paths
+  const blobs: GitHubTreeItem[] = [];
+  const treePaths: string[] = [];
+  let pkgPath: string | undefined;
+  let pyprojectPath: string | undefined;
+  let cargoPath: string | undefined;
+  let goModPath: string | undefined;
+  let readmePath: string | undefined;
+  let envExamplePath: string | undefined;
+  let schemaPath: string | undefined;
 
-  // Locate manifest files & README for deep polyglot stack analysis
-  const findExactBlob = (candidates: string[]) =>
-    blobs.find((b) => candidates.includes(b.path.toLowerCase()))?.path;
+  for (const item of treeItems) {
+    if (item.type !== 'blob') continue;
+    blobs.push(item);
+    const { path } = item;
+    treePaths.push(path);
 
-  const pkgPath = findExactBlob(['package.json']);
-  const pyprojectPath = findExactBlob(['pyproject.toml']);
-  const cargoPath = findExactBlob(['cargo.toml']);
-  const goModPath = findExactBlob(['go.mod']);
-  const readmePath = findExactBlob(['readme.md', 'readme.mdx', 'readme.txt']);
-  const envExamplePath = findExactBlob(['.env.example', '.env.sample', '.env.template']);
-  const schemaPath = blobs.find((b) =>
-    /(^|\/)(prisma\/schema\.prisma|openapi\.(json|ya?ml)|swagger\.(json|ya?ml)|schema\.(ts|sql)|models\.py)$/i.test(
-      b.path
-    )
-  )?.path;
+    const lower = path.toLowerCase();
+    if (!pkgPath && lower === 'package.json') {
+      pkgPath = path;
+    } else if (!pyprojectPath && lower === 'pyproject.toml') {
+      pyprojectPath = path;
+    } else if (!cargoPath && lower === 'cargo.toml') {
+      cargoPath = path;
+    } else if (!goModPath && lower === 'go.mod') {
+      goModPath = path;
+    } else if (!readmePath && README_CANDIDATES.has(lower)) {
+      readmePath = path;
+    } else if (!envExamplePath && ENV_EXAMPLE_CANDIDATES.has(lower)) {
+      envExamplePath = path;
+    }
+
+    if (!schemaPath && SCHEMA_PATH_RE.test(path)) {
+      schemaPath = path;
+    }
+  }
 
   const fetchOptionalText = async (filePath?: string): Promise<string> => {
     if (!filePath) return '';
@@ -390,7 +414,7 @@ export async function fetchGitHubRepo(
     framework: analysis.framework,
     layer: analysis.architectureLayer,
     detectedStacks: analysis.detectedStacks,
-    treePaths: blobs.map((b) => b.path),
+    treePaths,
     envExampleText,
     schemaText: `${schemaText}\n${packageJsonText}\n${pyprojectText}`,
     readmeText,
