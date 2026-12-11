@@ -230,6 +230,21 @@ export function createSeedState() {
   };
 }
 
+export const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const DEFAULT_MAX_BUILDS = 500;
+export const DEFAULT_MAX_CONTACTS = 500;
+
+function resolvePositiveInt(optionValue, envValue, fallback) {
+  const candidate = optionValue ?? envValue;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && Math.floor(parsed) > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return fallback;
+}
+
 /**
  * File-backed (or in-memory) database store with atomic disk writes.
  */
@@ -240,7 +255,23 @@ export class RepoStitchDb {
       options.filePath ||
       process.env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
+    this.sessionTtlMs = resolvePositiveInt(
+      options.sessionTtlMs,
+      process.env.REPOSTITCH_SESSION_TTL_MS,
+      DEFAULT_SESSION_TTL_MS
+    );
+    this.maxBuilds = resolvePositiveInt(
+      options.maxBuilds,
+      process.env.REPOSTITCH_MAX_BUILDS,
+      DEFAULT_MAX_BUILDS
+    );
+    this.maxContacts = resolvePositiveInt(
+      options.maxContacts,
+      process.env.REPOSTITCH_MAX_CONTACTS,
+      DEFAULT_MAX_CONTACTS
+    );
     this.data = this.#load();
+    this.pruneExpiredSessions();
   }
 
   #load() {
@@ -271,6 +302,77 @@ export class RepoStitchDb {
     const tmpPath = `${this.filePath}.${process.pid}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
     fs.renameSync(tmpPath, this.filePath);
+  }
+
+  isSessionExpired(session, nowMs = Date.now()) {
+    if (!session || typeof session !== 'object') {
+      return true;
+    }
+    if (session.expiresAt !== undefined && session.expiresAt !== null && session.expiresAt !== '') {
+      const expiresAtMs =
+        typeof session.expiresAt === 'number' ? session.expiresAt : Date.parse(session.expiresAt);
+      if (!Number.isFinite(expiresAtMs)) {
+        return true;
+      }
+      return expiresAtMs <= nowMs;
+    }
+    const createdAtMs =
+      typeof session.createdAt === 'number' ? session.createdAt : Date.parse(session.createdAt);
+    if (!Number.isFinite(createdAtMs)) {
+      return true;
+    }
+    return createdAtMs + this.sessionTtlMs <= nowMs;
+  }
+
+  pruneExpiredSessions(nowMs = Date.now()) {
+    if (!this.data?.sessions || typeof this.data.sessions !== 'object') {
+      return 0;
+    }
+    let pruned = 0;
+    for (const [token, session] of Object.entries(this.data.sessions)) {
+      if (this.isSessionExpired(session, nowMs)) {
+        delete this.data.sessions[token];
+        pruned += 1;
+      }
+    }
+    if (pruned > 0) {
+      this.save();
+    }
+    return pruned;
+  }
+
+  appendBuild(build) {
+    if (!Array.isArray(this.data.builds)) {
+      this.data.builds = [];
+    }
+    const entry = {
+      id: uid('bld'),
+      created_at: nowIso(),
+      ...build,
+    };
+    this.data.builds.unshift(entry);
+    if (this.data.builds.length > this.maxBuilds) {
+      this.data.builds.length = this.maxBuilds;
+    }
+    this.save();
+    return entry;
+  }
+
+  appendContact(contact) {
+    if (!Array.isArray(this.data.contacts)) {
+      this.data.contacts = [];
+    }
+    const entry = {
+      id: uid('cnt'),
+      createdAt: nowIso(),
+      ...contact,
+    };
+    this.data.contacts.unshift(entry);
+    if (this.data.contacts.length > this.maxContacts) {
+      this.data.contacts.length = this.maxContacts;
+    }
+    this.save();
+    return entry;
   }
 
   appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {

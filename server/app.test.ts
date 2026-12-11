@@ -11,7 +11,13 @@ import {
   isBlockedIp,
   validateWebhookTarget,
 } from './app.mjs';
-import { RepoStitchDb, signWebhookPayload } from './db.mjs';
+import {
+  DEFAULT_MAX_BUILDS,
+  DEFAULT_MAX_CONTACTS,
+  DEFAULT_SESSION_TTL_MS,
+  RepoStitchDb,
+  signWebhookPayload,
+} from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
@@ -768,6 +774,286 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
         (openResponse as http.ServerResponse).destroy();
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Session TTL, pruning, and collection retention caps', () => {
+  const tempDirs: string[] = [];
+  const savedEnv = {
+    REPOSTITCH_SESSION_TTL_MS: process.env.REPOSTITCH_SESSION_TTL_MS,
+    REPOSTITCH_MAX_BUILDS: process.env.REPOSTITCH_MAX_BUILDS,
+    REPOSTITCH_MAX_CONTACTS: process.env.REPOSTITCH_MAX_CONTACTS,
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('records expiresAt on signup and login using configured sessionTtlMs', async () => {
+    const ttlMs = 60_000;
+    const db = new RepoStitchDb({ inMemory: true, sessionTtlMs: ttlMs });
+
+    const signup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Turing Test',
+          email: 'turing@acme.dev',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    expect(signup.status).toBe(201);
+    const { token: signupToken } = JSON.parse(signup.body as string);
+    const signupSession = db.data.sessions[signupToken];
+    expect(signupSession).toBeTruthy();
+    expect(Date.parse(signupSession.expiresAt) - Date.parse(signupSession.createdAt)).toBe(ttlMs);
+
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'turing@acme.dev', password: 'password123' }),
+      },
+      db
+    );
+    expect(login.status).toBe(200);
+    const { token: loginToken } = JSON.parse(login.body as string);
+    const loginSession = db.data.sessions[loginToken];
+    expect(loginSession).toBeTruthy();
+    expect(Date.parse(loginSession.expiresAt) - Date.parse(loginSession.createdAt)).toBe(ttlMs);
+  });
+
+  it('lazily evicts expired sessions in resolveAuth, saves, and keeps API key auth working', async () => {
+    const db = new RepoStitchDb({ inMemory: true, sessionTtlMs: 30_000 });
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    const saveSpy = vi.spyOn(db, 'save');
+
+    // Force expiration in the past
+    db.data.sessions[token].expiresAt = new Date(Date.now() - 1_000).toISOString();
+
+    const meRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      db
+    );
+    expect(meRes.status).toBe(401);
+    expect(db.data.sessions[token]).toBeUndefined();
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+
+    const projectsRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      db
+    );
+    expect(projectsRes.status).toBe(401);
+
+    // Seeded API key auth (rsk_*) continues to work unaffected
+    const apiKeyRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+      },
+      db
+    );
+    expect(apiKeyRes.status).toBe(200);
+  });
+
+  it('handles legacy sessions missing expiresAt using createdAt + sessionTtlMs and expires invalid createdAt', async () => {
+    const ttlMs = 10_000;
+    const db = new RepoStitchDb({ inMemory: true, sessionTtlMs: ttlMs });
+    const userId = db.data.users[0].id;
+
+    db.data.sessions['rs_sess_legacy_valid'] = {
+      userId,
+      createdAt: new Date(Date.now() - 2_000).toISOString(),
+    };
+    db.data.sessions['rs_sess_legacy_expired'] = {
+      userId,
+      createdAt: new Date(Date.now() - 20_000).toISOString(),
+    };
+    db.data.sessions['rs_sess_legacy_invalid'] = {
+      userId,
+      createdAt: 'not-a-valid-date',
+    };
+
+    const validRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: 'Bearer rs_sess_legacy_valid' },
+      },
+      db
+    );
+    expect(validRes.status).toBe(200);
+    expect(db.data.sessions['rs_sess_legacy_valid']).toBeTruthy();
+
+    const expiredRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: 'Bearer rs_sess_legacy_expired' },
+      },
+      db
+    );
+    expect(expiredRes.status).toBe(401);
+    expect(db.data.sessions['rs_sess_legacy_expired']).toBeUndefined();
+
+    const invalidRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: 'Bearer rs_sess_legacy_invalid' },
+      },
+      db
+    );
+    expect(invalidRes.status).toBe(401);
+    expect(db.data.sessions['rs_sess_legacy_invalid']).toBeUndefined();
+  });
+
+  it('prunes expired sessions on demand (saving only when changed) and on startup load', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-ttl-'));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, 'repostitch.db.json');
+
+    const db = new RepoStitchDb({ filePath: dbPath, sessionTtlMs: 60_000 });
+    const userId = db.data.users[0].id;
+    const nowMs = Date.now();
+
+    db.data.sessions['rs_sess_keep'] = {
+      userId,
+      createdAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + 60_000).toISOString(),
+    };
+    db.data.sessions['rs_sess_old_explicit'] = {
+      userId,
+      createdAt: new Date(nowMs - 120_000).toISOString(),
+      expiresAt: new Date(nowMs - 1_000).toISOString(),
+    };
+    db.data.sessions['rs_sess_old_legacy'] = {
+      userId,
+      createdAt: new Date(nowMs - 120_000).toISOString(),
+    };
+    db.save();
+
+    // Reloading from disk prunes expired sessions automatically after #load
+    const reloaded = new RepoStitchDb({ filePath: dbPath, sessionTtlMs: 60_000 });
+    expect(Object.keys(reloaded.data.sessions)).toEqual(['rs_sess_keep']);
+
+    // Persisted file should also only contain the active session
+    const persisted = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
+    expect(Object.keys(persisted.sessions)).toEqual(['rs_sess_keep']);
+
+    // Running pruneExpiredSessions when nothing is expired does not call save()
+    const saveSpy = vi.spyOn(reloaded, 'save');
+    expect(reloaded.pruneExpiredSessions(nowMs + 10_000)).toBe(0);
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    // Advancing nowMs past expiration prunes the remaining session and calls save() once
+    expect(reloaded.pruneExpiredSessions(nowMs + 60_001)).toBe(1);
+    expect(Object.keys(reloaded.data.sessions)).toHaveLength(0);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps contacts and builds collections at configured retention limits', async () => {
+    const db = new RepoStitchDb({ inMemory: true, maxBuilds: 3, maxContacts: 4 });
+
+    for (let i = 1; i <= 6; i += 1) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/contact',
+          body: JSON.stringify({
+            name: `User ${i}`,
+            email: `user${i}@acme.dev`,
+            message: `Message ${i}`,
+          }),
+        },
+        db
+      );
+      expect(res.status).toBe(201);
+    }
+
+    expect(db.data.contacts).toHaveLength(4);
+    expect(db.data.contacts.map((c: { email: string }) => c.email)).toEqual([
+      'user6@acme.dev',
+      'user5@acme.dev',
+      'user4@acme.dev',
+      'user3@acme.dev',
+    ]);
+
+    const authHeaders = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+    const buildIds: string[] = [];
+    for (let i = 1; i <= 5; i += 1) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/projects/proj_1/stitch',
+          headers: authHeaders,
+          body: JSON.stringify({ preset: `preset-${i}` }),
+        },
+        db
+      );
+      expect(res.status).toBe(201);
+      buildIds.push(JSON.parse(res.body as string).id);
+    }
+
+    expect(db.data.builds).toHaveLength(3);
+    expect(db.data.builds.map((b: { id: string }) => b.id)).toEqual([
+      buildIds[4],
+      buildIds[3],
+      buildIds[2],
+    ]);
+  });
+
+  it('applies valid env overrides and falls back to safe positive defaults for invalid/non-positive values', () => {
+    process.env.REPOSTITCH_SESSION_TTL_MS = '120000';
+    process.env.REPOSTITCH_MAX_BUILDS = '25';
+    process.env.REPOSTITCH_MAX_CONTACTS = '40';
+
+    const customDb = new RepoStitchDb({ inMemory: true });
+    expect(customDb.sessionTtlMs).toBe(120_000);
+    expect(customDb.maxBuilds).toBe(25);
+    expect(customDb.maxContacts).toBe(40);
+
+    for (const badValue of ['0', '-10', '0.5', 'not-a-number', '']) {
+      process.env.REPOSTITCH_SESSION_TTL_MS = badValue;
+      process.env.REPOSTITCH_MAX_BUILDS = badValue;
+      process.env.REPOSTITCH_MAX_CONTACTS = badValue;
+
+      const fallbackDb = new RepoStitchDb({ inMemory: true });
+      expect(fallbackDb.sessionTtlMs).toBe(DEFAULT_SESSION_TTL_MS);
+      expect(fallbackDb.maxBuilds).toBe(DEFAULT_MAX_BUILDS);
+      expect(fallbackDb.maxContacts).toBe(DEFAULT_MAX_CONTACTS);
     }
   });
 });

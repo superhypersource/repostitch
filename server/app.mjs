@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {
+  DEFAULT_SESSION_TTL_MS,
   RepoStitchDb,
   TEMPLATE_LIST,
   hashPasswordScrypt,
@@ -177,6 +178,11 @@ function resolveAuth(headers, db) {
 
   const session = db.data.sessions[token];
   if (!session) return null;
+  if (db.isSessionExpired(session)) {
+    delete db.data.sessions[token];
+    db.save();
+    return null;
+  }
   const user = db.data.users.find((u) => u.id === session.userId);
   if (!user) return null;
   return {
@@ -593,7 +599,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       return apiError(422, 'validation_error', 'Name, valid email, and message are required.');
     }
     const refId = `RS-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-    db.data.contacts.unshift({
+    db.appendContact({
       id: uid('cnt'),
       reference: refId,
       name,
@@ -639,8 +645,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       createdAt: new Date().toISOString(),
     };
     db.data.users.push(user);
+    const nowMs = Date.now();
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
+    db.data.sessions[token] = {
+      userId: user.id,
+      createdAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + (db.sessionTtlMs || DEFAULT_SESSION_TTL_MS)).toISOString(),
+    };
     if (plan !== 'free') {
       db.data.org.plan = plan;
     }
@@ -655,8 +666,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (!user || !verifyPasswordScrypt(password, user.passwordHash)) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
     }
+    const nowMs = Date.now();
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
+    db.data.sessions[token] = {
+      userId: user.id,
+      createdAt: new Date(nowMs).toISOString(),
+      expiresAt: new Date(nowMs + (db.sessionTtlMs || DEFAULT_SESSION_TTL_MS)).toISOString(),
+    };
     db.appendAudit({ actor: email, action: 'user.signed_in', target: email, severity: 'info' });
     return apiJson(200, { token, user: publicUser(user) });
   }
@@ -789,7 +805,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       ? jsonBody.repos.map(String)
       : project.repoSlugs || ['shadcn/ui'];
     const preset = String(jsonBody.preset || project.presetId || 'framer');
-    const build = {
+    const build = db.appendBuild({
       id: uid('bld'),
       project_id: project.id,
       status: 'ready',
@@ -798,8 +814,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       preview_url: `/workspace?project=${encodeURIComponent(project.id)}`,
       duration_ms: 420 + repos.length * 140,
       created_at: new Date().toISOString(),
-    };
-    db.data.builds.unshift(build);
+    });
     project.status = 'live';
     project.repoSlugs = repos;
     project.repos = repos.length;
