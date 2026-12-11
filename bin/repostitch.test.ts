@@ -1,9 +1,12 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
-import { extractZipBuffer, writeConfig } from './repostitch.mjs';
+import { createRequestListener } from '../server/app.mjs';
+import { RepoStitchDb } from '../server/db.mjs';
+import { extractZipBuffer, runStitchCommand, writeConfig } from './repostitch.mjs';
 
 const tempDirs: string[] = [];
 
@@ -107,6 +110,108 @@ describe('repostitch CLI security helpers', () => {
 
         writeConfig({ api_url: 'http://127.0.0.1:8787', token: 'rotated-token' }, configPath);
         expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+      }
+    });
+  });
+
+  describe('atomic staging and stitch rollback', () => {
+    it('leaves pre-existing outDir untouched and cleans up staging dir on failed extraction', async () => {
+      const baseDir = createTempDir('repostitch-stage-fail-');
+      const outDir = path.join(baseDir, 'out');
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(path.join(outDir, 'keep.txt'), 'original-content', 'utf8');
+
+      // Corrupt zip buffer should fail without modifying outDir or leaving staging dirs
+      await expect(extractZipBuffer(Buffer.from('not-a-zip'), outDir)).rejects.toThrow();
+
+      expect(fs.readFileSync(path.join(outDir, 'keep.txt'), 'utf8')).toBe('original-content');
+      const leftover = fs.readdirSync(baseDir).filter((e) => e.startsWith('.repostitch-'));
+      expect(leftover).toEqual([]);
+    });
+
+    it('deletes orphaned project on server and leaves outDir untouched when export fails', async () => {
+      const db = new RepoStitchDb({ inMemory: true });
+      const listener = createRequestListener({ db, serveStatic: false });
+      const server = http.createServer((req, res) => {
+        void listener(req, res);
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Failed to bind test server');
+      }
+      const apiUrl = `http://127.0.0.1:${address.port}`;
+      const baseDir = createTempDir('repostitch-stitch-rollback-');
+      const outDir = path.join(baseDir, 'out');
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(path.join(outDir, 'existing.txt'), 'untouched', 'utf8');
+
+      try {
+        const loginRes = await fetch(`${apiUrl}/api/v1/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+        });
+        const { token } = (await loginRes.json()) as { token: string };
+        const initialProjects = db.data.projects.length;
+        const sentIdempotencyKeys: string[] = [];
+
+        await expect(
+          runStitchCommand({
+            apiUrl,
+            token,
+            name: 'Orphan Test',
+            repos: ['shadcn/ui'],
+            preset: 'framer',
+            outDir,
+            requestFn: async (
+              url: string,
+              tok: string,
+              reqPath: string,
+              options: {
+                method?: string;
+                headers?: Record<string, string>;
+                body?: unknown;
+                binary?: boolean;
+              } = {}
+            ) => {
+              if (options.headers?.['Idempotency-Key']) {
+                sentIdempotencyKeys.push(options.headers['Idempotency-Key']);
+              }
+              if (reqPath.endsWith('/export')) {
+                throw new Error('Simulated export network failure');
+              }
+              const res = await fetch(`${url}${reqPath}`, {
+                method: options.method || 'GET',
+                headers: {
+                  Authorization: `Bearer ${tok}`,
+                  ...(options.headers || {}),
+                  ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+                },
+                body: options.body ? JSON.stringify(options.body) : undefined,
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              return res.json();
+            },
+          })
+        ).rejects.toThrow(/Simulated export network failure/);
+
+        // Deterministic Idempotency-Key headers were sent on both POST calls
+        expect(sentIdempotencyKeys).toHaveLength(2);
+        expect(sentIdempotencyKeys[0]).toMatch(/^stitch-project-/);
+        expect(sentIdempotencyKeys[1]).toMatch(/^stitch-build-/);
+
+        // Orphaned project was deleted on the server
+        expect(db.data.projects.length).toBe(initialProjects);
+        expect(
+          db.data.projects.some((p: { name: string }) => p.name === 'Orphan Test')
+        ).toBe(false);
+
+        // outDir remains completely untouched
+        expect(fs.readFileSync(path.join(outDir, 'existing.txt'), 'utf8')).toBe('untouched');
+        expect(fs.readdirSync(outDir)).toEqual(['existing.txt']);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     });
   });

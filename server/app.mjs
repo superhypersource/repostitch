@@ -143,6 +143,88 @@ function apiJson(status, payload, extraHeaders = {}) {
   };
 }
 
+function getHeader(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) {
+      if (Array.isArray(value)) return String(value[0] || '').trim();
+      return String(value || '').trim();
+    }
+  }
+  return '';
+}
+
+function canonicalizeValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeValue);
+  }
+  if (value && typeof value === 'object') {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) {
+      sorted[key] = canonicalizeValue(value[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+function hashIdempotencyPayload(payload) {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(canonicalizeValue(payload)))
+    .digest('hex');
+}
+
+function getIdempotencyStore(db) {
+  if (!db.data.idempotencyKeys || typeof db.data.idempotencyKeys !== 'object') {
+    db.data.idempotencyKeys = {};
+  }
+  return db.data.idempotencyKeys;
+}
+
+function buildIdempotencyCacheKey(actor, route, idempotencyKey) {
+  return JSON.stringify([actor, route, idempotencyKey]);
+}
+
+function lookupIdempotencyResponse(db, actor, route, idempotencyKey, payload) {
+  if (!idempotencyKey) return null;
+  const store = getIdempotencyStore(db);
+  const cacheKey = buildIdempotencyCacheKey(actor, route, idempotencyKey);
+  const existing = store[cacheKey];
+  if (!existing) return null;
+  const payloadHash = hashIdempotencyPayload(payload);
+  if (existing.payloadHash !== payloadHash) {
+    return apiError(
+      409,
+      'idempotency_conflict',
+      'Idempotency-Key was already used with a different request payload.'
+    );
+  }
+  return {
+    status: existing.status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Idempotency-Replayed': 'true',
+    },
+    body: existing.body,
+  };
+}
+
+function saveIdempotencyResponse(db, actor, route, idempotencyKey, payload, response, meta = {}) {
+  if (!idempotencyKey) return;
+  const store = getIdempotencyStore(db);
+  const cacheKey = buildIdempotencyCacheKey(actor, route, idempotencyKey);
+  store[cacheKey] = {
+    payloadHash: hashIdempotencyPayload(payload),
+    status: response.status,
+    body: response.body,
+    createdAt: new Date().toISOString(),
+    ...meta,
+  };
+  db.save();
+}
+
 function publicUser(user) {
   return {
     id: user.id,
@@ -694,15 +776,30 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         ? jsonBody.repoSlugs
         : [];
     const repoSlugs = rawRepos.map((s) => String(s).trim()).filter(Boolean);
+    const description = String(jsonBody.description || '').trim();
+    const presetId = String(jsonBody.preset || jsonBody.presetId || 'framer');
+    const status = ['draft', 'live', 'archived'].includes(jsonBody.status)
+      ? jsonBody.status
+      : 'draft';
+    const idempotencyKey = getHeader(headers, 'idempotency-key');
+    const idempotencyPayload = { name, repoSlugs, presetId, description, status };
+    const replayed = lookupIdempotencyResponse(
+      db,
+      auth.actor,
+      'POST /v1/projects',
+      idempotencyKey,
+      idempotencyPayload
+    );
+    if (replayed) return replayed;
     const project = {
       id: uid('proj'),
       name,
       slug: slugify(name),
-      description: String(jsonBody.description || '').trim(),
+      description,
       repos: repoSlugs.length,
       repoSlugs,
-      presetId: String(jsonBody.preset || jsonBody.presetId || 'framer'),
-      status: ['draft', 'live', 'archived'].includes(jsonBody.status) ? jsonBody.status : 'draft',
+      presetId,
+      status,
       hue: Math.floor(Math.random() * 360),
       updatedAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
@@ -714,7 +811,17 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       target: project.slug,
       severity: 'info',
     });
-    return apiJson(201, { data: project });
+    const response = apiJson(201, { data: project });
+    saveIdempotencyResponse(
+      db,
+      auth.actor,
+      'POST /v1/projects',
+      idempotencyKey,
+      idempotencyPayload,
+      response,
+      { projectId: project.id }
+    );
+    return response;
   }
 
   const projectMatch = pathname.match(/^\/v1\/projects\/([^/]+)$/);
@@ -765,6 +872,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
       if (idx === -1) return apiError(404, 'not_found', 'Project not found.');
       const [removed] = db.data.projects.splice(idx, 1);
+      const idempotencyStore = getIdempotencyStore(db);
+      for (const [key, entry] of Object.entries(idempotencyStore)) {
+        if (entry?.projectId === removed.id) {
+          delete idempotencyStore[key];
+        }
+      }
       db.appendAudit({
         actor: auth.actor,
         action: 'project.deleted',
@@ -789,6 +902,17 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       ? jsonBody.repos.map(String)
       : project.repoSlugs || ['shadcn/ui'];
     const preset = String(jsonBody.preset || project.presetId || 'framer');
+    const idempotencyKey = getHeader(headers, 'idempotency-key');
+    const stitchRoute = `POST /v1/projects/${project.id}/stitch`;
+    const idempotencyPayload = { projectId: project.id, repos, preset };
+    const replayed = lookupIdempotencyResponse(
+      db,
+      auth.actor,
+      stitchRoute,
+      idempotencyKey,
+      idempotencyPayload
+    );
+    if (replayed) return replayed;
     const build = {
       id: uid('bld'),
       project_id: project.id,
@@ -812,7 +936,17 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       severity: 'info',
     });
     await emitWebhookEvent(db, 'build.ready', { build_id: build.id, project_id: project.id });
-    return apiJson(201, build);
+    const response = apiJson(201, build);
+    saveIdempotencyResponse(
+      db,
+      auth.actor,
+      stitchRoute,
+      idempotencyKey,
+      idempotencyPayload,
+      response,
+      { projectId: project.id, buildId: build.id }
+    );
+    return response;
   }
 
   const buildMatch = pathname.match(/^\/v1\/builds\/([^/]+)$/);

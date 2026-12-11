@@ -227,6 +227,7 @@ export function createSeedState() {
     ],
     contacts: [],
     webhooks: [],
+    idempotencyKeys: {},
   };
 }
 

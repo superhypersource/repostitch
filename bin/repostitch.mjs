@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -118,10 +119,127 @@ export async function extractZipBuffer(buffer, outDir) {
     filesToWrite.push({ dest, entry });
   }
 
-  fs.mkdirSync(resolvedRoot, { recursive: true });
-  for (const { dest, entry } of filesToWrite) {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, await entry.async('nodebuffer'));
+  const parentDir = path.dirname(resolvedRoot);
+  fs.mkdirSync(parentDir, { recursive: true });
+  const stagingDir = fs.mkdtempSync(path.join(parentDir, '.repostitch-stage-'));
+  const backupDir = path.join(parentDir, `.repostitch-backup-${process.pid}-${Date.now()}`);
+  let movedExistingToBackup = false;
+
+  try {
+    for (const { dest, entry } of filesToWrite) {
+      const rel = path.relative(resolvedRoot, dest);
+      const stagedDest = path.join(stagingDir, rel);
+      fs.mkdirSync(path.dirname(stagedDest), { recursive: true });
+      fs.writeFileSync(stagedDest, await entry.async('nodebuffer'));
+    }
+
+    if (fs.existsSync(resolvedRoot)) {
+      fs.renameSync(resolvedRoot, backupDir);
+      movedExistingToBackup = true;
+    }
+    fs.renameSync(stagingDir, resolvedRoot);
+    if (movedExistingToBackup) {
+      fs.rmSync(backupDir, { recursive: true, force: true });
+    }
+  } catch (err) {
+    if (movedExistingToBackup && fs.existsSync(backupDir)) {
+      try {
+        fs.renameSync(backupDir, resolvedRoot);
+      } catch {
+        // Best-effort restore
+      }
+    }
+    throw err;
+  } finally {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+  }
+}
+
+export function computeStitchIdempotencyKey({ name, repos, preset, prompt, outDir }) {
+  return crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify({
+        name,
+        repos,
+        preset,
+        prompt,
+        outDir: path.resolve(outDir),
+      })
+    )
+    .digest('hex')
+    .slice(0, 32);
+}
+
+export async function runStitchCommand({
+  apiUrl,
+  token,
+  name = 'CLI Stitch',
+  repos = ['shadcn/ui', 'open-webui'],
+  preset = 'framer',
+  prompt = '',
+  outDir = './repostitch-out',
+  idempotencyKey,
+  requestFn = apiRequest,
+  extractFn = extractZipBuffer,
+}) {
+  const baseKey =
+    idempotencyKey || computeStitchIdempotencyKey({ name, repos, preset, prompt, outDir });
+  let createdProjectId = null;
+
+  try {
+    const created = await requestFn(apiUrl, token, '/api/v1/projects', {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': `stitch-project-${baseKey}`,
+      },
+      body: {
+        name,
+        repos,
+        preset,
+        description: prompt,
+      },
+    });
+    createdProjectId = created.data.id;
+
+    const build = await requestFn(
+      apiUrl,
+      token,
+      `/api/v1/projects/${encodeURIComponent(created.data.id)}/stitch`,
+      {
+        method: 'POST',
+        headers: {
+          'Idempotency-Key': `stitch-build-${created.data.id}-${baseKey}`,
+        },
+        body: {
+          repos: created.data.repoSlugs,
+          preset: created.data.presetId,
+        },
+      }
+    );
+
+    const zipBuf = await requestFn(
+      apiUrl,
+      token,
+      `/api/v1/builds/${encodeURIComponent(build.id)}/export`,
+      { binary: true }
+    );
+    await extractFn(zipBuf, outDir);
+    return { project: created.data, build, outDir };
+  } catch (err) {
+    if (createdProjectId) {
+      try {
+        await requestFn(
+          apiUrl,
+          token,
+          `/api/v1/projects/${encodeURIComponent(createdProjectId)}`,
+          { method: 'DELETE' }
+        );
+      } catch {
+        // Best-effort cleanup of orphaned project; preserve original error
+      }
+    }
+    throw err;
   }
 }
 
@@ -218,39 +336,21 @@ async function main() {
     }
 
     if (cmd === 'stitch') {
-      const created = await apiRequest(apiUrl, token, '/api/v1/projects', {
-        method: 'POST',
-        body: {
-          name: flags.name || 'CLI Stitch',
-          repos: flags.repo.length ? flags.repo : ['shadcn/ui', 'open-webui'],
-          preset: flags.preset || config.default_preset || 'framer',
-          description: flags.prompt || '',
-        },
-      });
-      const build = await apiRequest(
-        apiUrl,
-        token,
-        `/api/v1/projects/${encodeURIComponent(created.data.id)}/stitch`,
-        {
-          method: 'POST',
-          body: {
-            repos: created.data.repoSlugs,
-            preset: created.data.presetId,
-          },
-        }
-      );
       const outDir = flags.out || flags.output || config.output_dir || './repostitch-out';
-      const zipBuf = await apiRequest(
+      const result = await runStitchCommand({
         apiUrl,
         token,
-        `/api/v1/builds/${encodeURIComponent(build.id)}/export`,
-        { binary: true }
-      );
-      await extractZipBuffer(zipBuf, outDir);
+        name: flags.name || 'CLI Stitch',
+        repos: flags.repo.length ? flags.repo : ['shadcn/ui', 'open-webui'],
+        preset: flags.preset || config.default_preset || 'framer',
+        prompt: flags.prompt || '',
+        outDir,
+        idempotencyKey: flags['idempotency-key'],
+      });
       if (asJson) {
-        console.log(JSON.stringify({ project: created.data, build, outDir }, null, 2));
+        console.log(JSON.stringify(result, null, 2));
       } else {
-        console.log(`Stitched ${created.data.id} -> ${outDir}`);
+        console.log(`Stitched ${result.project.id} -> ${result.outDir}`);
       }
       return;
     }

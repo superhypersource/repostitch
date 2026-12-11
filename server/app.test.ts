@@ -771,3 +771,159 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
     }
   });
 });
+
+describe('Idempotency-Key support on POST /v1/projects and POST /v1/projects/:id/stitch', () => {
+  it('deduplicates retried project creation and stitch builds, emits one webhook, and rejects payload mismatches with 409', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    // Register a dry-run webhook for build.ready
+    await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/webhooks',
+        headers: authHeaders,
+        body: JSON.stringify({
+          url: 'https://hooks.example.com/idempotent-test',
+          events: ['build.ready'],
+          dryRun: true,
+        }),
+      },
+      db
+    );
+
+    const projectsBefore = db.data.projects.length;
+    const auditBeforeProject = db.data.audit.length;
+
+    // 1. POST /v1/projects with Idempotency-Key twice
+    const projPayload = JSON.stringify({
+      name: 'Idempotent App',
+      repos: ['shadcn/ui', 'open-webui'],
+      preset: 'framer',
+    });
+    const proj1 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: { ...authHeaders, 'Idempotency-Key': 'key-proj-1' },
+        body: projPayload,
+      },
+      db
+    );
+    expect(proj1.status).toBe(201);
+    const proj1Data = JSON.parse(proj1.body as string).data;
+
+    const proj2 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: { ...authHeaders, 'Idempotency-Key': 'key-proj-1' },
+        body: projPayload,
+      },
+      db
+    );
+    expect(proj2.status).toBe(201);
+    expect(JSON.parse(proj2.body as string).data.id).toBe(proj1Data.id);
+    expect(db.data.projects.length).toBe(projectsBefore + 1);
+    expect(db.data.audit.length).toBe(auditBeforeProject + 1);
+
+    // 2. Payload mismatch with same Idempotency-Key returns 409
+    const projConflict = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: { ...authHeaders, 'Idempotency-Key': 'key-proj-1' },
+        body: JSON.stringify({
+          name: 'Different App Name',
+          repos: ['shadcn/ui'],
+          preset: 'framer',
+        }),
+      },
+      db
+    );
+    expect(projConflict.status).toBe(409);
+    expect(JSON.parse(projConflict.body as string).error.code).toBe('idempotency_conflict');
+
+    // 3. Different actor with the same Idempotency-Key is isolated
+    const apiKeyRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/api-keys',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'OtherActor', scopes: ['projects:write', 'stitch:run'] }),
+      },
+      db
+    );
+    const otherToken = JSON.parse(apiKeyRes.body as string).token;
+    const projOtherActor = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${otherToken}`, 'Idempotency-Key': 'key-proj-1' },
+        body: projPayload,
+      },
+      db
+    );
+    expect(projOtherActor.status).toBe(201);
+    expect(JSON.parse(projOtherActor.body as string).data.id).not.toBe(proj1Data.id);
+
+    // 4. POST /v1/projects/:id/stitch with Idempotency-Key twice
+    const buildsBefore = db.data.builds.length;
+    const auditBeforeStitch = db.data.audit.length;
+    const stitchPayload = JSON.stringify({ repos: ['shadcn/ui', 'open-webui'], preset: 'framer' });
+
+    const stitch1 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${proj1Data.id}/stitch`,
+        headers: { ...authHeaders, 'Idempotency-Key': 'key-stitch-1' },
+        body: stitchPayload,
+      },
+      db
+    );
+    expect(stitch1.status).toBe(201);
+    const build1 = JSON.parse(stitch1.body as string);
+    const firstDeliveryAt = db.data.webhooks[0].lastDeliveryAt;
+    expect(firstDeliveryAt).toBeTruthy();
+
+    // Wait 5ms so a second webhook delivery would have a different timestamp
+    await new Promise((r) => setTimeout(r, 5));
+
+    const stitch2 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${proj1Data.id}/stitch`,
+        headers: { ...authHeaders, 'Idempotency-Key': 'key-stitch-1' },
+        body: stitchPayload,
+      },
+      db
+    );
+    expect(stitch2.status).toBe(201);
+    expect(JSON.parse(stitch2.body as string).id).toBe(build1.id);
+    expect(db.data.builds.length).toBe(buildsBefore + 1);
+    expect(db.data.audit.length).toBe(auditBeforeStitch + 1);
+    expect(db.data.webhooks[0].lastDeliveryAt).toBe(firstDeliveryAt);
+
+    // 5. Payload mismatch on stitch returns 409
+    const stitchConflict = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${proj1Data.id}/stitch`,
+        headers: { ...authHeaders, 'Idempotency-Key': 'key-stitch-1' },
+        body: JSON.stringify({ repos: ['radix-ui'], preset: 'obsidian' }),
+      },
+      db
+    );
+    expect(stitchConflict.status).toBe(409);
+    expect(JSON.parse(stitchConflict.body as string).error.code).toBe('idempotency_conflict');
+  });
+});
