@@ -1328,7 +1328,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     set({ isSynthesizing: true, swarmSteps: [] });
     get().appendLog(
       'info',
-      `[swarm] Starting Scout → Architect → Inventor → Tom/Jerry Retaker (${modelDesc})...`
+      `[build] Starting Scout → Architect → Builder → Reviewer (${modelDesc})...`
     );
 
     try {
@@ -1374,7 +1374,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
+          `✓ Generated "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} revisions` : ''})`
         );
       }
     } catch (err) {
@@ -1460,7 +1460,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
+          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} quality revisions` : ''})`
         );
       }
     } catch (err) {

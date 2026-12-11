@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RepoStitchLogo } from '../components/Logo';
+import { AccountAvatarControl } from '../components/layout/AccountAvatarControl';
+import { AiProviderButton } from '../components/layout/AiProviderButton';
 import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
@@ -34,16 +36,10 @@ export function WorkspacePage() {
     setViewMode,
     webContainerStatus,
     webContainerPhase,
-    githubUser,
-    geminiApiKey,
-    openRouterApiKey,
-    llmProvider,
     isSynthesizing,
     isGeneratingDesign,
     autoStitch,
     openExportModal,
-    openGitHubModal,
-    openGeminiModal,
     openBriefModal,
     hydrateGitHubSession,
     bootWebContainer,
@@ -60,16 +56,10 @@ export function WorkspacePage() {
       setViewMode: s.setViewMode,
       webContainerStatus: s.webContainerStatus,
       webContainerPhase: s.webContainerPhase,
-      githubUser: s.githubUser,
-      geminiApiKey: s.geminiApiKey,
-      openRouterApiKey: s.openRouterApiKey,
-      llmProvider: s.llmProvider,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
       autoStitch: s.autoStitch,
       openExportModal: s.openExportModal,
-      openGitHubModal: s.openGitHubModal,
-      openGeminiModal: s.openGeminiModal,
       openBriefModal: s.openBriefModal,
       hydrateGitHubSession: s.hydrateGitHubSession,
       bootWebContainer: s.bootWebContainer,
@@ -77,9 +67,6 @@ export function WorkspacePage() {
       restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
     }))
   );
-
-  const hasActiveAiKey =
-    llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
 
   useEffect(() => {
     void hydrateGitHubSession();
@@ -139,9 +126,9 @@ export function WorkspacePage() {
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
       {/* Top Toolbar (48px height) */}
-      <header className="h-12 shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-gutter-md flex items-center justify-between gap-gutter-md z-30">
+      <header className="h-12 shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 flex items-center justify-between gap-2 z-30">
         {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
-        <div className="flex items-center gap-gutter-sm min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <Link
             to="/"
             aria-label="RepoStitch Home"
@@ -155,12 +142,12 @@ export function WorkspacePage() {
             value={projectTitle}
             onChange={(e) => setProjectTitle(e.target.value)}
             aria-label="Project title"
-            className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-2 py-1 font-label text-label-lg text-on-background focus:outline-none focus:ring-0 w-44 sm:w-48 truncate"
+            className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 py-1 font-label text-label-lg text-on-background focus:outline-none focus:ring-0 w-36 sm:w-40 truncate"
           />
 
           <span
             role="status"
-            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface shrink-0"
+            className="hidden xl:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface shrink-0 whitespace-nowrap"
           >
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${
@@ -214,22 +201,9 @@ export function WorkspacePage() {
           })}
         </div>
 
-        {/* Right: AI Provider Key, Product Brief, Auto-Stitch UI, Share / Export, GitHub Avatar */}
+        {/* Right: AI Provider Key, Product Brief, Auto-Stitch UI, Share / Export, Account / GitHub */}
         <div className="flex items-center gap-gutter-sm shrink-0">
-          <button
-            type="button"
-            onClick={openGeminiModal}
-            title="Configure Gemini or OpenRouter (Nemotron) API Key"
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
-              aria-hidden="true"
-            />
-            <span className="hidden md:inline">
-              {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
-            </span>
-          </button>
+          <AiProviderButton variant="workspace" />
 
           <button
             type="button"
@@ -282,23 +256,7 @@ export function WorkspacePage() {
             <span className="hidden sm:inline">Share / Export</span>
           </button>
 
-          <button
-            type="button"
-            onClick={openGitHubModal}
-            aria-label={githubUser ? `GitHub: @${githubUser.login}` : 'Connect GitHub'}
-            title={githubUser ? `Connected as @${githubUser.login}` : 'Connect GitHub PAT'}
-            className="w-7 h-7 rounded-full bg-surface-elevated border border-outline-strong flex items-center justify-center font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-state-change overflow-hidden"
-          >
-            {githubUser ? (
-              <img
-                src={githubUser.avatarUrl}
-                alt={githubUser.login}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              'AK'
-            )}
-          </button>
+          <AccountAvatarControl variant="workspace" />
         </div>
       </header>
 

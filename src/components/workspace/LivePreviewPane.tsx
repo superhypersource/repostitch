@@ -1,4 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  buildReplayFrames,
+  formatStyleGuideName,
+  getBuildStageDisplayName,
+  PREVIEW_COPY,
+  sanitizeBuildLogText,
+} from '../../content/uiCopy';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import { injectGuaranteedBaseStyles } from '../../services/generativeUiEngine';
 import { formatProviderModelBadge } from '../../services/llmProvider';
@@ -197,58 +204,8 @@ export function LivePreviewPane() {
   };
 
   const replayFrames = useMemo(() => {
-    const isMobileFrame = surfaceMode === 'mobile';
     const primarySlug = workspaceRepos[0]?.slug.split('/').pop() || 'core';
-    return [
-      {
-        stageLabel: 'Scout · Mapping repo capabilities & routes',
-        box: isMobileFrame
-          ? { left: '26%', top: '12%', width: '48%', height: '22%', dims: '356 × 132' }
-          : { left: '6%', top: '10%', width: '88%', height: '26%', dims: '960 × 184' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '22%', y: '18%', note: `AST ${primarySlug}` },
-          { name: 'Architect', color: '#8B5CF6', x: '72%', y: '15%', note: 'Grid tokens' },
-          { name: 'Inventor', color: '#10B981', x: '45%', y: '68%', note: 'Copy queue' },
-          { name: 'Jerry', color: '#F59E0B', x: '80%', y: '74%', note: 'Standby' },
-        ],
-      },
-      {
-        stageLabel: 'Architect · Locking OpenDesign spacing & card grid',
-        box: isMobileFrame
-          ? { left: '26%', top: '34%', width: '48%', height: '32%', dims: '356 × 224' }
-          : { left: '6%', top: '36%', width: '88%', height: '30%', dims: '880 × 248' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '16%', y: '44%', note: `${workspaceRepos.length} stacks` },
-          { name: 'Architect', color: '#8B5CF6', x: '54%', y: '40%', note: '1px borders' },
-          { name: 'Inventor', color: '#10B981', x: '74%', y: '48%', note: `Wire ${surfaceMode}` },
-          { name: 'Jerry', color: '#F59E0B', x: '34%', y: '78%', note: 'Audit JSX' },
-        ],
-      },
-      {
-        stageLabel: 'Inventor · Wiring interactive handlers & live telemetry',
-        box: isMobileFrame
-          ? { left: '26%', top: '52%', width: '48%', height: '34%', dims: '356 × 260' }
-          : { left: '12%', top: '54%', width: '78%', height: '34%', dims: '820 × 220' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '24%', y: '62%', note: 'Routes bound' },
-          { name: 'Architect', color: '#8B5CF6', x: '66%', y: '30%', note: 'Contrast OK' },
-          { name: 'Inventor', color: '#10B981', x: '48%', y: '64%', note: 'JS events ✓' },
-          { name: 'Jerry', color: '#F59E0B', x: '78%', y: '70%', note: 'Retake pass' },
-        ],
-      },
-      {
-        stageLabel: 'Jerry · Retake pass complete — handing off live UI',
-        box: isMobileFrame
-          ? { left: '24%', top: '8%', width: '52%', height: '84%', dims: '356 × 560 ✓' }
-          : { left: '4%', top: '8%', width: '92%', height: '84%', dims: '100% × Auto ✓' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '14%', y: '20%', note: 'Synced ✓' },
-          { name: 'Architect', color: '#8B5CF6', x: '82%', y: '22%', note: 'Tokens ✓' },
-          { name: 'Inventor', color: '#10B981', x: '28%', y: '80%', note: 'Interactive ✓' },
-          { name: 'Jerry', color: '#F59E0B', x: '68%', y: '82%', note: '0 leaks ✓' },
-        ],
-      },
-    ];
+    return buildReplayFrames(surfaceMode, primarySlug, workspaceRepos.length);
   }, [surfaceMode, workspaceRepos]);
 
   const currentReplayFrame = replayFrames[Math.min(replayStep, replayFrames.length - 1)];
@@ -491,7 +448,7 @@ export function LivePreviewPane() {
         </div>
 
         {/* Design System Preset Selector */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <select
             aria-label="Select Design System Preset"
             value={designPresetId}
@@ -513,8 +470,8 @@ export function LivePreviewPane() {
               setIsArchitectureOpen(false);
             }}
             aria-expanded={isContractOpen}
-            title="Inspect OpenDesign System Contract"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            title={PREVIEW_COPY.toolbar.styleGuideTitle}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] whitespace-nowrap transition-colors ${
               isContractOpen
                 ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
@@ -523,7 +480,7 @@ export function LivePreviewPane() {
             <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
               palette
             </span>
-            <span>Contract</span>
+            <span>{PREVIEW_COPY.toolbar.styleGuide}</span>
           </button>
 
           <button
@@ -534,8 +491,8 @@ export function LivePreviewPane() {
               setIsArchitectureOpen(false);
             }}
             aria-expanded={isDossierOpen}
-            title="Inspect 4-Zone Architecture & Dense Repo Dossier"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            title={PREVIEW_COPY.toolbar.architectureTitle}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] whitespace-nowrap transition-colors ${
               isDossierOpen
                 ? 'bg-secondary/15 border-secondary/60 text-secondary'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
@@ -544,7 +501,7 @@ export function LivePreviewPane() {
             <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
               account_tree
             </span>
-            <span>4-Zone</span>
+            <span>{PREVIEW_COPY.toolbar.architecture}</span>
           </button>
 
           <button
@@ -555,8 +512,8 @@ export function LivePreviewPane() {
               setIsDossierOpen(false);
             }}
             aria-expanded={isArchitectureOpen}
-            title="Inspect Live Project File Tree, Repo Wiring & Shipping Checklist"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            title={PREVIEW_COPY.toolbar.filesExportTitle}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] whitespace-nowrap transition-colors ${
               isArchitectureOpen
                 ? 'bg-success/15 border-success/60 text-success'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
@@ -565,7 +522,7 @@ export function LivePreviewPane() {
             <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
               folder_code
             </span>
-            <span>Arch / Ship</span>
+            <span>{PREVIEW_COPY.toolbar.filesExport}</span>
           </button>
 
           <button
@@ -573,7 +530,7 @@ export function LivePreviewPane() {
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateDesign()}
             title="Generate bespoke interactive UI for current surface"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] whitespace-nowrap text-secondary hover:border-secondary transition-colors disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
               auto_fix_high
@@ -586,7 +543,7 @@ export function LivePreviewPane() {
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateAllSelectedScreens()}
             title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] whitespace-nowrap text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
           >
             <span>Build All ({productBrief.selectedScreens.length})</span>
           </button>
@@ -625,7 +582,10 @@ export function LivePreviewPane() {
             )}
             {totalRetakes > 0 && (
               <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
-                {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
+                {totalRetakes}{' '}
+                {totalRetakes === 1
+                  ? PREVIEW_COPY.actions.revisionSingular
+                  : PREVIEW_COPY.actions.revisionPlural}
               </span>
             )}
             <span className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0" aria-hidden="true">
@@ -677,7 +637,7 @@ export function LivePreviewPane() {
                 }
               }}
               aria-pressed={swarmReplayActive}
-              title="Toggle multiplayer agent cursor rebuild replay over preview"
+              title={PREVIEW_COPY.actions.buildReplayTitle}
               className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
                 swarmReplayActive
                   ? 'bg-secondary/20 border-secondary text-secondary'
@@ -687,16 +647,16 @@ export function LivePreviewPane() {
               <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
                 {swarmReplayActive ? 'stop_circle' : 'replay'}
               </span>
-              <span>Swarm Replay</span>
+              <span>{PREVIEW_COPY.actions.buildReplay}</span>
             </button>
             <button
               type="button"
               disabled={isSynthesizing}
               onClick={() => void inventProduct()}
-              title="Re-synthesize product blueprint"
+              title={PREVIEW_COPY.actions.regenerateTitle}
               className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
             >
-              {isSynthesizing ? '...' : 'Invent'}
+              {isSynthesizing ? '...' : PREVIEW_COPY.actions.regenerate}
             </button>
           </div>
         </div>
@@ -720,11 +680,11 @@ export function LivePreviewPane() {
               ))}
             </div>
 
-            {/* 4-Zone Business Architecture Compact View */}
+            {/* App Architecture Compact View */}
             <div className="pt-2 border-t border-outline/70 space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[10px] uppercase tracking-wider text-secondary">
-                  4-Zone Business Architecture
+                  {PREVIEW_COPY.drawers.appArchitectureTitle}
                 </span>
                 <button
                   type="button"
@@ -734,7 +694,7 @@ export function LivePreviewPane() {
                   }}
                   className="font-mono text-[10px] text-secondary hover:underline"
                 >
-                  Open Full Dossier →
+                  {PREVIEW_COPY.drawers.openFullArchitectureCta}
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -760,22 +720,22 @@ export function LivePreviewPane() {
                       {zone.item.title}
                     </div>
                     <div className="font-mono text-[10px] text-on-surface-muted truncate">
-                      {zone.item.summary}
+                      {sanitizeBuildLogText(zone.item.summary)}
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Live Goal-Retaker Swarm Timeline */}
+            {/* Build Activity Log */}
             {activeSwarmLog.length > 0 && (
               <div className="pt-2 border-t border-outline/70 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
-                    Goal-Retaker Swarm Log
+                    {PREVIEW_COPY.drawers.buildActivityLogTitle}
                   </span>
                   <span className="font-mono text-[10px] text-secondary">
-                    Scout → Architect → Inventor → Retaker
+                    {PREVIEW_COPY.drawers.buildPipelineSteps}
                   </span>
                 </div>
                 <div className="space-y-1">
@@ -791,26 +751,28 @@ export function LivePreviewPane() {
                             : 'text-success shrink-0'
                         }
                       >
-                        [{step.agentName}]
+                        [{getBuildStageDisplayName(step.stage, step.agentName)}]
                       </span>
-                      <span className="text-on-surface-muted flex-1">{step.summary}</span>
+                      <span className="text-on-surface-muted flex-1">
+                        {sanitizeBuildLogText(step.summary)}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Retake Improvements */}
+            {/* Quality Improvements */}
             {((productBlueprint.retakeImprovements?.length ?? 0) > 0 ||
               (activeVersion?.retakeNotes?.length ?? 0) > 0) && (
               <div className="pt-1.5 border-t border-outline/70 space-y-1">
                 <span className="font-mono text-[10px] uppercase tracking-wider text-warning">
-                  Tom / Jerry Retake Improvements
+                  {PREVIEW_COPY.drawers.qualityImprovementsTitle}
                 </span>
                 {[...(productBlueprint.retakeImprovements ?? []), ...(activeVersion?.retakeNotes ?? [])].map(
                   (note, idx) => (
                     <div key={idx} className="font-mono text-[11px] text-on-surface-muted">
-                      • {note}
+                      • {sanitizeBuildLogText(note)}
                     </div>
                   )
                 )}
@@ -819,13 +781,13 @@ export function LivePreviewPane() {
           </div>
         )}
 
-        {/* OpenDesign Contract Drawer */}
+        {/* Style Guide Drawer */}
         {isContractOpen && (
           <div className="px-3 pb-3 pt-2 border-t border-outline bg-surface-muted/90 space-y-2.5 text-xs max-h-64 overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-label text-label-md text-on-background truncate">
-                  {designContract.name}
+                  {formatStyleGuideName(designContract.name)}
                 </div>
                 <div className="font-mono text-[11px] text-on-surface-muted truncate">
                   {designContract.aesthetic}
@@ -836,7 +798,7 @@ export function LivePreviewPane() {
                 onClick={() => void handleCopyContract()}
                 className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
               >
-                {copiedContract ? 'Copied!' : 'Copy Contract JSON'}
+                {copiedContract ? 'Copied!' : PREVIEW_COPY.drawers.styleGuideCopyButton}
               </button>
             </div>
 
@@ -856,7 +818,7 @@ export function LivePreviewPane() {
               ))}
             </div>
 
-            {/* Typography & Surface Contracts */}
+            {/* Typography & Surface Guidelines */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="p-2 rounded bg-surface border border-outline space-y-1">
                 <div className="font-mono text-[10px] text-secondary uppercase">Typography Scale</div>
@@ -874,7 +836,7 @@ export function LivePreviewPane() {
 
             <div className="p-2 rounded bg-surface border border-outline space-y-1">
               <div className="font-mono text-[10px] text-secondary uppercase">
-                Surface Contract ({surfaceMode})
+                {PREVIEW_COPY.drawers.surfaceGuidelinesLabel} ({surfaceMode})
               </div>
               <div className="font-mono text-[11px] text-on-surface">
                 {designContract.surfaceContracts[surfaceMode]}
@@ -883,13 +845,13 @@ export function LivePreviewPane() {
           </div>
         )}
 
-        {/* 4-Zone Business Architecture & SlashGraph Dense Dossier Drawer */}
+        {/* App Architecture & Repository Summary Drawer */}
         {isDossierOpen && (
           <div className="px-3 pb-3 pt-2 border-t border-outline bg-surface-muted/90 space-y-3 text-xs max-h-72 overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-label text-label-md text-on-background truncate">
-                  4-Zone Business Architecture &amp; Dense Repo Dossier
+                  {PREVIEW_COPY.drawers.architectureDrawerTitle}
                 </div>
                 <div className="font-mono text-[11px] text-on-surface-muted truncate">
                   Routes, schemas, env vars &amp; URL context (~
@@ -901,11 +863,11 @@ export function LivePreviewPane() {
                 onClick={() => void handleCopyDossier()}
                 className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
               >
-                {copiedDossier ? 'Copied!' : 'Copy Dossier'}
+                {copiedDossier ? 'Copied!' : PREVIEW_COPY.drawers.architectureCopyButton}
               </button>
             </div>
 
-            {/* 4-Zone Architecture Grid */}
+            {/* App Architecture Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {[
                 {
@@ -935,7 +897,9 @@ export function LivePreviewPane() {
                   </div>
                   <div className="font-mono text-[10px] space-y-1">
                     <div className="text-on-surface font-medium">{zone.item.title}</div>
-                    <div className="text-on-surface-muted leading-snug">{zone.item.summary}</div>
+                    <div className="text-on-surface-muted leading-snug">
+                      {sanitizeBuildLogText(zone.item.summary)}
+                    </div>
                     {zone.item.repos.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-0.5">
                         {zone.item.repos.slice(0, 4).map((slug) => (
@@ -955,7 +919,7 @@ export function LivePreviewPane() {
                             key={`${cap}-${idx}`}
                             className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline text-secondary"
                           >
-                            {cap}
+                            {sanitizeBuildLogText(cap)}
                           </span>
                         ))}
                       </div>
@@ -965,10 +929,10 @@ export function LivePreviewPane() {
               ))}
             </div>
 
-            {/* Per-Repo Dense Dossiers */}
+            {/* Per-Repo Summaries */}
             <div className="space-y-1.5">
               <div className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
-                Extracted Repo Dossiers ({repoDossiers.length})
+                {PREVIEW_COPY.drawers.repoSummariesHeading} ({repoDossiers.length})
               </div>
               <div className="grid grid-cols-1 gap-1.5">
                 {repoDossiers.map(({ repo, dossier }) => (
@@ -1181,10 +1145,10 @@ export function LivePreviewPane() {
               className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
             />
 
-            {/* Optional Swarm Build Replay Multiplayer Cursor Overlay */}
+            {/* Optional Build Replay Cursor Overlay */}
             {swarmReplayActive && currentReplayFrame && (
               <div
-                aria-label="Swarm Build Replay Overlay"
+                aria-label={PREVIEW_COPY.replayOverlayAriaLabel}
                 className="absolute inset-0 z-20 pointer-events-none overflow-hidden bg-background/15"
               >
                 {/* Animated Section Blueprint Wireframe Box with W x H callout */}

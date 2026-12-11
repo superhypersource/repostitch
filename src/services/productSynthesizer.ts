@@ -661,7 +661,7 @@ export async function synthesizeProductBlueprint(params: {
     'architect',
     'Architect',
     'done',
-    `Locked 4-Zone Architecture + ${contract.name} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`
+    `Locked App Architecture + ${contract.name.replace(/\s*OpenDesign\s+Contract$/i, ' Style Guide')} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`
   );
 
   // STAGE 3: INVENTOR
@@ -820,7 +820,7 @@ Return ONLY valid JSON matching this exact schema:
 
   recordStep(
     'inventor',
-    'Inventor',
+    'Builder',
     synthesisError ? 'retake' : 'done',
     synthesisError
       ? `LLM call failed (${synthesisError}) — used Local Project Architect for "${draftBlueprint.productName}"`
@@ -833,14 +833,14 @@ Return ONLY valid JSON matching this exact schema:
         })`
   );
 
-  // STAGE 4: TOM & JERRY RETAIKER QUALITY PASS
+  // STAGE 4: QUALITY REVIEW PASS
   const audited = runTomJerryBlueprintRetake(draftBlueprint, contexts);
   recordStep(
     'retaker',
-    'Tom/Jerry Retaker',
+    'Reviewer',
     audited.retakeCount > 0 ? 'retake' : 'done',
     audited.retakeCount > 0
-      ? `Completed ${audited.retakeCount} retake ${audited.retakeCount === 1 ? 'fix' : 'fixes'}: ${audited.improvements[0]}`
+      ? `Completed ${audited.retakeCount} quality ${audited.retakeCount === 1 ? 'fix' : 'fixes'}: ${audited.improvements[0]}`
       : 'Quality check passed (100% repo coverage, 0 placeholders)'
   );
 

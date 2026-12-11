@@ -8,6 +8,7 @@ import {
 } from '../../services/sheetImporter';
 import type { ExternalContextUrl } from '../../types/repostitch';
 import { useShallow } from 'zustand/react/shallow';
+import { IMPORT_MODAL_COPY } from '../../content/uiCopy';
 import { useStitchStore } from '../../store/useStitchStore';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
@@ -463,11 +464,11 @@ export function ImportSheetModal() {
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-md text-on-surface">
-                  Detected Web / OpenAPI / Spec URLs ({selectedWebUrls.size} of{' '}
-                  {extractedWebUrls.length} bridged)
+                  {IMPORT_MODAL_COPY.detectedUrlsHeading} ({selectedWebUrls.size} of{' '}
+                  {extractedWebUrls.length} selected)
                 </span>
                 <span className="font-mono text-[11px] text-secondary">
-                  SLASH URL Bridge
+                  {IMPORT_MODAL_COPY.externalSpecLinksBadge}
                 </span>
               </div>
               <div className="max-h-36 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
