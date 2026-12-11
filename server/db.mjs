@@ -189,7 +189,7 @@ export function createSeedState() {
         id: 'key_1',
         name: 'CI / GitHub Actions',
         prefix: 'rsk_live_7f2a',
-        tokenHash: crypto.createHash('sha256').update('rsk_live_demo_ci_token').digest('hex'),
+        tokenHash: hashPasswordScrypt('rsk_live_demo_ci_token'),
         scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
         createdAt: daysAgo(40),
         lastUsedAt: daysAgo(0.5),
@@ -697,8 +697,11 @@ export class RepoStitchDb {
   }
 
   authenticateApiKey(rawToken) {
-    const hash = crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
-    const apiKey = this.#data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
+    const token = String(rawToken || '');
+    if (!token) return null;
+    const apiKey = this.#data.apiKeys.find(
+      (k) => !k.revoked && verifyPasswordScrypt(token, k.tokenHash)
+    );
     if (!apiKey) return null;
     apiKey.lastUsedAt = nowIso();
     this.save();
@@ -719,7 +722,7 @@ export class RepoStitchDb {
       id: uid('key'),
       name: cleanName,
       prefix: `${rawToken.slice(0, 14)}…`,
-      tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      tokenHash: hashPasswordScrypt(rawToken),
       scopes: resolvedScopes,
       createdAt: nowIso(),
       lastUsedAt: null,

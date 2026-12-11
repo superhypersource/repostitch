@@ -1071,4 +1071,31 @@ describe('RepoStitchDb encapsulation, slug uniqueness, and schema validation', (
       (frozenView.projects as unknown[]).push({ id: 'mutated' });
     }).toThrow(TypeError);
   });
+
+  it('hashes API keys with salted scrypt and authenticates or revokes them properly', () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const { data: created, token } = db.createApiKey({
+      name: 'CI Deploy Key',
+      scopes: ['projects:read'],
+    });
+
+    const stored = db.getSnapshot().apiKeys.find((k: { id: string }) => k.id === created.id);
+    expect(stored).toBeDefined();
+    // Salted scrypt format: 32-hex-char salt + ':' + 128-hex-char derived key
+    expect(stored.tokenHash).toMatch(/^[a-f0-9]{32}:[a-f0-9]{128}$/);
+
+    // Valid token authenticates and strips tokenHash
+    const authed = db.authenticateApiKey(token);
+    expect(authed).toBeTruthy();
+    expect(authed.id).toBe(created.id);
+    expect(authed.tokenHash).toBeUndefined();
+
+    // Invalid or empty tokens fail authentication
+    expect(db.authenticateApiKey('rsk_live_invalid_token')).toBeNull();
+    expect(db.authenticateApiKey('')).toBeNull();
+
+    // Revoked token no longer authenticates
+    db.revokeApiKey(created.id);
+    expect(db.authenticateApiKey(token)).toBeNull();
+  });
 });
