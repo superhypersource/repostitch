@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Dialog } from '../../design-system';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -34,17 +35,6 @@ export function ConnectGitHubModal() {
     }
   }, [isGitHubModalOpen, githubToken]);
 
-  useEffect(() => {
-    if (!isGitHubModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeGitHubModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isGitHubModalOpen, closeGitHubModal]);
-
-  if (!isGitHubModalOpen) return null;
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -66,46 +56,31 @@ export function ConnectGitHubModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeGitHubModal();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="connect-github-title"
-        className="w-full max-w-[520px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] flex flex-col overflow-hidden"
-      >
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-              <GitHubIcon className="w-4 h-4 text-on-surface" />
-            </span>
-            <div>
-              <h1 id="connect-github-title" className="font-headline text-title-md text-on-background">
-                Connect GitHub
-              </h1>
-              <p className="font-mono text-mono-sm text-on-surface-muted">
-                Private repos · 5,000 req/hr API quota
-              </p>
-            </div>
+    <Dialog
+      open={isGitHubModalOpen}
+      onClose={closeGitHubModal}
+      panelWidthClassName="max-w-[520px]"
+      className="bg-surface-muted/95 backdrop-blur-xl !border-outline !shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] overflow-hidden"
+      headerClassName="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0"
+      bodyClassName="flex-1 overflow-y-auto"
+      closeLabel="Close Connect GitHub modal"
+      header={({ titleId }) => (
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
+            <GitHubIcon className="w-4 h-4 text-on-surface" />
+          </span>
+          <div className="min-w-0">
+            <h1 id={titleId} className="font-headline text-title-md text-on-background">
+              Connect GitHub
+            </h1>
+            <p className="font-mono text-mono-sm text-on-surface-muted">
+              Private repos · 5,000 req/hr API quota
+            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={closeGitHubModal}
-            aria-label="Close Connect GitHub modal"
-            className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </header>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-gutter-lg flex flex-col gap-4">
+        </div>
+      )}
+    >
+      <form onSubmit={(e) => void handleSubmit(e)} className="p-gutter-lg flex flex-col gap-4">
           {githubUser && (
             <div className="p-3 rounded-md bg-surface border border-success/40 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -193,8 +168,7 @@ export function ConnectGitHubModal() {
               <span>{submitting ? 'Verifying...' : 'Save & Connect'}</span>
             </button>
           </div>
-        </form>
-      </section>
-    </div>
+      </form>
+    </Dialog>
   );
 }

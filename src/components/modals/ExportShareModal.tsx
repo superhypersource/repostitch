@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Dialog } from '../../design-system';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -105,17 +106,6 @@ export function ExportShareModal() {
       setFeedbackMessage(null);
     }
   }, [isExportModalOpen, slugifiedTitle]);
-
-  useEffect(() => {
-    if (!isExportModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeExportModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isExportModalOpen, closeExportModal]);
-
-  if (!isExportModalOpen) return null;
 
   const shareUrl = generatedShareUrl || `repostitch.dev/run/${slugifiedTitle}`;
 
@@ -275,7 +265,7 @@ export function ExportShareModal() {
     return files;
   };
 
-  const possibilities = analyzeStitchPossibilities(workspaceRepos);
+  const possibilities = isExportModalOpen ? analyzeStitchPossibilities(workspaceRepos) : [];
 
   const handleCopyLink = async () => {
     const liveUrl = buildShareableUrl();
@@ -365,52 +355,34 @@ export function ExportShareModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeExportModal();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="export-modal-title"
-        className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.12)] flex flex-col overflow-hidden"
-      >
-        {/* Header */}
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <h1 id="export-modal-title" className="font-headline text-title-md text-on-background">
-              Export &amp; Share Your Stitch
-            </h1>
+    <Dialog
+      open={isExportModalOpen}
+      onClose={closeExportModal}
+      panelWidthClassName="max-w-[760px]"
+      className="!max-h-[92vh] bg-surface-muted/95 backdrop-blur-xl !border-outline !shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.12)] overflow-hidden"
+      headerClassName="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0"
+      bodyClassName="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-6"
+      closeLabel="Close export modal"
+      header={({ titleId }) => (
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 id={titleId} className="font-headline text-title-md text-on-background">
+            Export &amp; Share Your Stitch
+          </h1>
 
-            <span
-              role="status"
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface"
-            >
-              <span
-                className="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(6,182,212,0.8)] shrink-0"
-                aria-hidden="true"
-              />
-              <span>{workspaceRepos.length} Repos Merged · Live</span>
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={closeExportModal}
-            aria-label="Close export modal"
-            className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </header>
-
-        {/* Body */}
-        <div className="p-gutter-lg flex flex-col gap-6 overflow-y-auto">
-          {/* 1. Instant Live Link */}
+            <span
+              className="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(6,182,212,0.8)] shrink-0"
+              aria-hidden="true"
+            />
+            <span>{workspaceRepos.length} Repos Merged · Live</span>
+          </span>
+        </div>
+      )}
+    >
+      {/* 1. Instant Live Link */}
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="font-label text-label-md text-on-surface">
@@ -723,8 +695,6 @@ export function ExportShareModal() {
               </div>
             </section>
           )}
-        </div>
-      </section>
-    </div>
+    </Dialog>
   );
 }

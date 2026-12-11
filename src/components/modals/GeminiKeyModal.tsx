@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Dialog } from '../../design-system';
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENROUTER_MODEL,
@@ -44,17 +45,6 @@ export function GeminiKeyModal() {
     }
   }, [isGeminiModalOpen, llmProvider, geminiApiKey, openRouterApiKey, openRouterModel]);
 
-  useEffect(() => {
-    if (!isGeminiModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeGeminiModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isGeminiModalOpen, closeGeminiModal]);
-
-  if (!isGeminiModalOpen) return null;
-
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     saveLlmSettings({
@@ -67,48 +57,33 @@ export function GeminiKeyModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeGeminiModal();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="ai-provider-key-title"
-        className="w-full max-w-[540px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] flex flex-col overflow-hidden"
-      >
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-              <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                neurology
-              </span>
+    <Dialog
+      open={isGeminiModalOpen}
+      onClose={closeGeminiModal}
+      panelWidthClassName="max-w-[540px]"
+      className="bg-surface-muted/95 backdrop-blur-xl !border-outline !shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] overflow-hidden"
+      headerClassName="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0"
+      bodyClassName="flex-1 overflow-y-auto"
+      closeLabel="Close AI Provider modal"
+      header={({ titleId }) => (
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+              neurology
             </span>
-            <div>
-              <h1 id="ai-provider-key-title" className="font-headline text-title-md text-on-background">
-                AI Model &amp; Provider Engine
-              </h1>
-              <p className="font-mono text-mono-sm text-on-surface-muted">
-                Google Gemini or OpenRouter (NVIDIA Nemotron)
-              </p>
-            </div>
+          </span>
+          <div className="min-w-0">
+            <h1 id={titleId} className="font-headline text-title-md text-on-background">
+              AI Model &amp; Provider Engine
+            </h1>
+            <p className="font-mono text-mono-sm text-on-surface-muted">
+              Google Gemini or OpenRouter (NVIDIA Nemotron)
+            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={closeGeminiModal}
-            aria-label="Close AI Provider modal"
-            className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </header>
-
-        <form onSubmit={handleSubmit} className="p-gutter-lg flex flex-col gap-4">
+        </div>
+      )}
+    >
+      <form onSubmit={handleSubmit} className="p-gutter-lg flex flex-col gap-4">
           {/* Provider Switcher */}
           <div className="grid grid-cols-2 gap-2 p-1 rounded bg-surface border border-outline">
             <button
@@ -291,8 +266,7 @@ export function GeminiKeyModal() {
               </button>
             </div>
           </div>
-        </form>
-      </section>
-    </div>
+      </form>
+    </Dialog>
   );
 }

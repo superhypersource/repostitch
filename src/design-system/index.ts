@@ -88,6 +88,7 @@ export {
   Dialog,
   DialogSection,
   type DialogProps,
+  type DialogHeaderRenderProps,
   type DialogSectionProps,
 } from './components/Dialog';
 

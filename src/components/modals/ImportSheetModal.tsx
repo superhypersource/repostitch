@@ -1,5 +1,6 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { Dialog } from '../../design-system';
 import {
   extractGitHubReposFromText,
   extractWebContextUrlsFromText,
@@ -82,17 +83,6 @@ export function ImportSheetModal() {
   const [selectedWebUrls, setSelectedWebUrls] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isImportSheetModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeImportSheetModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isImportSheetModalOpen, closeImportSheetModal]);
-
-  if (!isImportSheetModalOpen) return null;
 
   const applyExtraction = (text: string) => {
     const entries = extractGitHubReposFromText(text);
@@ -194,49 +184,62 @@ export function ImportSheetModal() {
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeImportSheetModal();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="import-sheet-title"
-        className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.14)] flex flex-col overflow-hidden"
-      >
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
-                dataset
-              </span>
+    <Dialog
+      open={isImportSheetModalOpen}
+      onClose={closeImportSheetModal}
+      panelWidthClassName="max-w-[760px]"
+      className="!max-h-[92vh] bg-surface-muted/95 backdrop-blur-xl !border-outline !shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.14)] overflow-hidden"
+      headerClassName="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0"
+      bodyClassName="flex-1 overflow-y-auto p-gutter-lg flex flex-col gap-5"
+      footerClassName="px-gutter-lg py-3.5 border-t border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0"
+      closeLabel="Close import modal"
+      header={({ titleId }) => (
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
+              dataset
             </span>
-            <div className="min-w-0">
-              <h1 id="import-sheet-title" className="font-headline text-title-md text-on-background truncate">
-                Import Sheet / CSV Repo Extractor
-              </h1>
-              <p className="font-mono text-mono-sm text-on-surface-muted truncate">
-                Extract GitHub repos from spreadsheets, CSV exports, or messy notes
-              </p>
-            </div>
+          </span>
+          <div className="min-w-0">
+            <h1 id={titleId} className="font-headline text-title-md text-on-background truncate">
+              Import Sheet / CSV Repo Extractor
+            </h1>
+            <p className="font-mono text-mono-sm text-on-surface-muted truncate">
+              Extract GitHub repos from spreadsheets, CSV exports, or messy notes
+            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={closeImportSheetModal}
-            aria-label="Close import modal"
-            className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
-          </button>
-        </header>
-
-        <div className="p-gutter-lg flex flex-col gap-5 overflow-y-auto">
-          {/* Curated Sheet Starter Packs */}
+        </div>
+      )}
+      footer={
+        <>
+          <span className="font-mono text-mono-sm text-on-surface-muted">
+            {selectedSlugs.size} {selectedSlugs.size === 1 ? 'repo' : 'repos'}
+            {selectedWebUrls.size > 0
+              ? ` + ${selectedWebUrls.size} web URL${selectedWebUrls.size === 1 ? '' : 's'}`
+              : ''}{' '}
+            ready to stitch
+          </span>
+          <div className="flex items-center gap-gutter-sm">
+            <button
+              type="button"
+              onClick={closeImportSheetModal}
+              className="px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md hover:border-outline-strong hover:bg-surface-elevated"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={selectedSlugs.size === 0 && selectedWebUrls.size === 0}
+              onClick={() => void handleLoadRepos()}
+              className="px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-50"
+            >
+              {location.pathname === '/workspace' ? 'Load into Canvas' : 'Launch Canvas →'}
+            </button>
+          </div>
+        </>
+      }
+    >
+      {/* Curated Sheet Starter Packs */}
           <div className="p-2.5 rounded bg-surface border border-outline flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[11px] text-on-surface-muted">
               Sheet Starter Packs:
@@ -507,35 +510,6 @@ export function ImportSheetModal() {
               </div>
             </div>
           )}
-        </div>
-
-        <footer className="px-gutter-lg py-3.5 border-t border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
-          <span className="font-mono text-mono-sm text-on-surface-muted">
-            {selectedSlugs.size} {selectedSlugs.size === 1 ? 'repo' : 'repos'}
-            {selectedWebUrls.size > 0
-              ? ` + ${selectedWebUrls.size} web URL${selectedWebUrls.size === 1 ? '' : 's'}`
-              : ''}{' '}
-            ready to stitch
-          </span>
-          <div className="flex items-center gap-gutter-sm">
-            <button
-              type="button"
-              onClick={closeImportSheetModal}
-              className="px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md hover:border-outline-strong hover:bg-surface-elevated"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={selectedSlugs.size === 0 && selectedWebUrls.size === 0}
-              onClick={() => void handleLoadRepos()}
-              className="px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-50"
-            >
-              {location.pathname === '/workspace' ? 'Load into Canvas' : 'Launch Canvas →'}
-            </button>
-          </div>
-        </footer>
-      </section>
-    </div>
+    </Dialog>
   );
 }

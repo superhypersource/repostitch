@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Dialog } from '../../design-system';
 import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
@@ -52,15 +53,6 @@ export function InspectorModal() {
     }
   }, [repo?.id]);
 
-  useEffect(() => {
-    if (!repo) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeInspector();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [repo, closeInspector]);
-
   const activePreviewComponent =
     repo?.components.find((c) => c.id === previewComponentId) ?? repo?.components[0];
 
@@ -108,7 +100,9 @@ export function InspectorModal() {
     };
   }, [repo, activePreviewComponent, previewTab, sourceCacheKey, fetchedSources, githubToken]);
 
-  if (!repo) return null;
+  if (!repo) {
+    return <Dialog open={false} onClose={closeInspector} />;
+  }
 
   const filteredComponents = repo.components.filter((c) =>
     c.name.toLowerCase().includes(filterQuery.trim().toLowerCase()) ||
@@ -139,92 +133,107 @@ export function InspectorModal() {
   const possibilities = analyzeStitchPossibilities([repo]);
 
   return (
-    <div
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeInspector();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="inspector-repo-title"
-        className="w-full max-w-[960px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] flex flex-col overflow-hidden"
-      >
-        {/* Modal Header */}
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
+    <Dialog
+      open={Boolean(repo)}
+      onClose={closeInspector}
+      panelWidthClassName="max-w-[960px]"
+      className="!max-h-[92vh] bg-surface-muted/95 backdrop-blur-xl !border-outline !shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] overflow-hidden"
+      headerClassName="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0"
+      bodyClassName="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-outline overflow-y-auto"
+      footerClassName="px-gutter-lg py-3.5 border-t border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0"
+      closeLabel="Close inspector"
+      header={({ titleId }) => (
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <span
+            className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <span className="material-symbols-outlined text-[18px] text-secondary">
+              folder_code
+            </span>
+          </span>
+          <h1
+            id={titleId}
+            className="font-mono text-title-md text-on-background truncate"
+          >
+            {repo.slug}
+          </h1>
+          <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted shrink-0">
+            {repo.isPublic ? 'Public' : 'Private'}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted tabular-nums shrink-0">
+            ★ {repo.starsFormatted}
+          </span>
+
+          {/* Branch Selector Dropdown */}
+          <div className="relative inline-flex items-center">
             <span
-              className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0"
+              className="material-symbols-outlined text-[15px] text-on-surface-muted absolute left-2.5 pointer-events-none"
               aria-hidden="true"
             >
-              <span className="material-symbols-outlined text-[18px] text-secondary">
-                folder_code
-              </span>
+              fork_right
             </span>
-            <h1
-              id="inspector-repo-title"
-              className="font-mono text-title-md text-on-background truncate"
+            <select
+              aria-label="Select branch"
+              value={repo.selectedBranch}
+              onChange={(e) => void setRepoBranch(repo.id, e.target.value)}
+              className="pl-7 pr-7 py-1 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
             >
-              {repo.slug}
-            </h1>
-            <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted shrink-0">
-              {repo.isPublic ? 'Public' : 'Private'}
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted tabular-nums shrink-0">
-              ★ {repo.starsFormatted}
-            </span>
-
-            {/* Branch Selector Dropdown */}
-            <div className="relative inline-flex items-center">
-              <span
-                className="material-symbols-outlined text-[15px] text-on-surface-muted absolute left-2.5 pointer-events-none"
-                aria-hidden="true"
-              >
-                fork_right
-              </span>
-              <select
-                aria-label="Select branch"
-                value={repo.selectedBranch}
-                onChange={(e) => void setRepoBranch(repo.id, e.target.value)}
-                className="pl-7 pr-7 py-1 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-              >
-                {repo.branches.map((branch) => (
-                  <option key={branch} value={branch}>
-                    {branch}
-                  </option>
-                ))}
-              </select>
-            </div>
+              {repo.branches.map((branch) => (
+                <option key={branch} value={branch}>
+                  {branch}
+                </option>
+              ))}
+            </select>
           </div>
+        </div>
+      )}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => void refreshRepoFromGitHub(repo.id)}
+          title="Sync live file tree from GitHub"
+          aria-label="Sync live file tree from GitHub"
+          className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+            sync
+          </span>
+        </button>
+      }
+      footer={
+        <>
+          <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
+            {selectedCount} components selected ·{' '}
+            {repo.fetchStatus === 'live' && repo.fileTreeCount
+              ? `${repo.fileTreeCount} files scanned`
+              : '0 backend dependencies required'}
+          </span>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void refreshRepoFromGitHub(repo.id)}
-              title="Sync live file tree from GitHub"
-              className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                sync
-              </span>
-            </button>
+          <div className="flex items-center gap-gutter-sm">
             <button
               type="button"
               onClick={closeInspector}
-              aria-label="Close inspector"
-              className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="inline-flex items-center justify-center px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                runStitch();
+                closeInspector();
+              }}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+            >
+              Apply to Canvas
             </button>
           </div>
-        </header>
-
-        {/* Modal Body (2 Columns) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-outline overflow-y-auto">
-          {/* Left Column: Detected Components & Features */}
+        </>
+      }
+    >
+      {/* Left Column: Detected Components & Features */}
           <div className="lg:col-span-6 p-gutter-lg flex flex-col gap-5">
             {/* Search Filter */}
             <div className="relative flex items-center">
@@ -608,39 +617,6 @@ export function InspectorModal() {
               </div>
             )}
           </div>
-        </div>
-
-        {/* Modal Footer */}
-        <footer className="px-gutter-lg py-3.5 border-t border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
-          <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-            {selectedCount} components selected ·{' '}
-            {repo.fetchStatus === 'live' && repo.fileTreeCount
-              ? `${repo.fileTreeCount} files scanned`
-              : '0 backend dependencies required'}
-          </span>
-
-          <div className="flex items-center gap-gutter-sm">
-            <button
-              type="button"
-              onClick={closeInspector}
-              className="inline-flex items-center justify-center px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              Cancel
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                runStitch();
-                closeInspector();
-              }}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]"
-            >
-              Apply to Canvas
-            </button>
-          </div>
-        </footer>
-      </section>
-    </div>
+    </Dialog>
   );
 }

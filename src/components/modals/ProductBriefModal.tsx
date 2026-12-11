@@ -1,4 +1,5 @@
-import { useEffect, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
+import { Dialog } from '../../design-system';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -89,17 +90,6 @@ export function ProductBriefModal() {
     }))
   );
 
-  useEffect(() => {
-    if (!isBriefModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeBriefModal();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isBriefModalOpen, closeBriefModal]);
-
-  if (!isBriefModalOpen) return null;
-
   const toggleScreen = (screen: SurfaceMode) => {
     const exists = productBrief.selectedScreens.includes(screen);
     if (exists && productBrief.selectedScreens.length === 1) return;
@@ -143,57 +133,42 @@ export function ProductBriefModal() {
       : Boolean(geminiApiKey?.trim());
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeBriefModal();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="product-brief-title"
-        className="w-full max-w-[680px] max-h-[90vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.18)] flex flex-col overflow-hidden"
-      >
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
-                design_services
-              </span>
+    <Dialog
+      open={isBriefModalOpen}
+      onClose={closeBriefModal}
+      panelWidthClassName="max-w-[680px]"
+      className="bg-surface-muted/95 backdrop-blur-xl !border-outline !shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.18)] overflow-hidden"
+      headerClassName="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0"
+      bodyClassName="flex-1 overflow-y-auto"
+      closeLabel="Close Product Brief modal"
+      header={({ titleId }) => (
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
+              design_services
             </span>
-            <div className="min-w-0">
-              <h1 id="product-brief-title" className="font-headline text-title-md text-on-background truncate">
-                AI Product &amp; Screen Brief
-              </h1>
-              <p className="font-mono text-mono-sm text-on-surface-muted truncate">
-                Define what to build from {workspaceRepos.length} stitched repos across multiple screens
-              </p>
-            </div>
+          </span>
+          <div className="min-w-0">
+            <h1 id={titleId} className="font-headline text-title-md text-on-background truncate">
+              AI Product &amp; Screen Brief
+            </h1>
+            <p className="font-mono text-mono-sm text-on-surface-muted truncate">
+              Define what to build from {workspaceRepos.length} stitched repos across multiple screens
+            </p>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => proposeBriefFromRepos()}
-              className="px-2.5 py-1.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary"
-            >
-              AI Propose from Repos
-            </button>
-            <button
-              type="button"
-              onClick={closeBriefModal}
-              aria-label="Close Product Brief modal"
-              className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
-            </button>
-          </div>
-        </header>
-
-        <form onSubmit={(e) => void handleBuildAll(e)} className="p-gutter-lg overflow-y-auto flex flex-col gap-4">
+        </div>
+      )}
+      headerActions={
+        <button
+          type="button"
+          onClick={() => proposeBriefFromRepos()}
+          className="px-2.5 py-1.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary"
+        >
+          AI Propose from Repos
+        </button>
+      }
+    >
+      <form onSubmit={(e) => void handleBuildAll(e)} className="p-gutter-lg flex flex-col gap-4">
           {/* 1. Product Idea / Goal */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
@@ -433,8 +408,7 @@ export function ProductBriefModal() {
               </button>
             </div>
           </footer>
-        </form>
-      </section>
-    </div>
+      </form>
+    </Dialog>
   );
 }
