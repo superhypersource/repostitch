@@ -150,6 +150,7 @@ function publicUser(user) {
     email: user.email,
     provider: user.provider,
     plan: user.plan,
+    ...(user.role ? { role: user.role } : {}),
     createdAt: user.createdAt,
   };
 }
@@ -629,6 +630,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (db.data.users.some((u) => u.email === email)) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
+    const isFirstUser = db.data.users.length === 0;
+    const role = isFirstUser ? 'owner' : 'member';
+    const createdAt = new Date().toISOString();
     const user = {
       id: uid('acct'),
       name,
@@ -636,11 +640,31 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       passwordHash: hashPasswordScrypt(password),
       provider: 'email',
       plan,
-      createdAt: new Date().toISOString(),
+      role,
+      createdAt,
     };
     db.data.users.push(user);
+    const existingMember = db.data.members.find((m) => m.email === email);
+    if (existingMember) {
+      existingMember.name = name;
+      existingMember.status = 'active';
+      existingMember.lastActiveAt = createdAt;
+      if (isFirstUser) {
+        existingMember.role = 'owner';
+      }
+    } else {
+      db.data.members.push({
+        id: uid('mem'),
+        name,
+        email,
+        role,
+        status: 'active',
+        joinedAt: createdAt,
+        lastActiveAt: createdAt,
+      });
+    }
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
+    db.data.sessions[token] = { userId: user.id, createdAt };
     if (plan !== 'free') {
       db.data.org.plan = plan;
     }
@@ -1047,7 +1071,14 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
  * Create a Node HTTP request listener serving both /api/v1/* and (optionally) built static files.
  */
 export function createRequestListener(options = {}) {
-  const db = options.db || new RepoStitchDb({ inMemory: options.inMemory, filePath: options.filePath });
+  const db =
+    options.db ||
+    new RepoStitchDb({
+      inMemory: options.inMemory,
+      filePath: options.filePath,
+      seedDemo: options.seedDemo,
+      bootstrapAdmin: options.bootstrapAdmin,
+    });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);

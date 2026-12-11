@@ -15,7 +15,7 @@ import { RepoStitchDb, signWebhookPayload } from './db.mjs';
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
-    const db = new RepoStitchDb({ inMemory: true });
+    const db = new RepoStitchDb({ inMemory: true, seedDemo: true });
 
     const health = await dispatchApiRequest({ method: 'GET', url: '/api/v1/health' }, db);
     expect(health.status).toBe(200);
@@ -88,7 +88,7 @@ describe('RepoStitch full-stack HTTP API', () => {
   });
 
   it('enforces scoped API keys, runs stitch builds, exports zip, and signs webhooks', async () => {
-    const db = new RepoStitchDb({ inMemory: true });
+    const db = new RepoStitchDb({ inMemory: true, seedDemo: true });
     const login = await dispatchApiRequest(
       {
         method: 'POST',
@@ -281,7 +281,7 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
     process.on('unhandledRejection', onRejection);
 
     try {
-      const db = new RepoStitchDb({ inMemory: true });
+      const db = new RepoStitchDb({ inMemory: true, seedDemo: true });
       const { server, port } = await startTestServer({ db });
       servers.push(server);
 
@@ -345,7 +345,7 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
   });
 
   it('rejects 2 MiB POST bodies with HTTP 413 payload_too_large and aborts streaming payloads early', async () => {
-    const db = new RepoStitchDb({ inMemory: true });
+    const db = new RepoStitchDb({ inMemory: true, seedDemo: true });
     const { server, port } = await startTestServer({ db });
     servers.push(server);
 
@@ -517,7 +517,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
   }
 
   it('rejects loopback, private, metadata, CGNAT, ULA, multicast, and IPv4-mapped IPv6 URLs with HTTP 422', async () => {
-    const db = new RepoStitchDb({ inMemory: true });
+    const db = new RepoStitchDb({ inMemory: true, seedDemo: true });
     const authHeaders = await loginDemo(db);
 
     const blockedUrls = [
@@ -769,5 +769,265 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Default credential hardening and safe first-admin bootstrap', () => {
+  const tempDirs: string[] = [];
+  const originalEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    REPOSTITCH_ENABLE_DEMO_SEED: process.env.REPOSTITCH_ENABLE_DEMO_SEED,
+    REPOSTITCH_BOOTSTRAP_ADMIN_EMAIL: process.env.REPOSTITCH_BOOTSTRAP_ADMIN_EMAIL,
+    REPOSTITCH_BOOTSTRAP_ADMIN_PASSWORD: process.env.REPOSTITCH_BOOTSTRAP_ADMIN_PASSWORD,
+    REPOSTITCH_BOOTSTRAP_ADMIN_NAME: process.env.REPOSTITCH_BOOTSTRAP_ADMIN_NAME,
+  };
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('starts empty by default and rejects demo login and demo API key with HTTP 401', async () => {
+    delete process.env.REPOSTITCH_ENABLE_DEMO_SEED;
+    const db = new RepoStitchDb({ inMemory: true });
+
+    expect(db.data.users).toHaveLength(0);
+    expect(db.data.apiKeys).toHaveLength(0);
+    expect(db.data.members).toHaveLength(0);
+    expect(db.data.projects).toHaveLength(0);
+
+    const loginRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(loginRes.status).toBe(401);
+
+    const meRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+      },
+      db
+    );
+    expect(meRes.status).toBe(401);
+
+    const projectsRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+      },
+      db
+    );
+    expect(projectsRes.status).toBe(401);
+  });
+
+  it('ignores REPOSTITCH_ENABLE_DEMO_SEED=true and seedDemo: true when NODE_ENV=production', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.REPOSTITCH_ENABLE_DEMO_SEED = 'true';
+
+    const envDb = new RepoStitchDb({ inMemory: true });
+    expect(envDb.data.users).toHaveLength(0);
+    expect(envDb.data.apiKeys).toHaveLength(0);
+
+    const explicitDb = new RepoStitchDb({ inMemory: true, seedDemo: true });
+    expect(explicitDb.data.users).toHaveLength(0);
+    expect(explicitDb.data.apiKeys).toHaveLength(0);
+
+    const loginRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      explicitDb
+    );
+    expect(loginRes.status).toBe(401);
+
+    const keyRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+      },
+      explicitDb
+    );
+    expect(keyRes.status).toBe(401);
+  });
+
+  it('allows explicit REPOSTITCH_ENABLE_DEMO_SEED=true outside production', async () => {
+    process.env.NODE_ENV = 'development';
+    process.env.REPOSTITCH_ENABLE_DEMO_SEED = 'true';
+
+    const db = new RepoStitchDb({ inMemory: true });
+    expect(db.data.users).toHaveLength(1);
+    expect(db.data.apiKeys).toHaveLength(1);
+
+    const loginRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(loginRes.status).toBe(200);
+  });
+
+  it('refuses to fall back to demo credentials when an existing DB file is corrupted', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-corrupt-'));
+    tempDirs.push(dir);
+    const dbFile = path.join(dir, 'repostitch.db.json');
+    fs.writeFileSync(dbFile, '{ not valid json', 'utf8');
+
+    expect(() => new RepoStitchDb({ filePath: dbFile })).toThrow(/Corrupted RepoStitch database file/);
+    // Ensure the corrupted file was not overwritten with seed data.
+    expect(fs.readFileSync(dbFile, 'utf8')).toBe('{ not valid json');
+  });
+
+  it('preserves existing valid database files without re-seeding', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-valid-'));
+    tempDirs.push(dir);
+    const dbFile = path.join(dir, 'repostitch.db.json');
+
+    const initialDb = new RepoStitchDb({ filePath: dbFile });
+    const signup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'First Admin',
+          email: 'owner@example.com',
+          password: 'secure-password-123',
+        }),
+      },
+      initialDb
+    );
+    expect(signup.status).toBe(201);
+
+    // Reload from disk and verify stored user persists and demo credentials remain rejected.
+    const reloadedDb = new RepoStitchDb({ filePath: dbFile });
+    expect(reloadedDb.data.users).toHaveLength(1);
+    expect(reloadedDb.data.users[0].email).toBe('owner@example.com');
+
+    const ownerLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'owner@example.com', password: 'secure-password-123' }),
+      },
+      reloadedDb
+    );
+    expect(ownerLogin.status).toBe(200);
+
+    const demoLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      reloadedDb
+    );
+    expect(demoLogin.status).toBe(401);
+  });
+
+  it('assigns the first signed-up user as organization owner and subsequent users as members', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+
+    const firstSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Alice Owner',
+          email: 'alice@example.com',
+          password: 'owner-password-123',
+        }),
+      },
+      db
+    );
+    expect(firstSignup.status).toBe(201);
+    const firstBody = JSON.parse(firstSignup.body as string);
+    expect(firstBody.user.role).toBe('owner');
+
+    const secondSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Bob Member',
+          email: 'bob@example.com',
+          password: 'member-password-123',
+        }),
+      },
+      db
+    );
+    expect(secondSignup.status).toBe(201);
+    const secondBody = JSON.parse(secondSignup.body as string);
+    expect(secondBody.user.role).toBe('member');
+
+    const membersRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/org/members',
+        headers: { Authorization: `Bearer ${firstBody.token}` },
+      },
+      db
+    );
+    expect(membersRes.status).toBe(200);
+    const members = JSON.parse(membersRes.body as string).data;
+    expect(members).toHaveLength(2);
+    expect(members.find((m: { email: string }) => m.email === 'alice@example.com')?.role).toBe('owner');
+    expect(members.find((m: { email: string }) => m.email === 'bob@example.com')?.role).toBe('member');
+  });
+
+  it('supports operator-supplied first-admin bootstrap via environment variables', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.REPOSTITCH_BOOTSTRAP_ADMIN_EMAIL = 'admin@company.example';
+    process.env.REPOSTITCH_BOOTSTRAP_ADMIN_PASSWORD = 'super-secret-admin-pass';
+    process.env.REPOSTITCH_BOOTSTRAP_ADMIN_NAME = 'Platform Admin';
+
+    const db = new RepoStitchDb({ inMemory: true });
+    expect(db.data.users).toHaveLength(1);
+    expect(db.data.members).toHaveLength(1);
+    expect(db.data.members[0].role).toBe('owner');
+    expect(db.data.apiKeys).toHaveLength(0);
+
+    const adminLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({
+          email: 'admin@company.example',
+          password: 'super-secret-admin-pass',
+        }),
+      },
+      db
+    );
+    expect(adminLogin.status).toBe(200);
+
+    const demoLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(demoLogin.status).toBe(401);
   });
 });

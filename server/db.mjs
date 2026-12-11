@@ -77,6 +77,127 @@ export const TEMPLATE_LIST = [
   },
 ];
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function createEmptyState() {
+  return {
+    version: 1,
+    users: [],
+    sessions: {},
+    org: {
+      id: 'org_default',
+      name: 'RepoStitch Workspace',
+      slug: 'repostitch',
+      plan: 'free',
+      billingCycle: 'monthly',
+      seats: 1,
+      region: process.env.REPOSTITCH_REGION || 'us-east-1',
+      createdAt: nowIso(),
+      sso: {
+        enabled: false,
+        enforced: false,
+        provider: 'saml',
+        domain: '',
+        metadataUrl: '',
+      },
+      scim: {
+        enabled: false,
+        endpoint: '/api/v1/scim/v2',
+      },
+    },
+    members: [],
+    projects: [],
+    builds: [],
+    apiKeys: [],
+    audit: [],
+    contacts: [],
+    webhooks: [],
+  };
+}
+
+export function isDemoSeedEnabled(options = {}) {
+  const nodeEnv = String(options.nodeEnv ?? process.env.NODE_ENV ?? '')
+    .trim()
+    .toLowerCase();
+  if (nodeEnv === 'production') {
+    return false;
+  }
+  if (typeof options.seedDemo === 'boolean') {
+    return options.seedDemo;
+  }
+  return String(process.env.REPOSTITCH_ENABLE_DEMO_SEED || '').trim().toLowerCase() === 'true';
+}
+
+function resolveBootstrapAdmin(options = {}) {
+  const explicit = options.bootstrapAdmin;
+  const rawEmail =
+    explicit?.email ?? process.env.REPOSTITCH_BOOTSTRAP_ADMIN_EMAIL ?? '';
+  const rawPassword =
+    explicit?.password ?? process.env.REPOSTITCH_BOOTSTRAP_ADMIN_PASSWORD ?? '';
+  const rawName =
+    explicit?.name ?? process.env.REPOSTITCH_BOOTSTRAP_ADMIN_NAME ?? '';
+
+  const email = String(rawEmail).trim().toLowerCase();
+  const password = String(rawPassword);
+  const name = String(rawName).trim();
+
+  if (!email && !password) {
+    return null;
+  }
+  if (!email || !EMAIL_REGEX.test(email)) {
+    throw new Error(
+      'Invalid bootstrap admin configuration: REPOSTITCH_BOOTSTRAP_ADMIN_EMAIL must be a valid email address.'
+    );
+  }
+  if (password.length < 8) {
+    throw new Error(
+      'Invalid bootstrap admin configuration: REPOSTITCH_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters.'
+    );
+  }
+
+  return {
+    email,
+    password,
+    name: name || email.split('@')[0] || 'Admin',
+  };
+}
+
+function applyBootstrapAdmin(state, bootstrapAdmin) {
+  if (!bootstrapAdmin || state.users.length > 0) {
+    return state;
+  }
+  const createdAt = nowIso();
+  state.users.push({
+    id: uid('acct'),
+    name: bootstrapAdmin.name,
+    email: bootstrapAdmin.email,
+    passwordHash: hashPasswordScrypt(bootstrapAdmin.password),
+    provider: 'email',
+    plan: state.org.plan || 'free',
+    role: 'owner',
+    createdAt,
+  });
+  state.members.push({
+    id: uid('mem'),
+    name: bootstrapAdmin.name,
+    email: bootstrapAdmin.email,
+    role: 'owner',
+    status: 'active',
+    joinedAt: createdAt,
+    lastActiveAt: createdAt,
+  });
+  state.audit.unshift({
+    id: uid('aud'),
+    actor: 'system',
+    action: 'admin.bootstrapped',
+    target: bootstrapAdmin.email,
+    ip: '127.0.0.1',
+    severity: 'info',
+    at: createdAt,
+  });
+  return state;
+}
+
 export function createSeedState() {
   return {
     version: 1,
@@ -236,6 +357,8 @@ export function createSeedState() {
 export class RepoStitchDb {
   constructor(options = {}) {
     this.inMemory = Boolean(options.inMemory);
+    this.seedDemo = isDemoSeedEnabled(options);
+    this.bootstrapAdmin = resolveBootstrapAdmin(options);
     this.filePath =
       options.filePath ||
       process.env.REPOSTITCH_DATA_FILE ||
@@ -243,25 +366,45 @@ export class RepoStitchDb {
     this.data = this.#load();
   }
 
-  #load() {
-    if (this.inMemory) {
+  #createInitialState() {
+    if (this.seedDemo) {
       return createSeedState();
     }
-    try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 1) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Fall back to clean seed state if file is unreadable/corrupted
+    return applyBootstrapAdmin(createEmptyState(), this.bootstrapAdmin);
+  }
+
+  #load() {
+    if (this.inMemory) {
+      return this.#createInitialState();
     }
-    const seed = createSeedState();
-    this.data = seed;
+    if (fs.existsSync(this.filePath)) {
+      let raw;
+      try {
+        raw = fs.readFileSync(this.filePath, 'utf8');
+      } catch (err) {
+        throw new Error(
+          `Failed to read RepoStitch database file at ${this.filePath}: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        throw new Error(
+          `Corrupted RepoStitch database file at ${this.filePath}: invalid JSON (${err instanceof Error ? err.message : String(err)}).`
+        );
+      }
+      if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) {
+        throw new Error(
+          `Corrupted or unsupported RepoStitch database file at ${this.filePath}: expected schema version 1.`
+        );
+      }
+      return parsed;
+    }
+    const initial = this.#createInitialState();
+    this.data = initial;
     this.save();
-    return seed;
+    return initial;
   }
 
   save() {
