@@ -34,6 +34,11 @@ Welcome, coding agents and human contributors. Keep changes crisp, typed under s
 ```bash
 npm run typecheck   # tsc -b
 npm run test        # vitest run
-npm run build       # tsc -b && vite build
+npm run build       # tsc -b && vite build && npm run verify:bundle
 npm run check       # typecheck + test + build
+npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md
+# Manifesto & secret gates (run in CI):
+node ../super-cli/src/cli.ts doctor --path .
+node ../super-cli/src/cli.ts scan --path .
+node ../hypergit/dist-cli/cli/hypergit.js secret-check --repo .
 ```
