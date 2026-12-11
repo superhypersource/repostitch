@@ -1,52 +1,41 @@
 #!/usr/bin/env node
 /**
- * Generate THIRD_PARTY_NOTICES.md from installed dependencies.
- * Keeps license attribution honest for releases without adding a dependency.
+ * Generate THIRD_PARTY_NOTICES.md from package-lock.json.
+ *
+ * Reading the lockfile (not node_modules) keeps the output identical on
+ * Windows, macOS and Linux CI: the lock records every platform-specific
+ * optional dependency, while an install only materializes one platform.
  */
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const ROOT = process.cwd();
-const MODULES = join(ROOT, 'node_modules');
+const LOCK = join(ROOT, 'package-lock.json');
+const OUT = join(ROOT, 'THIRD_PARTY_NOTICES.md');
 
-async function readManifest(dir) {
-  try {
-    const raw = await readFile(join(dir, 'package.json'), 'utf8');
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+function packageName(path, meta) {
+  if (typeof meta.name === 'string' && meta.name) return meta.name;
+  const marker = 'node_modules/';
+  return path.slice(path.lastIndexOf(marker) + marker.length);
 }
 
 async function main() {
-  let entries = [];
+  let lock;
   try {
-    entries = await readdir(MODULES, { withFileTypes: true });
+    lock = JSON.parse(await readFile(LOCK, 'utf8'));
   } catch {
-    console.error('No node_modules found. Run `npm install` first.');
+    console.error('Could not read package-lock.json. Run `npm install` first.');
     process.exit(1);
   }
 
-  const packages = [];
-
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-
-    if (entry.name.startsWith('@')) {
-      const scoped = await readdir(join(MODULES, entry.name), { withFileTypes: true });
-      for (const child of scoped) {
-        if (!child.isDirectory()) continue;
-        const dir = join(MODULES, entry.name, child.name);
-        const pkg = await readManifest(dir);
-        if (pkg) packages.push(pkg);
-      }
-    } else {
-      const pkg = await readManifest(join(MODULES, entry.name));
-      if (pkg) packages.push(pkg);
-    }
-  }
-
-  packages.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+  const packages = Object.entries(lock.packages ?? {})
+    .filter(([path, meta]) => path.startsWith('node_modules/') && meta?.version)
+    .map(([path, meta]) => ({
+      name: packageName(path, meta),
+      version: meta.version,
+      license: typeof meta.license === 'string' && meta.license ? meta.license : 'UNKNOWN',
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 
   const lines = [
     '# Third-Party Notices',
@@ -61,19 +50,11 @@ async function main() {
   ];
 
   for (const pkg of packages) {
-    const name = pkg.name ?? 'unknown';
-    const version = pkg.version ?? '—';
-    const license =
-      typeof pkg.license === 'string'
-        ? pkg.license
-        : Array.isArray(pkg.licenses)
-          ? pkg.licenses.map((l) => l.type ?? l).join(', ')
-          : 'UNKNOWN';
-    lines.push(`| ${name} | ${version} | ${license} |`);
+    lines.push(`| ${pkg.name} | ${pkg.version} | ${pkg.license} |`);
   }
 
   lines.push('');
-  await writeFile(join(ROOT, 'THIRD_PARTY_NOTICES.md'), lines.join('\n'), 'utf8');
+  await writeFile(OUT, lines.join('\n'), 'utf8');
   console.log(`Wrote THIRD_PARTY_NOTICES.md (${packages.length} packages).`);
 }
 
