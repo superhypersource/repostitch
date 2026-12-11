@@ -1,9 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../../components/layout/AppShell';
+import { CheckoutModal } from '../../components/billing/CheckoutModal';
 import { Icon } from '../../components/ui/Icon';
 import { useAuthStore } from '../../auth/authStore';
-import { useOrgStore, ALL_SCOPES, type Member, type Role, type ApiKey } from '../../org/orgStore';
+import {
+  useOrgStore,
+  ALL_SCOPES,
+  type BillingInvoice,
+  type Member,
+  type Role,
+  type ApiKey,
+} from '../../org/orgStore';
+import {
+  checkBackendHealth,
+  downloadBackendInvoiceReceipt,
+  updateBackendOrg,
+} from '../../services/apiClient';
+import {
+  buildReceiptPdfBytes,
+  formatCurrencyCents,
+  triggerBlobDownload,
+} from '../../services/receiptPdf';
 import {
   checkSeatLimit,
   formatLimit,
@@ -358,32 +376,139 @@ function TeamTab() {
 
 /* --------------------------------- Billing -------------------------------- */
 function BillingTab() {
-  const { org, setPlan, setBillingCycle, members, projects } = useOrgStore();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const {
+    org,
+    setBillingCycle,
+    members,
+    projects,
+    usage,
+    invoices,
+    hydrateBillingFromServer,
+  } = useOrgStore();
+  const [apiConnected, setApiConnected] = useState<boolean>(false);
+  const [checkoutTarget, setCheckoutTarget] = useState<PlanId | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [billingNotice, setBillingNotice] = useState<string | null>(null);
+
   const seatLimit = getLimit(org.plan, 'seats');
   const projectLimit = getLimit(org.plan, 'projects');
   const aiLimit = getLimit(org.plan, 'aiGenerationsPerMonth');
+  const repoLimit = getLimit(org.plan, 'reposPerProject');
 
-  const invoices = useMemo(
-    () => [
-      { id: 'INV-2026-012', date: '2026-12-01', amount: org.plan === 'team' ? '$390.00' : '$190.00', status: 'Paid' },
-      { id: 'INV-2026-011', date: '2026-11-01', amount: org.plan === 'team' ? '$39.00' : '$19.00', status: 'Paid' },
-      { id: 'INV-2026-010', date: '2026-10-01', amount: org.plan === 'team' ? '$39.00' : '$19.00', status: 'Paid' },
-    ],
-    [org.plan]
+  const liveAiUsed = usage?.aiGenerations ?? 0;
+  const livePeakRepos = Math.max(
+    usage?.peakReposPerStitch ?? 0,
+    ...projects.map((p) => p.repos),
+    0
   );
+
+  useEffect(() => {
+    void checkBackendHealth().then((health) => {
+      const online = Boolean(health);
+      setApiConnected(online);
+      if (online) {
+        void hydrateBillingFromServer();
+      }
+    });
+  }, [hydrateBillingFromServer]);
+
+  useEffect(() => {
+    const upgradeParam = searchParams.get('upgrade');
+    if (upgradeParam === 'pro' || upgradeParam === 'team') {
+      setCheckoutTarget(upgradeParam);
+      const next = new URLSearchParams(searchParams);
+      next.delete('upgrade');
+      setSearchParams(next, { replace: true });
+    }
+    const checkoutStatus = searchParams.get('checkout');
+    const sessionId = searchParams.get('session_id');
+    if (checkoutStatus === 'pending' && sessionId) {
+      setBillingNotice(
+        `Checkout session ${sessionId} is pending payment confirmation. Your plan will activate automatically once Stripe verifies payment via webhook.`
+      );
+    } else if (checkoutStatus === 'canceled') {
+      setBillingNotice('Checkout was canceled. Your current plan was not changed.');
+    }
+  }, [searchParams, setSearchParams]);
+
+  const handleCycleChange = (cycle: BillingCycle) => {
+    setBillingCycle(cycle);
+    if (apiConnected) {
+      void updateBackendOrg({ billingCycle: cycle });
+    }
+  };
+
+  const handleSelectPlan = (id: PlanId) => {
+    if (id === 'enterprise') {
+      navigate('/contact?intent=enterprise');
+      return;
+    }
+    setCheckoutTarget(id);
+  };
+
+  const handleDownloadReceipt = async (inv: BillingInvoice) => {
+    setDownloadingId(inv.id);
+    try {
+      let blob: Blob | null = null;
+      if (apiConnected) {
+        blob = await downloadBackendInvoiceReceipt(inv.id);
+      }
+      if (!blob) {
+        const bytes = buildReceiptPdfBytes({
+          ...inv,
+          orgName: inv.orgName || org.name,
+        });
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        blob = new Blob([copy.buffer], { type: 'application/pdf' });
+      }
+      triggerBlobDownload(blob, `${inv.number || inv.id}.pdf`);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-gutter-md">
+      {!apiConnected && (
+        <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-body-md text-warning">
+            Local preview mode: API server is offline. Usage limits, plan previews, and PDF receipts run locally.
+          </span>
+          <Badge variant="soft" tone="warning">
+            Local preview
+          </Badge>
+        </div>
+      )}
+
+      {billingNotice && (
+        <div
+          role="status"
+          className="rounded-md border border-primary/40 bg-primary/5 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-body-md text-on-surface"
+        >
+          <span>{billingNotice}</span>
+          <Button variant="ghost" size="sm" onClick={() => setBillingNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
       <SectionCard
         title="Current plan"
-        description={`${PLANS[org.plan].name} · ${org.billingCycle} billing`}
+        description={`${PLANS[org.plan].name} · ${org.billingCycle} billing${
+          org.spendLimitCents !== null
+            ? ` · Monthly cap ${formatCurrencyCents(org.spendLimitCents)}`
+            : ''
+        }`}
         actions={
           <div className="inline-flex rounded border border-outline overflow-hidden">
             {(['monthly', 'annual'] as BillingCycle[]).map((cycle) => (
               <button
                 key={cycle}
                 type="button"
-                onClick={() => setBillingCycle(cycle)}
+                onClick={() => handleCycleChange(cycle)}
                 className={`px-3 py-1.5 font-label text-label-md capitalize transition-colors ${
                   org.billingCycle === cycle ? 'bg-surface-elevated text-on-surface' : 'text-on-surface-muted hover:text-on-surface'
                 }`}
@@ -398,8 +523,8 @@ function BillingTab() {
           {[
             { label: 'Projects', used: projects.length, limit: projectLimit },
             { label: 'Seats', used: members.length, limit: seatLimit },
-            { label: 'AI credits', used: 18, limit: aiLimit },
-            { label: 'Repos / stitch', used: 3, limit: getLimit(org.plan, 'reposPerProject') },
+            { label: 'AI credits', used: liveAiUsed, limit: aiLimit },
+            { label: 'Repos / stitch', used: livePeakRepos, limit: repoLimit },
           ].map((u) => (
             <div key={u.label} className="rounded border border-outline bg-surface/60 p-3">
               <Mono className="text-[11px] uppercase tracking-wider">{u.label}</Mono>
@@ -411,11 +536,29 @@ function BillingTab() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Change plan" description="Upgrades apply immediately. Downgrades at period end.">
+      <SectionCard
+        title="Change plan"
+        description={
+          apiConnected
+            ? 'Paid upgrades open Stripe Checkout with a required monthly spending cap. Plans activate once payment is verified.'
+            : 'Local preview mode: switches update local entitlements for testing without charging a card.'
+        }
+      >
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
           {PLAN_ORDER.map((id: PlanId) => {
             const plan = PLANS[id];
             const current = org.plan === id;
+            const buttonLabel = current
+              ? 'Current plan'
+              : id === 'enterprise'
+                ? 'Talk to sales'
+                : id === 'free'
+                  ? apiConnected
+                    ? 'Downgrade to Free'
+                    : 'Preview Free'
+                  : apiConnected
+                    ? `Checkout ${plan.name}`
+                    : `Preview ${plan.name}`;
             return (
               <div
                 key={id}
@@ -439,9 +582,9 @@ function BillingTab() {
                   size="sm"
                   fullWidth
                   disabled={current}
-                  onClick={() => setPlan(id)}
+                  onClick={() => handleSelectPlan(id)}
                 >
-                  {current ? 'Current plan' : `Switch to ${plan.name}`}
+                  {buttonLabel}
                 </Button>
               </div>
             );
@@ -449,7 +592,7 @@ function BillingTab() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Invoices" description="Downloadable receipts for your finance team.">
+      <SectionCard title="Invoices" description="Downloadable PDF receipts for your finance team.">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] border-collapse">
             <thead>
@@ -464,30 +607,61 @@ function BillingTab() {
             <tbody>
               {invoices.map((inv) => (
                 <tr key={inv.id} className="border-b border-outline/60 last:border-0">
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface">{inv.id}</td>
+                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface">{inv.number || inv.id}</td>
                   <td className="px-2 py-3 font-mono text-[11px] text-on-surface-muted">{inv.date}</td>
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface tabular-nums">{inv.amount}</td>
+                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface tabular-nums">
+                    {formatCurrencyCents(inv.amountCents, inv.currency)}
+                  </td>
                   <td className="px-2 py-3">
-                    <Badge variant="soft" tone="success">{inv.status}</Badge>
+                    <Badge variant="soft" tone="success" className="capitalize">{inv.status}</Badge>
                   </td>
                   <td className="px-2 py-3 text-right">
-                    <Button variant="ghost" size="sm" startIcon={<Icon name="download" className="w-3.5 h-3.5" />}>
-                      PDF
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={downloadingId === inv.id}
+                      onClick={() => void handleDownloadReceipt(inv)}
+                      startIcon={<Icon name="download" className="w-3.5 h-3.5" />}
+                    >
+                      {downloadingId === inv.id ? 'Downloading…' : 'PDF'}
                     </Button>
                   </td>
                 </tr>
               ))}
+              {invoices.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-2 py-6 text-center text-body-md text-on-surface-muted">
+                    No invoices yet.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </SectionCard>
+
+      <CheckoutModal
+        open={Boolean(checkoutTarget)}
+        onClose={() => setCheckoutTarget(null)}
+        targetPlan={checkoutTarget}
+        initialCycle={org.billingCycle}
+        apiConnected={apiConnected}
+        onCompleted={({ mode, plan }) => {
+          if (mode === 'local_preview') {
+            setBillingNotice(`Switched to ${PLANS[plan].name} in local preview mode.`);
+          } else if (mode === 'downgrade') {
+            setBillingNotice(`Downgraded organization to ${PLANS[plan].name}.`);
+          }
+        }}
+      />
     </div>
   );
 }
 
 /* ---------------------------------- SSO ----------------------------------- */
 function SsoTab() {
-  const { org, updateSso, setScim, setPlan } = useOrgStore();
+  const navigate = useNavigate();
+  const { org, updateSso, setScim } = useOrgStore();
   const canSso = planHasFeature(org.plan, 'ssoSaml');
   const canScim = planHasFeature(org.plan, 'scim');
   const [domain, setDomain] = useState(org.sso.domain);
@@ -516,8 +690,8 @@ function SsoTab() {
               Start an Enterprise trial to configure SAML/OIDC and SCIM provisioning.
             </p>
           </div>
-          <Button variant="primary" size="sm" onClick={() => setPlan('enterprise')}>
-            Enable Enterprise trial
+          <Button variant="primary" size="sm" onClick={() => navigate('/contact?intent=enterprise')}>
+            Talk to sales
           </Button>
         </div>
       )}

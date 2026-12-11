@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
+import { CheckoutModal } from '../components/billing/CheckoutModal';
+import { checkBackendHealth } from '../services/apiClient';
 import {
   CtaSection,
   FaqAccordion,
@@ -21,15 +23,22 @@ import {
   PLAN_ORDER,
   type BillingCycle,
   type Plan,
+  type PlanId,
 } from '../business/plans';
 
 export function PricingPage() {
   const navigate = useNavigate();
   const [cycle, setCycle] = useState<BillingCycle>('annual');
   const user = useAuthStore((s) => s.user);
-  const setPlan = useOrgStore((s) => s.setPlan);
-  const setBillingCycle = useOrgStore((s) => s.setBillingCycle);
   const currentPlan = useOrgStore((s) => s.org.plan);
+  const [checkoutPlan, setCheckoutPlan] = useState<PlanId | null>(null);
+  const [apiConnected, setApiConnected] = useState(false);
+
+  useEffect(() => {
+    void checkBackendHealth().then((health) => {
+      setApiConnected(Boolean(health));
+    });
+  }, []);
 
   const onSelect = (plan: Plan) => {
     if (plan.id === 'enterprise') {
@@ -37,9 +46,7 @@ export function PricingPage() {
       return;
     }
     if (user) {
-      setPlan(plan.id);
-      setBillingCycle(cycle);
-      navigate('/settings?tab=billing');
+      setCheckoutPlan(plan.id);
       return;
     }
     navigate(`/signup?plan=${plan.id}`);
@@ -163,6 +170,19 @@ export function PricingPage() {
         primary={user ? { label: 'Go to dashboard', to: '/dashboard' } : { label: 'Start free', to: '/signup' }}
         secondary={{ label: 'Book an enterprise call', to: '/contact?intent=enterprise' }}
         note="Free forever · no card · MIT licensed"
+      />
+
+      <CheckoutModal
+        open={Boolean(checkoutPlan)}
+        onClose={() => setCheckoutPlan(null)}
+        targetPlan={checkoutPlan}
+        initialCycle={cycle}
+        apiConnected={apiConnected}
+        onCompleted={({ mode }) => {
+          if (mode === 'local_preview' || mode === 'downgrade') {
+            navigate('/settings?tab=billing');
+          }
+        }}
       />
     </MarketingLayout>
   );

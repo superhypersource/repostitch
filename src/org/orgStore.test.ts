@@ -197,3 +197,60 @@ describe('plan changes', () => {
     expect(useOrgStore.getState().audit).toHaveLength(200);
   });
 });
+
+describe('plan limit enforcement and live usage metering', () => {
+  it('blocks creating a fourth project on the Free plan', () => {
+    useOrgStore.getState().setPlan('free');
+    expect(useOrgStore.getState().projects).toHaveLength(3);
+
+    const res = useOrgStore.getState().createProject({
+      name: 'Fourth Project',
+      description: 'Should be blocked',
+      repoSlugs: ['shadcn/ui'],
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.limitFeature).toBe('projects');
+      expect(res.error).toContain('3 projects');
+    }
+    expect(useOrgStore.getState().projects).toHaveLength(3);
+    expect(() =>
+      useOrgStore.getState().addProject({ name: 'Fourth', description: 'Blocked' })
+    ).toThrow(/3 projects/);
+  });
+
+  it('blocks projects exceeding reposPerProject on the Free plan', () => {
+    useOrgStore.getState().setPlan('free');
+    // Delete one project so we are under the 3-project cap
+    const firstId = useOrgStore.getState().projects[0].id;
+    useOrgStore.getState().deleteProject(firstId);
+
+    const res = useOrgStore.getState().createProject({
+      name: 'Too Many Repos',
+      description: '4 repos on free',
+      repoSlugs: ['a/1', 'b/2', 'c/3', 'd/4'],
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.limitFeature).toBe('reposPerProject');
+      expect(res.error).toContain('3 repos per stitch');
+    }
+  });
+
+  it('tracks live AI generations and blocks past Free plan monthly cap', () => {
+    useOrgStore.getState().setPlan('free');
+    expect(useOrgStore.getState().usage.aiGenerations).toBe(0);
+
+    for (let i = 0; i < 25; i += 1) {
+      const ok = useOrgStore.getState().recordAiGeneration(2);
+      expect(ok.ok).toBe(true);
+    }
+    expect(useOrgStore.getState().usage.aiGenerations).toBe(25);
+
+    const blocked = useOrgStore.getState().recordAiGeneration(2);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.limitFeature).toBe('aiGenerationsPerMonth');
+    expect(blocked.error).toContain('25 AI generations');
+    expect(useOrgStore.getState().usage.aiGenerations).toBe(25);
+  });
+});

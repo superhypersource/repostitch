@@ -5,7 +5,14 @@ import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
 import { useStitchStore } from '../../store/useStitchStore';
 import { checkBackendHealth } from '../../services/apiClient';
-import { getLimit, isUnlimited, PLANS } from '../../business/plans';
+import {
+  checkAiGenerationLimit,
+  checkProjectLimit,
+  checkRepoLimit,
+  getLimit,
+  isUnlimited,
+  PLANS,
+} from '../../business/plans';
 import type { DesignPresetId } from '../../types/repostitch';
 import {
   Badge,
@@ -51,7 +58,17 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
+  const {
+    org,
+    projects,
+    members,
+    audit,
+    usage,
+    createProject: createOrgProject,
+    deleteProject,
+    hydrateProjectsFromServer,
+    hydrateBillingFromServer,
+  } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -59,37 +76,58 @@ export function DashboardPage() {
   const [reposInput, setReposInput] = useState('shadcn/ui, open-webui');
   const [presetId, setPresetId] = useState<DesignPresetId>('framer');
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
+  const [limitError, setLimitError] = useState<string | null>(null);
 
   useEffect(() => {
     void checkBackendHealth().then((health) => {
       setApiConnected(Boolean(health));
       if (health) {
         void hydrateProjectsFromServer();
+        void hydrateBillingFromServer();
       }
     });
-  }, [hydrateProjectsFromServer]);
+  }, [hydrateProjectsFromServer, hydrateBillingFromServer]);
 
   const plan = PLANS[org.plan];
   const projectLimit = getLimit(org.plan, 'projects');
+  const repoLimit = getLimit(org.plan, 'reposPerProject');
   const reposTotal = projects.reduce((sum, p) => sum + p.repos, 0);
   const aiLimit = getLimit(org.plan, 'aiGenerationsPerMonth');
-  const aiUsed = 18;
+  const aiUsed = usage?.aiGenerations ?? 0;
+  const projectBlock = checkProjectLimit(org.plan, projects.length);
+  const aiBlock = checkAiGenerationLimit(org.plan, aiUsed);
+  const parsedRepos = reposInput
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const repoBlock = checkRepoLimit(org.plan, parsedRepos.length);
+  const activeDialogBlock = limitError ?? projectBlock ?? repoBlock;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
   const createProject = () => {
     if (!name.trim()) return;
-    const repoSlugs = reposInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const project = addProject({ name, description, repoSlugs, presetId });
+    if (projectBlock) {
+      setLimitError(projectBlock);
+      return;
+    }
+    if (repoBlock) {
+      setLimitError(repoBlock);
+      return;
+    }
+    const result = createOrgProject({ name, description, repoSlugs: parsedRepos, presetId });
+    if (!result.ok) {
+      setLimitError(result.error);
+      return;
+    }
+    const project = result.project;
+    setLimitError(null);
     setDialogOpen(false);
     setName('');
     setDescription('');
     setReposInput('shadcn/ui, open-webui');
-    void launchWorkspaceWithRepos(repoSlugs, [], {
+    void launchWorkspaceWithRepos(parsedRepos, [], {
       projectTitle: project.name,
       prompt: description || project.name,
       presetId,
@@ -127,6 +165,24 @@ export function DashboardPage() {
         </>
       }
     >
+      {/* Plan limit banner */}
+      {(projectBlock || aiBlock) && (
+        <div
+          role="alert"
+          className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div>
+            <div className="font-label text-label-lg text-on-surface">
+              {projectBlock ? 'Project limit reached' : 'Monthly AI credit limit reached'}
+            </div>
+            <p className="text-body-md text-warning mt-0.5">{projectBlock ?? aiBlock}</p>
+          </div>
+          <Button variant="primary" size="sm" onClick={() => navigate('/settings?tab=billing&upgrade=pro')}>
+            Upgrade plan
+          </Button>
+        </div>
+      )}
+
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
         <StatCard
@@ -259,19 +315,50 @@ export function DashboardPage() {
 
       <Dialog
         open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
+        onClose={() => {
+          setDialogOpen(false);
+          setLimitError(null);
+        }}
         title="Create a new stitch"
         description="Name your project. You can wire repositories on the canvas next."
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={createProject} disabled={!name.trim()}>
-              Create &amp; open canvas
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDialogOpen(false);
+                setLimitError(null);
+              }}
+            >
+              Cancel
             </Button>
+            {activeDialogBlock ? (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setDialogOpen(false);
+                  navigate('/settings?tab=billing&upgrade=pro');
+                }}
+              >
+                Upgrade plan
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={createProject} disabled={!name.trim()}>
+                Create &amp; open canvas
+              </Button>
+            )}
           </>
         }
       >
         <div className="flex flex-col gap-3">
+          {activeDialogBlock && (
+            <div
+              role="alert"
+              className="rounded border border-warning/40 bg-warning/10 px-3 py-2.5 text-body-md text-warning"
+            >
+              {activeDialogBlock}
+            </div>
+          )}
           <Input label="Project name" placeholder="AI Agent Studio" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <Input
             label="What are you building?"
@@ -283,7 +370,16 @@ export function DashboardPage() {
             label="Starter repositories (comma-separated)"
             placeholder="shadcn/ui, open-webui, excalidraw"
             value={reposInput}
-            onChange={(e) => setReposInput(e.target.value)}
+            onChange={(e) => {
+              setReposInput(e.target.value);
+              setLimitError(null);
+            }}
+            hint={
+              isUnlimited(repoLimit)
+                ? `${parsedRepos.length} repos selected.`
+                : `${parsedRepos.length}/${repoLimit} repos allowed per stitch on ${plan.name}.`
+            }
+            error={repoBlock ?? undefined}
           />
           <div className="flex flex-col gap-1.5">
             <span className="font-label text-label-md text-on-surface-muted">Visual aesthetic</span>
