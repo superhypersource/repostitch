@@ -15,6 +15,94 @@ import {
 } from './db.mjs';
 
 const startedAt = Date.now();
+const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
+
+function resolveMaxBodyBytes(optionValue) {
+  const candidate = optionValue ?? process.env.REPOSTITCH_MAX_BODY_BYTES;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_MAX_BODY_BYTES;
+}
+
+function decodePathParam(raw) {
+  try {
+    return { value: decodeURIComponent(raw), error: null };
+  } catch (err) {
+    if (err instanceof URIError) {
+      return {
+        value: null,
+        error: apiError(400, 'invalid_uri', 'Malformed percent-encoding in URL path parameter.'),
+      };
+    }
+    throw err;
+  }
+}
+
+function readRequestBody(req, maxBodyBytes) {
+  return new Promise((resolve, reject) => {
+    const contentLength = Number(req.headers?.['content-length']);
+    if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
+      req.pause();
+      resolve({ tooLarge: true, body: '' });
+      return;
+    }
+
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+
+    const cleanup = () => {
+      req.off('data', onData);
+      req.off('end', onEnd);
+      req.off('error', onError);
+      req.off('aborted', onAborted);
+    };
+
+    const onData = (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > maxBodyBytes) {
+        settled = true;
+        cleanup();
+        chunks.length = 0;
+        req.pause();
+        resolve({ tooLarge: true, body: '' });
+        return;
+      }
+      chunks.push(buf);
+    };
+
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ tooLarge: false, body: Buffer.concat(chunks, totalBytes).toString('utf8') });
+    };
+
+    const onError = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const onAborted = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('Request aborted by client.'));
+    };
+
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
+    req.on('aborted', onAborted);
+  });
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -631,17 +719,23 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   const projectMatch = pathname.match(/^\/v1\/projects\/([^/]+)$/);
   if (projectMatch) {
-    const projectId = decodeURIComponent(projectMatch[1]);
-    const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
     if (upperMethod === 'GET') {
       const denied = requireScope(auth, 'projects:read');
       if (denied) return denied;
+      const decoded = decodePathParam(projectMatch[1]);
+      if (decoded.error) return decoded.error;
+      const projectId = decoded.value;
+      const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
       if (idx === -1) return apiError(404, 'not_found', 'Project not found.');
       return apiJson(200, { data: db.data.projects[idx] });
     }
     if (upperMethod === 'PATCH') {
       const denied = requireScope(auth, 'projects:write');
       if (denied) return denied;
+      const decoded = decodePathParam(projectMatch[1]);
+      if (decoded.error) return decoded.error;
+      const projectId = decoded.value;
+      const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
       if (idx === -1) return apiError(404, 'not_found', 'Project not found.');
       const existing = db.data.projects[idx];
       const nextSlugs = Array.isArray(jsonBody.repoSlugs)
@@ -665,6 +759,10 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (upperMethod === 'DELETE') {
       const denied = requireScope(auth, 'projects:write');
       if (denied) return denied;
+      const decoded = decodePathParam(projectMatch[1]);
+      if (decoded.error) return decoded.error;
+      const projectId = decoded.value;
+      const idx = db.data.projects.findIndex((p) => p.id === projectId || p.slug === projectId);
       if (idx === -1) return apiError(404, 'not_found', 'Project not found.');
       const [removed] = db.data.projects.splice(idx, 1);
       db.appendAudit({
@@ -682,7 +780,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'POST' && stitchMatch) {
     const denied = requireScope(auth, 'stitch:run');
     if (denied) return denied;
-    const projectId = decodeURIComponent(stitchMatch[1]);
+    const decoded = decodePathParam(stitchMatch[1]);
+    if (decoded.error) return decoded.error;
+    const projectId = decoded.value;
     const project = db.data.projects.find((p) => p.id === projectId || p.slug === projectId);
     if (!project) return apiError(404, 'not_found', 'Project not found.');
     const repos = Array.isArray(jsonBody.repos) && jsonBody.repos.length > 0
@@ -719,7 +819,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'GET' && buildMatch) {
     const denied = requireScope(auth, 'projects:read');
     if (denied) return denied;
-    const build = db.data.builds.find((b) => b.id === decodeURIComponent(buildMatch[1]));
+    const decoded = decodePathParam(buildMatch[1]);
+    if (decoded.error) return decoded.error;
+    const build = db.data.builds.find((b) => b.id === decoded.value);
     if (!build) return apiError(404, 'not_found', 'Build not found.');
     return apiJson(200, build);
   }
@@ -728,7 +830,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'GET' && buildExportMatch) {
     const denied = requireScope(auth, 'projects:read');
     if (denied) return denied;
-    const build = db.data.builds.find((b) => b.id === decodeURIComponent(buildExportMatch[1]));
+    const decoded = decodePathParam(buildExportMatch[1]);
+    if (decoded.error) return decoded.error;
+    const build = db.data.builds.find((b) => b.id === decoded.value);
     if (!build) return apiError(404, 'not_found', 'Build not found.');
     const project = db.data.projects.find((p) => p.id === build.project_id) || {
       id: build.project_id,
@@ -812,11 +916,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   const memberMatch = pathname.match(/^\/v1\/org\/members\/([^/]+)$/);
   if (memberMatch) {
-    const memberId = decodeURIComponent(memberMatch[1]);
-    const idx = db.data.members.findIndex((m) => m.id === memberId);
     if (upperMethod === 'PATCH') {
       const denied = requireScope(auth, 'org:write');
       if (denied) return denied;
+      const decoded = decodePathParam(memberMatch[1]);
+      if (decoded.error) return decoded.error;
+      const idx = db.data.members.findIndex((m) => m.id === decoded.value);
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
       db.data.members[idx] = {
         ...db.data.members[idx],
@@ -829,6 +934,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (upperMethod === 'DELETE') {
       const denied = requireScope(auth, 'org:write');
       if (denied) return denied;
+      const decoded = decodePathParam(memberMatch[1]);
+      if (decoded.error) return decoded.error;
+      const idx = db.data.members.findIndex((m) => m.id === decoded.value);
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
       const [removed] = db.data.members.splice(idx, 1);
       db.appendAudit({ actor: auth.actor, action: 'member.removed', target: removed.email, severity: 'warning' });
@@ -874,7 +982,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'DELETE' && apiKeyMatch) {
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
-    const key = db.data.apiKeys.find((k) => k.id === decodeURIComponent(apiKeyMatch[1]));
+    const decoded = decodePathParam(apiKeyMatch[1]);
+    if (decoded.error) return decoded.error;
+    const key = db.data.apiKeys.find((k) => k.id === decoded.value);
     if (!key) return apiError(404, 'not_found', 'API key not found.');
     key.revoked = true;
     db.appendAudit({ actor: auth.actor, action: 'apikey.revoked', target: key.name, severity: 'warning' });
@@ -940,57 +1050,91 @@ export function createRequestListener(options = {}) {
   const db = options.db || new RepoStitchDb({ inMemory: options.inMemory, filePath: options.filePath });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
+  const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
 
   return async (req, res) => {
-    const reqUrl = req.url || '/';
-    const origin = req.headers.origin;
-    if (origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
-    }
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
-    if (reqUrl.startsWith('/api/v1') || reqUrl.startsWith('/v1/')) {
-      const chunks = [];
-      for await (const chunk of req) {
-        chunks.push(chunk);
+    try {
+      const reqUrl = req.url || '/';
+      const origin = req.headers.origin;
+      if (origin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
       }
-      const rawBody = Buffer.concat(chunks).toString('utf8');
-      const result = await dispatchApiRequest(
-        { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
-        db
-      );
-      res.writeHead(result.status, result.headers);
-      res.end(result.body);
-      return;
-    }
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-    if (serveStatic) {
-      res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-      res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
-      const urlPath = new URL(reqUrl, 'http://localhost').pathname;
-      const safeRel = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
-      let filePath = path.join(distDir, safeRel === '/' ? 'index.html' : safeRel);
-      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(distDir, 'index.html');
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
       }
-      const ext = path.extname(filePath).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-      fs.createReadStream(filePath).pipe(res);
-      return;
-    }
 
-    const notFound = apiError(404, 'not_found', 'Static bundle not built; run npm run build or use Vite dev server.');
-    res.writeHead(notFound.status, notFound.headers);
-    res.end(notFound.body);
+      if (reqUrl.startsWith('/api/v1') || reqUrl.startsWith('/v1/')) {
+        const { tooLarge, body: rawBody } = await readRequestBody(req, maxBodyBytes);
+        if (tooLarge) {
+          const payloadTooLarge = apiError(
+            413,
+            'payload_too_large',
+            `Request body exceeds the ${maxBodyBytes}-byte limit.`
+          );
+          res.writeHead(payloadTooLarge.status, {
+            ...payloadTooLarge.headers,
+            Connection: 'close',
+          });
+          res.end(payloadTooLarge.body, () => {
+            req.destroy();
+          });
+          return;
+        }
+        const result = await dispatchApiRequest(
+          { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
+          db
+        );
+        res.writeHead(result.status, result.headers);
+        res.end(result.body);
+        return;
+      }
+
+      if (serveStatic) {
+        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+        res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+        const urlPath = new URL(reqUrl, 'http://localhost').pathname;
+        const safeRel = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
+        let filePath = path.join(distDir, safeRel === '/' ? 'index.html' : safeRel);
+        if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+          filePath = path.join(distDir, 'index.html');
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        const stream = fs.createReadStream(filePath);
+        stream.on('error', (err) => {
+          console.error('[repostitch] Static file read error:', err);
+          if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+            const internal = apiError(500, 'internal_error', 'An unexpected error occurred.');
+            res.writeHead(internal.status, internal.headers);
+            res.end(internal.body);
+          } else if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
+        });
+        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+        stream.pipe(res);
+        return;
+      }
+
+      const notFound = apiError(404, 'not_found', 'Static bundle not built; run npm run build or use Vite dev server.');
+      res.writeHead(notFound.status, notFound.headers);
+      res.end(notFound.body);
+    } catch (err) {
+      console.error('[repostitch] Unhandled request error:', err);
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+        const internal = apiError(500, 'internal_error', 'An unexpected error occurred.');
+        res.writeHead(internal.status, internal.headers);
+        res.end(internal.body);
+      } else if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
+    }
   };
 }
