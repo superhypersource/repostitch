@@ -32,14 +32,6 @@ import {
   validateGitHubToken,
 } from '../services/github';
 import {
-  bootWebContainerSingleton,
-  stitchAndRunInWebContainer,
-} from '../services/webcontainer';
-import {
-  buildLocalBlueprint,
-  synthesizeProductBlueprint,
-} from '../services/productSynthesizer';
-import {
   DEFAULT_GEMINI_MODEL,
   getStoredGeminiKey,
   getStoredLlmConfig,
@@ -60,11 +52,60 @@ import {
   loadLocalWorkspaceSnapshot,
   saveLocalWorkspaceSnapshot,
 } from '../services/shareState';
-import {
-  buildLocalStitchHtml,
-  generateStitchHtml,
-  refineStitchHtml,
-} from '../services/generativeUiEngine';
+
+type WebContainerModule = typeof import('../services/webcontainer');
+type ProductSynthesizerModule = typeof import('../services/productSynthesizer');
+type GenerativeUiEngineModule = typeof import('../services/generativeUiEngine');
+
+let webContainerModulePromise: Promise<WebContainerModule> | null = null;
+let productSynthesizerModule: ProductSynthesizerModule | null = null;
+let productSynthesizerPromise: Promise<ProductSynthesizerModule> | null = null;
+let generativeUiEngineModule: GenerativeUiEngineModule | null = null;
+let generativeUiEnginePromise: Promise<GenerativeUiEngineModule> | null = null;
+
+function loadWebContainerModule(): Promise<WebContainerModule> {
+  if (!webContainerModulePromise) {
+    webContainerModulePromise = import('../services/webcontainer').catch((err) => {
+      webContainerModulePromise = null;
+      throw err;
+    });
+  }
+  return webContainerModulePromise;
+}
+
+function loadProductSynthesizer(): Promise<ProductSynthesizerModule> {
+  if (!productSynthesizerPromise) {
+    productSynthesizerPromise = import('../services/productSynthesizer')
+      .then((mod) => {
+        productSynthesizerModule = mod;
+        return mod;
+      })
+      .catch((err) => {
+        productSynthesizerPromise = null;
+        throw err;
+      });
+  }
+  return productSynthesizerPromise;
+}
+
+function loadGenerativeUiEngine(): Promise<GenerativeUiEngineModule> {
+  if (!generativeUiEnginePromise) {
+    generativeUiEnginePromise = import('../services/generativeUiEngine')
+      .then((mod) => {
+        generativeUiEngineModule = mod;
+        return mod;
+      })
+      .catch((err) => {
+        generativeUiEnginePromise = null;
+        throw err;
+      });
+  }
+  return generativeUiEnginePromise;
+}
+
+function loadWorkspaceEngines(): Promise<[ProductSynthesizerModule, GenerativeUiEngineModule]> {
+  return Promise.all([loadProductSynthesizer(), loadGenerativeUiEngine()]);
+}
 
 export interface CanvasConnection {
   id: string;
@@ -195,6 +236,7 @@ interface StitchState {
   refreshPreview: () => void;
   appendLog: (type: ConsoleLogEntry['type'], message: string) => void;
   bootWebContainer: () => Promise<void>;
+  ensureWorkspaceInitialized: () => Promise<void>;
   buildShareableUrl: () => string;
   restoreFromShareHashOrStorage: () => Promise<boolean>;
 }
@@ -238,26 +280,100 @@ function nowTime(): string {
   return d.toTimeString().slice(0, 8);
 }
 
-const INITIAL_BLUEPRINT: ProductBlueprint = {
-  ...buildLocalBlueprint(
-    'My AI Workspace Stitch',
-    DEFAULT_WORKSPACE_REPOS.map((r) => ({
-      slug: r.slug,
-      description: r.description,
-      topics: r.topics ?? [],
-      readmeExcerpt: '',
-      selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-      framework: r.framework,
-    }))
-  ),
-  fourZoneArchitecture: buildFourZoneArchitecture(DEFAULT_WORKSPACE_REPOS),
-  combinedDossierSummary: buildCombinedArchitectureDossierSummary(DEFAULT_WORKSPACE_REPOS),
-};
+function createEmptyBlueprint(projectTitle: string): ProductBlueprint {
+  return {
+    productName: projectTitle,
+    tagline: 'Stitched multi-repository web application',
+    targetAudience: 'Builders, engineers, and product teams',
+    coreProblemSolved: 'Unifying multiple open-source repositories into a single live frontend',
+    synthesizedBy: 'local',
+    generatedAt: '',
+    repoRoleMap: [],
+    landing: {
+      heroHeadline: projectTitle,
+      heroSubheadline: 'Stitched multi-repository web application',
+      primaryCta: 'Launch Workspace',
+      secondaryCta: 'Inspect Architecture',
+      features: [],
+      pricingTiers: [],
+    },
+    dashboard: {
+      navItems: ['Overview', 'Repositories', 'Architecture', 'Console'],
+      kpis: [],
+      primaryActionLabel: 'Run Stitch',
+      modules: [],
+    },
+    mobile: {
+      tabs: ['Home', 'Repos', 'Live'],
+      greeting: projectTitle,
+      quickActions: ['Preview', 'Export'],
+      cards: [],
+    },
+  };
+}
+
+function createEmptyHtmlVersions(): Record<SurfaceMode, StitchHtmlVersion[]> {
+  return {
+    landing: [],
+    dashboard: [],
+    mobile: [],
+    onboarding: [],
+    pricing: [],
+  };
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildImmediatePreviewHtml(
+  projectTitle: string,
+  repos: RepoItem[],
+  surface: SurfaceMode
+): string {
+  const safeTitle = escapeHtml(projectTitle || 'RepoStitch Workspace');
+  const repoList =
+    repos.length > 0
+      ? repos.map((r) => `<li><code>${escapeHtml(r.slug)}</code></li>`).join('')
+      : '<li>No repositories linked</li>';
+  return `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${safeTitle} · ${surface}</title><style>body{margin:0;padding:24px;background:#09090b;color:#fafafa;font-family:system-ui,sans-serif}h1{font-size:20px;margin:0 0 8px}p{color:#a1a1aa;margin:0 0 16px}ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}li{padding:6px 10px;border:1px solid #27272a;border-radius:6px;background:#18181b;font-size:13px}</style></head><body><main><h1>${safeTitle}</h1><p>Syncing ${surface} preview for ${repos.length} linked repositories…</p><ul>${repoList}</ul></main></body></html>`;
+}
+
+function buildImmediateHtmlVersions(
+  projectTitle: string,
+  repos: RepoItem[],
+  presetId: DesignPresetId
+): Record<SurfaceMode, StitchHtmlVersion[]> {
+  const ts = nowTime();
+  const makeEntry = (surface: SurfaceMode): StitchHtmlVersion[] => [
+    {
+      id: `v1-${surface}-${Date.now()}`,
+      versionLabel: 'v1',
+      html: buildImmediatePreviewHtml(projectTitle, repos, surface),
+      prompt: `Syncing ${surface} preview`,
+      presetId,
+      source: 'local',
+      timestamp: ts,
+    },
+  ];
+  return {
+    landing: makeEntry('landing'),
+    dashboard: makeEntry('dashboard'),
+    mobile: makeEntry('mobile'),
+    onboarding: makeEntry('onboarding'),
+    pricing: makeEntry('pricing'),
+  };
+}
 
 function buildInitialHtmlVersions(
   blueprint: ProductBlueprint,
   repos: RepoItem[],
-  presetId: DesignPresetId
+  presetId: DesignPresetId,
+  buildLocalStitchHtml: GenerativeUiEngineModule['buildLocalStitchHtml']
 ): Record<SurfaceMode, StitchHtmlVersion[]> {
   const ts = nowTime();
   return {
@@ -367,13 +483,24 @@ let sessionHydrated = false;
 let hasExplicitLaunch = false;
 let workspaceRestored = false;
 let lastRestoredShareHash = '';
+let workspaceInitialized = false;
+let workspaceInitPromise: Promise<void> | null = null;
+let graphSyncSeq = 0;
 
-function buildGraphSyncedPatch(state: StitchState) {
+function getActiveWorkspaceRepos(state: StitchState): RepoItem[] {
   const connectedIds = new Set(state.connections.map((c) => c.source));
   const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
-  const activeRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+  return connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+}
+
+function buildGraphSyncedPatch(
+  state: StitchState,
+  synth: ProductSynthesizerModule,
+  ui: GenerativeUiEngineModule
+) {
+  const activeRepos = getActiveWorkspaceRepos(state);
   const nextBlueprint: ProductBlueprint = {
-    ...buildLocalBlueprint(
+    ...synth.buildLocalBlueprint(
       state.projectTitle,
       activeRepos.map((r) => ({
         slug: r.slug,
@@ -397,7 +524,38 @@ function buildGraphSyncedPatch(state: StitchState) {
 
   return {
     productBlueprint: nextBlueprint,
-    htmlVersions: buildInitialHtmlVersions(nextBlueprint, activeRepos, state.designPresetId),
+    htmlVersions: buildInitialHtmlVersions(
+      nextBlueprint,
+      activeRepos,
+      state.designPresetId,
+      ui.buildLocalStitchHtml
+    ),
+    activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+    previewRefreshKey: state.previewRefreshKey + 1,
+  };
+}
+
+function buildSyncOrDeferredGraphPatch(
+  state: StitchState,
+  set: (partial: Partial<StitchState> | ((s: StitchState) => Partial<StitchState>)) => void,
+  get: () => StitchState
+) {
+  const seq = ++graphSyncSeq;
+  if (productSynthesizerModule && generativeUiEngineModule) {
+    workspaceInitialized = true;
+    return buildGraphSyncedPatch(state, productSynthesizerModule, generativeUiEngineModule);
+  }
+
+  const activeRepos = getActiveWorkspaceRepos(state);
+  void loadWorkspaceEngines().then(([synth, ui]) => {
+    if (seq !== graphSyncSeq) return;
+    workspaceInitialized = true;
+    const latest = get();
+    set(buildGraphSyncedPatch(latest, synth, ui));
+  });
+
+  return {
+    htmlVersions: buildImmediateHtmlVersions(state.projectTitle, activeRepos, state.designPresetId),
     activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
     previewRefreshKey: state.previewRefreshKey + 1,
   };
@@ -447,10 +605,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   surfaceMode: 'dashboard',
   previewDevice: 'desktop',
   designPresetId: 'auto',
-  htmlVersions: buildInitialHtmlVersions(INITIAL_BLUEPRINT, DEFAULT_WORKSPACE_REPOS, 'auto'),
+  htmlVersions: createEmptyHtmlVersions(),
   activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
   isGeneratingDesign: false,
-  productBlueprint: INITIAL_BLUEPRINT,
+  productBlueprint: createEmptyBlueprint('My AI Workspace Stitch'),
   externalContextUrls: [],
   swarmSteps: [],
   isSynthesizing: false,
@@ -527,9 +685,16 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       accent: repo.accent,
     }));
 
+    const launchSeq = ++graphSyncSeq;
+    let resolvedTitleForInit = options?.projectTitle?.trim() || get().projectTitle;
+    let chosenPresetForInit: DesignPresetId = options?.presetId ?? get().designPresetId;
+    let nextBriefForInit: ProductScreenBrief | null = null;
+
     set((state) => {
       const chosenPreset = options?.presetId ?? state.designPresetId;
       const resolvedTitle = options?.projectTitle?.trim() || state.projectTitle;
+      chosenPresetForInit = chosenPreset;
+      resolvedTitleForInit = resolvedTitle;
       const baseBrief = buildProposedBrief(initialRepos, chosenPreset, {
         provider: state.llmProvider,
         geminiApiKey: state.geminiApiKey,
@@ -543,23 +708,46 @@ export const useStitchStore = create<StitchState>((set, get) => ({
             productGoal: options.prompt.trim(),
           }
         : baseBrief;
+      nextBriefForInit = nextBrief;
 
-      const nextBlueprint: ProductBlueprint = {
-        ...buildLocalBlueprint(
-          resolvedTitle,
-          initialRepos.map((r) => ({
-            slug: r.slug,
-            description: r.description,
-            topics: r.topics ?? [],
-            readmeExcerpt: '',
-            selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-            framework: r.framework,
-          })),
-          nextBrief
-        ),
-        fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
-        combinedDossierSummary: buildCombinedArchitectureDossierSummary(initialRepos, webUrls),
-      };
+      const syncPatch =
+        productSynthesizerModule && generativeUiEngineModule
+          ? (() => {
+              workspaceInitialized = true;
+              const nextBlueprint: ProductBlueprint = {
+                ...productSynthesizerModule.buildLocalBlueprint(
+                  resolvedTitle,
+                  initialRepos.map((r) => ({
+                    slug: r.slug,
+                    description: r.description,
+                    topics: r.topics ?? [],
+                    readmeExcerpt: '',
+                    selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
+                    framework: r.framework,
+                  })),
+                  nextBrief
+                ),
+                fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
+                combinedDossierSummary: buildCombinedArchitectureDossierSummary(
+                  initialRepos,
+                  webUrls
+                ),
+              };
+              return {
+                productBlueprint: nextBlueprint,
+                htmlVersions: buildInitialHtmlVersions(
+                  nextBlueprint,
+                  initialRepos,
+                  chosenPreset,
+                  generativeUiEngineModule.buildLocalStitchHtml
+                ),
+              };
+            })()
+          : {
+              productBlueprint: createEmptyBlueprint(resolvedTitle),
+              htmlVersions: buildImmediateHtmlVersions(resolvedTitle, initialRepos, chosenPreset),
+            };
+
       return {
         projectTitle: resolvedTitle,
         workspaceRepos: initialRepos,
@@ -574,8 +762,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         externalContextUrls: webUrls,
         designPresetId: chosenPreset,
         productBrief: nextBrief,
-        productBlueprint: nextBlueprint,
-        htmlVersions: buildInitialHtmlVersions(nextBlueprint, initialRepos, chosenPreset),
+        ...syncPatch,
         activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         consoleLogs: [
           {
@@ -593,6 +780,43 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ],
       };
     });
+
+    const enginesReadyPromise =
+      productSynthesizerModule && generativeUiEngineModule
+        ? Promise.resolve()
+        : loadWorkspaceEngines().then(([synth, ui]) => {
+            if (launchSeq !== graphSyncSeq) return;
+            workspaceInitialized = true;
+            const nextBlueprint: ProductBlueprint = {
+              ...synth.buildLocalBlueprint(
+                resolvedTitleForInit,
+                initialRepos.map((r) => ({
+                  slug: r.slug,
+                  description: r.description,
+                  topics: r.topics ?? [],
+                  readmeExcerpt: '',
+                  selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
+                  framework: r.framework,
+                })),
+                nextBriefForInit ?? undefined
+              ),
+              fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
+              combinedDossierSummary: buildCombinedArchitectureDossierSummary(
+                initialRepos,
+                webUrls
+              ),
+            };
+            set({
+              productBlueprint: nextBlueprint,
+              htmlVersions: buildInitialHtmlVersions(
+                nextBlueprint,
+                initialRepos,
+                chosenPresetForInit,
+                ui.buildLocalStitchHtml
+              ),
+              activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+            });
+          });
 
     const token = get().githubToken;
     const toFetch = initialRepos.filter((r) => r.fetchStatus === 'loading');
@@ -654,6 +878,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         }
       })
     );
+
+    await enginesReadyPromise;
 
     if (options?.autoBuild) {
       await get().inventProduct();
@@ -723,6 +949,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         token: get().githubToken,
       });
 
+      const [synth, ui] = await loadWorkspaceEngines();
+      workspaceInitialized = true;
+      graphSyncSeq += 1;
       set((state) => {
         const nextRepos = state.workspaceRepos.map((r) =>
           r.id === seedRepo.id ? { ...liveRepo, id: seedRepo.id } : r
@@ -737,7 +966,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         return {
           workspaceRepos: nextState.workspaceRepos,
           libraryRepos: nextState.libraryRepos,
-          ...buildGraphSyncedPatch(nextState),
+          ...buildGraphSyncedPatch(nextState, synth, ui),
         };
       });
       persistWorkspaceState(get);
@@ -782,7 +1011,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           ),
         }));
       } else {
-        set((state) => buildGraphSyncedPatch(state));
+        const [synth, ui] = await loadWorkspaceEngines();
+        workspaceInitialized = true;
+        graphSyncSeq += 1;
+        set((state) => buildGraphSyncedPatch(state, synth, ui));
         persistWorkspaceState(get);
       }
       get().appendLog('warning', `! ${message}`);
@@ -798,7 +1030,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         workspaceRepos: nextRepos,
         connections: nextConnections,
         inspectedRepoId: state.inspectedRepoId === repoId ? null : state.inspectedRepoId,
-        ...buildGraphSyncedPatch(nextState),
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
         consoleLogs: [
           ...state.consoleLogs,
           {
@@ -823,7 +1055,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         nodePositions: {
           'stitched-frontend': state.nodePositions['stitched-frontend'] ?? { x: 410, y: 156 },
         },
-        ...buildGraphSyncedPatch(nextState),
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
       };
     });
     persistWorkspaceState(get);
@@ -851,7 +1083,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
             ? null
             : prev.inspectedRepoId,
         nodePositions: computeDefaultPositions(remaining),
-        ...buildGraphSyncedPatch(nextState),
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
       };
     });
     persistWorkspaceState(get);
@@ -885,7 +1117,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       return {
         workspaceRepos: nextRepos,
         hmrLatencyMs: 28 + Math.floor(Math.random() * 20),
-        ...buildGraphSyncedPatch(nextState),
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
       };
     });
 
@@ -1007,7 +1239,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       ];
       return {
         connections: nextConnections,
-        ...buildGraphSyncedPatch({ ...state, connections: nextConnections }),
+        ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
 
@@ -1016,7 +1248,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       const nextConnections = state.connections.filter((c) => c.id !== connectionId);
       return {
         connections: nextConnections,
-        ...buildGraphSyncedPatch({ ...state, connections: nextConnections }),
+        ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
 
@@ -1043,33 +1275,37 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       previewRefreshKey: state.previewRefreshKey + 1,
     });
 
-    void stitchAndRunInWebContainer({
-      projectTitle: state.projectTitle,
-      repos: reposToStitch,
-      blueprint: state.productBlueprint,
-      token: state.githubToken,
-      onLog: (level, message) => get().appendLog(level, message),
-      onPhase: (phase) =>
+    void Promise.all([loadWebContainerModule(), get().ensureWorkspaceInitialized()])
+      .then(([{ stitchAndRunInWebContainer }]) =>
+        stitchAndRunInWebContainer({
+          projectTitle: state.projectTitle,
+          repos: reposToStitch,
+          blueprint: get().productBlueprint,
+          token: state.githubToken,
+          onLog: (level, message) => get().appendLog(level, message),
+          onPhase: (phase) =>
+            set({
+              webContainerPhase: phase,
+              webContainerStatus:
+                phase === 'error' ? 'error' : phase === 'ready' ? 'ready' : 'booting',
+            }),
+          onServerReady: (url) =>
+            set({
+              webContainerUrl: url,
+              webContainerStatus: 'ready',
+              webContainerPhase: 'ready',
+            }),
+        })
+      )
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : 'WebContainer execution failed';
         set({
-          webContainerPhase: phase,
-          webContainerStatus:
-            phase === 'error' ? 'error' : phase === 'ready' ? 'ready' : 'booting',
-        }),
-      onServerReady: (url) =>
-        set({
-          webContainerUrl: url,
-          webContainerStatus: 'ready',
-          webContainerPhase: 'ready',
-        }),
-    }).catch((err) => {
-      const msg = err instanceof Error ? err.message : 'WebContainer execution failed';
-      set({
-        webContainerPhase: 'error',
-        webContainerStatus: 'error',
-        webContainerError: msg,
+          webContainerPhase: 'error',
+          webContainerStatus: 'error',
+          webContainerError: msg,
+        });
+        get().appendLog('error', `✗ ${msg}`);
       });
-      get().appendLog('error', `✗ ${msg}`);
-    });
   },
 
   inventProduct: async () => {
@@ -1096,6 +1332,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     );
 
     try {
+      const [{ synthesizeProductBlueprint }, { buildLocalStitchHtml }] =
+        await loadWorkspaceEngines();
       const blueprint = await synthesizeProductBlueprint({
         projectTitle: state.projectTitle,
         repos: targetRepos,
@@ -1113,11 +1351,18 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           );
         },
       });
+      workspaceInitialized = true;
+      graphSyncSeq += 1;
       set((prev) => ({
         productBlueprint: blueprint,
         swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
         isSynthesizing: false,
-        htmlVersions: buildInitialHtmlVersions(blueprint, targetRepos, prev.designPresetId),
+        htmlVersions: buildInitialHtmlVersions(
+          blueprint,
+          targetRepos,
+          prev.designPresetId,
+          buildLocalStitchHtml
+        ),
         activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         previewRefreshKey: prev.previewRefreshKey + 1,
       }));
@@ -1164,8 +1409,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     );
 
     try {
+      await get().ensureWorkspaceInitialized();
+      const { generateStitchHtml } = await loadGenerativeUiEngine();
       const result = await generateStitchHtml({
-        blueprint: state.productBlueprint,
+        blueprint: get().productBlueprint,
         repos: targetRepos,
         surface: targetSurface,
         presetId: state.designPresetId,
@@ -1254,17 +1501,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     if (!trimmed) return;
     const state = get();
     const surface = state.surfaceMode;
-    const versions = state.htmlVersions[surface] ?? [];
-    const activeIdx = state.activeHtmlVersionIndex[surface] ?? versions.length - 1;
-    const currentHtml =
-      versions[activeIdx]?.html ??
-      buildLocalStitchHtml({
-        blueprint: state.productBlueprint,
-        repos: state.workspaceRepos,
-        surface,
-        presetId: state.designPresetId,
-      });
-
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
@@ -1279,14 +1515,28 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
 
     try {
+      await get().ensureWorkspaceInitialized();
+      const { buildLocalStitchHtml, refineStitchHtml } = await loadGenerativeUiEngine();
+      const latestState = get();
+      const versions = latestState.htmlVersions[surface] ?? [];
+      const activeIdx = latestState.activeHtmlVersionIndex[surface] ?? versions.length - 1;
+      const currentHtml =
+        versions[activeIdx]?.html ??
+        buildLocalStitchHtml({
+          blueprint: latestState.productBlueprint,
+          repos: latestState.workspaceRepos,
+          surface,
+          presetId: latestState.designPresetId,
+        });
+
       const result = await refineStitchHtml({
         currentHtml,
         instruction: trimmed,
         surface,
-        presetId: state.designPresetId,
-        blueprint: state.productBlueprint,
+        presetId: latestState.designPresetId,
+        blueprint: latestState.productBlueprint,
         repos: targetRepos,
-        geminiApiKey: state.geminiApiKey,
+        geminiApiKey: latestState.geminiApiKey,
         llmConfig,
       });
 
@@ -1334,11 +1584,22 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   setDesignPreset: async (presetId) => {
+    set((prev) => ({
+      designPresetId: presetId,
+      productBrief: { ...prev.productBrief, designPresetId: presetId },
+    }));
+    await get().ensureWorkspaceInitialized();
+    const { buildLocalStitchHtml } = await loadGenerativeUiEngine();
     const state = get();
     set((prev) => ({
       designPresetId: presetId,
       productBrief: { ...prev.productBrief, designPresetId: presetId },
-      htmlVersions: buildInitialHtmlVersions(state.productBlueprint, state.workspaceRepos, presetId),
+      htmlVersions: buildInitialHtmlVersions(
+        state.productBlueprint,
+        state.workspaceRepos,
+        presetId,
+        buildLocalStitchHtml
+      ),
       activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
       previewRefreshKey: prev.previewRefreshKey + 1,
     }));
@@ -1560,34 +1821,79 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const currentVer = existing[activeIdx];
 
     if (existing.length === 0 || (currentVer && currentVer.presetId !== state.designPresetId)) {
-      const generated = buildLocalStitchHtml({
-        blueprint: state.productBlueprint,
-        repos: state.workspaceRepos,
-        surface: surfaceMode,
-        presetId: state.designPresetId,
-      });
-      set((prev) => ({
-        surfaceMode,
-        htmlVersions: {
-          ...prev.htmlVersions,
-          [surfaceMode]: [
-            ...existing,
-            {
-              id: `v${existing.length + 1}-${surfaceMode}-${Date.now()}`,
-              versionLabel: `v${existing.length + 1}`,
-              html: generated,
-              prompt: `Rendered ${surfaceMode} (${prev.designPresetId})`,
-              presetId: prev.designPresetId,
-              source: 'local',
-              timestamp: nowTime(),
-            },
-          ],
-        },
-        activeHtmlVersionIndex: {
-          ...prev.activeHtmlVersionIndex,
-          [surfaceMode]: existing.length,
-        },
-      }));
+      if (generativeUiEngineModule) {
+        const generated = generativeUiEngineModule.buildLocalStitchHtml({
+          blueprint: state.productBlueprint,
+          repos: state.workspaceRepos,
+          surface: surfaceMode,
+          presetId: state.designPresetId,
+        });
+        set((prev) => ({
+          surfaceMode,
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [surfaceMode]: [
+              ...existing,
+              {
+                id: `v${existing.length + 1}-${surfaceMode}-${Date.now()}`,
+                versionLabel: `v${existing.length + 1}`,
+                html: generated,
+                prompt: `Rendered ${surfaceMode} (${prev.designPresetId})`,
+                presetId: prev.designPresetId,
+                source: 'local',
+                timestamp: nowTime(),
+              },
+            ],
+          },
+          activeHtmlVersionIndex: {
+            ...prev.activeHtmlVersionIndex,
+            [surfaceMode]: existing.length,
+          },
+        }));
+      } else {
+        set({ surfaceMode });
+        void get()
+          .ensureWorkspaceInitialized()
+          .then(async () => {
+            const { buildLocalStitchHtml } = await loadGenerativeUiEngine();
+            const latest = get();
+            const latestExisting = latest.htmlVersions[surfaceMode] ?? [];
+            const latestActiveIdx = latest.activeHtmlVersionIndex[surfaceMode] ?? 0;
+            const latestVer = latestExisting[latestActiveIdx];
+            if (
+              latestExisting.length === 0 ||
+              (latestVer && latestVer.presetId !== latest.designPresetId)
+            ) {
+              const generated = buildLocalStitchHtml({
+                blueprint: latest.productBlueprint,
+                repos: latest.workspaceRepos,
+                surface: surfaceMode,
+                presetId: latest.designPresetId,
+              });
+              set((prev) => ({
+                htmlVersions: {
+                  ...prev.htmlVersions,
+                  [surfaceMode]: [
+                    ...latestExisting,
+                    {
+                      id: `v${latestExisting.length + 1}-${surfaceMode}-${Date.now()}`,
+                      versionLabel: `v${latestExisting.length + 1}`,
+                      html: generated,
+                      prompt: `Rendered ${surfaceMode} (${prev.designPresetId})`,
+                      presetId: prev.designPresetId,
+                      source: 'local',
+                      timestamp: nowTime(),
+                    },
+                  ],
+                },
+                activeHtmlVersionIndex: {
+                  ...prev.activeHtmlVersionIndex,
+                  [surfaceMode]: latestExisting.length,
+                },
+              }));
+            }
+          });
+      }
     } else {
       set({ surfaceMode });
     }
@@ -1628,6 +1934,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }
     try {
       set({ webContainerStatus: 'booting', webContainerPhase: 'booting' });
+      const { bootWebContainerSingleton } = await loadWebContainerModule();
       await bootWebContainerSingleton(
         (level, msg) => get().appendLog(level, msg),
         (phase) => set({ webContainerPhase: phase })
@@ -1646,6 +1953,57 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       });
       get().appendLog('warning', `! ${msg}`);
     }
+  },
+
+  ensureWorkspaceInitialized: async () => {
+    if (workspaceInitialized) return;
+    if (workspaceInitPromise) return workspaceInitPromise;
+
+    const seqAtStart = graphSyncSeq;
+    workspaceInitPromise = loadWorkspaceEngines()
+      .then(([synth, ui]) => {
+        if (workspaceInitialized || seqAtStart !== graphSyncSeq) return;
+        workspaceInitialized = true;
+        const state = get();
+        const activeRepos = getActiveWorkspaceRepos(state);
+        const nextBlueprint: ProductBlueprint = {
+          ...synth.buildLocalBlueprint(
+            state.projectTitle,
+            activeRepos.map((r) => ({
+              slug: r.slug,
+              description: r.description,
+              topics: r.topics ?? [],
+              readmeExcerpt: r.readmeSummary || '',
+              selectedComponents: r.components
+                .filter((c) => c.selected && !c.isPlaceholder)
+                .map((c) => c.name),
+              framework: r.framework,
+              architectureLayer: r.architectureLayer,
+            })),
+            state.productBrief
+          ),
+          fourZoneArchitecture: buildFourZoneArchitecture(activeRepos, state.externalContextUrls),
+          combinedDossierSummary: buildCombinedArchitectureDossierSummary(
+            activeRepos,
+            state.externalContextUrls
+          ),
+        };
+        set({
+          productBlueprint: nextBlueprint,
+          htmlVersions: buildInitialHtmlVersions(
+            nextBlueprint,
+            activeRepos,
+            state.designPresetId,
+            ui.buildLocalStitchHtml
+          ),
+          activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+        });
+      })
+      .finally(() => {
+        workspaceInitPromise = null;
+      });
+
+    return workspaceInitPromise;
   },
 
   buildShareableUrl: () => {
