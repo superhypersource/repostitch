@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" role="img" aria-label="repostitch architecture">
+  <rect width="880" height="300" rx="16" fill="#09090B" />
+  <rect x="16" y="16" width="848" height="268" rx="12" fill="#111116" stroke="#27272A" />
+
+  <text x="40" y="54" fill="#A78BFA" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18" font-weight="700">RepoStitch · Multi-Repo Canvas + WebContainer + Container Bundler</text>
+  <text x="40" y="76" fill="#A1A1AA" font-family="system-ui, sans-serif" font-size="12">Standalone browser IDE for repo synthesis, Possibility Engine analysis, and Docker export</text>
+
+  <rect x="40" y="106" width="220" height="144" rx="10" fill="#18181B" stroke="#3F3F46" />
+  <text x="58" y="132" fill="#FAFAFA" font-family="system-ui, sans-serif" font-size="13" font-weight="600">GitHub &amp; Stack Analyzer</text>
+  <text x="58" y="158" fill="#A1A1AA" font-family="ui-monospace, monospace" font-size="11">github.ts (Tree &amp; Raw Fetch)</text>
+  <text x="58" y="180" fill="#A1A1AA" font-family="ui-monospace, monospace" font-size="11">stackAnalyzer.ts (Polyglot)</text>
+  <text x="58" y="202" fill="#A1A1AA" font-family="ui-monospace, monospace" font-size="11">@xyflow/react Node Canvas</text>
+
+  <path d="M260 178 L325 178" stroke="#8B5CF6" stroke-width="2" />
+  <polygon points="325,173 336,178 325,183" fill="#8B5CF6" />
+
+  <rect x="340" y="106" width="210" height="144" rx="10" fill="#18181B" stroke="#06B6D4" />
+  <text x="358" y="132" fill="#67E8F9" font-family="system-ui, sans-serif" font-size="13" font-weight="600">Synthesis &amp; Sandbox</text>
+  <text x="358" y="158" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="11">webcontainer.ts (Live Run)</text>
+  <text x="358" y="180" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="11">productSynthesizer.ts</text>
+  <text x="358" y="202" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="11">containerBundler.ts</text>
+
+  <path d="M550 178 L615 178" stroke="#22C55E" stroke-width="2" />
+  <polygon points="615,173 626,178 615,183" fill="#22C55E" />
+
+  <rect x="630" y="106" width="210" height="144" rx="10" fill="#18181B" stroke="#22C55E" />
+  <text x="648" y="132" fill="#86EFAC" font-family="system-ui, sans-serif" font-size="13" font-weight="600">Export Surfaces</text>
+  <text x="648" y="158" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="11">Playable ZIP + Share URL</text>
+  <text x="648" y="180" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="11">Dockerfile + nginx.conf</text>
+  <text x="648" y="202" fill="#E4E4E7" font-family="ui-monospace, monospace" font-size="11">docker-compose + DevContainer</text>
+</svg>
