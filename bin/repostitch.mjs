@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 
 const CONFIG_PATH = path.join(os.homedir(), '.config', 'repostitch', 'config.json');
@@ -17,9 +18,12 @@ function readConfig() {
   return {};
 }
 
-function writeConfig(next) {
-  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), 'utf8');
+export function writeConfig(next, configPath = CONFIG_PATH) {
+  fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(configPath, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
+  if (process.platform !== 'win32') {
+    fs.chmodSync(configPath, 0o600);
+  }
 }
 
 function parseFlags(argv) {
@@ -86,13 +90,36 @@ async function apiRequest(apiUrl, token, reqPath, options = {}) {
   return res.json();
 }
 
-async function extractZipBuffer(buffer, outDir) {
+export async function extractZipBuffer(buffer, outDir) {
   const zip = await JSZip.loadAsync(buffer);
-  fs.mkdirSync(outDir, { recursive: true });
+  const resolvedRoot = path.resolve(outDir);
+  const filesToWrite = [];
+
   for (const [relPath, entry] of Object.entries(zip.files)) {
+    if (relPath.includes('\0')) {
+      throw new Error(`Unsafe archive entry path: ${relPath}`);
+    }
+    const dest = path.resolve(resolvedRoot, relPath);
+    const relative = path.relative(resolvedRoot, dest);
+    if (
+      relative === '..' ||
+      relative.startsWith(`..${path.sep}`) ||
+      relative.startsWith('../') ||
+      relative.startsWith('..\\') ||
+      path.isAbsolute(relative) ||
+      relative.includes('\0')
+    ) {
+      throw new Error(`Archive entry escapes output directory: ${relPath}`);
+    }
     if (entry.dir) continue;
-    const dest = path.resolve(outDir, relPath);
-    if (!dest.startsWith(path.resolve(outDir))) continue;
+    if (relative === '') {
+      throw new Error(`Unsafe archive entry path: ${relPath}`);
+    }
+    filesToWrite.push({ dest, entry });
+  }
+
+  fs.mkdirSync(resolvedRoot, { recursive: true });
+  for (const { dest, entry } of filesToWrite) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, await entry.async('nodebuffer'));
   }
@@ -263,4 +290,16 @@ async function main() {
   }
 }
 
-void main();
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  const currentFile = fileURLToPath(import.meta.url);
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(currentFile);
+  } catch {
+    return path.resolve(process.argv[1]) === currentFile;
+  }
+}
+
+if (isMainModule()) {
+  void main();
+}
