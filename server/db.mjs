@@ -230,17 +230,115 @@ export function createSeedState() {
   };
 }
 
+export const PROJECT_STATUSES = Object.freeze(['draft', 'live', 'archived']);
+export const PROJECT_PRESET_IDS = Object.freeze([
+  'auto',
+  'framer',
+  'webflow',
+  'obsidian',
+  'crisp-saas',
+  'dark-ops',
+  'tactile',
+]);
+export const MEMBER_ROLES = Object.freeze(['owner', 'admin', 'member', 'viewer']);
+export const MEMBER_STATUSES = Object.freeze(['active', 'invited', 'suspended']);
+export const ORG_PLANS = Object.freeze(['free', 'pro', 'team']);
+export const ORG_BILLING_CYCLES = Object.freeze(['monthly', 'annual']);
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export class DbError extends Error {
+  constructor(code, message, status = 422) {
+    super(message);
+    this.name = 'DbError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function isValidEmail(email) {
+  return typeof email === 'string' && EMAIL_RE.test(email.trim().toLowerCase());
+}
+
+function validateEnum(value, allowed, fieldName) {
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    throw new DbError(
+      'validation_error',
+      `Invalid ${fieldName}. Expected one of: ${allowed.join(', ')}.`,
+      422
+    );
+  }
+  return value;
+}
+
+export function validateProjectStatus(status) {
+  return validateEnum(status, PROJECT_STATUSES, 'status');
+}
+
+export function validateProjectPresetId(presetId) {
+  return validateEnum(presetId, PROJECT_PRESET_IDS, 'presetId');
+}
+
+export function validateMemberRole(role) {
+  return validateEnum(role, MEMBER_ROLES, 'role');
+}
+
+export function validateMemberStatus(status) {
+  return validateEnum(status, MEMBER_STATUSES, 'status');
+}
+
+export function validateOrgPlan(plan) {
+  return validateEnum(plan, ORG_PLANS, 'plan');
+}
+
+export function validateOrgBillingCycle(billingCycle) {
+  return validateEnum(billingCycle, ORG_BILLING_CYCLES, 'billingCycle');
+}
+
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object') return value;
+  Object.freeze(value);
+  for (const prop of Object.values(value)) {
+    if (prop && typeof prop === 'object' && !Object.isFrozen(prop)) {
+      deepFreeze(prop);
+    }
+  }
+  return value;
+}
+
+function stripTokenHash({ tokenHash: _hash, ...rest }) {
+  return structuredClone(rest);
+}
+
+function stripWebhookSecret({ secret: _secret, ...rest }) {
+  return structuredClone(rest);
+}
+
 /**
  * File-backed (or in-memory) database store with atomic disk writes.
  */
 export class RepoStitchDb {
+  #data;
+
   constructor(options = {}) {
     this.inMemory = Boolean(options.inMemory);
     this.filePath =
       options.filePath ||
       process.env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
-    this.data = this.#load();
+    this.#data = this.#load();
+  }
+
+  /**
+   * @deprecated Use typed repository methods or getSnapshot() instead.
+   * Returns a deeply frozen snapshot so direct writes fail loudly.
+   */
+  get data() {
+    return deepFreeze(this.getSnapshot());
+  }
+
+  getSnapshot() {
+    return structuredClone(this.#data);
   }
 
   #load() {
@@ -259,7 +357,7 @@ export class RepoStitchDb {
       // Fall back to clean seed state if file is unreadable/corrupted
     }
     const seed = createSeedState();
-    this.data = seed;
+    this.#data = seed;
     this.save();
     return seed;
   }
@@ -269,8 +367,457 @@ export class RepoStitchDb {
     const dir = path.dirname(this.filePath);
     fs.mkdirSync(dir, { recursive: true });
     const tmpPath = `${this.filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
+    fs.writeFileSync(tmpPath, JSON.stringify(this.#data, null, 2), 'utf8');
     fs.renameSync(tmpPath, this.filePath);
+  }
+
+  // ---- Counts & Health ----
+
+  getCounts() {
+    return {
+      projects: this.#data.projects.length,
+      builds: this.#data.builds.length,
+      members: this.#data.members.length,
+      audit: this.#data.audit.length,
+    };
+  }
+
+  // ---- Users ----
+
+  getPrimaryUser() {
+    return this.#data.users[0] ? structuredClone(this.#data.users[0]) : null;
+  }
+
+  findUserById(id) {
+    const user = this.#data.users.find((u) => u.id === id);
+    return user ? structuredClone(user) : null;
+  }
+
+  findUserByEmail(email) {
+    const normalized = String(email || '').trim().toLowerCase();
+    const user = this.#data.users.find((u) => u.email.toLowerCase() === normalized);
+    return user ? structuredClone(user) : null;
+  }
+
+  createUser({ name, email, passwordHash, provider = 'email', plan }) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanName) {
+      throw new DbError('validation_error', 'Please enter your name.', 422);
+    }
+    if (!isValidEmail(cleanEmail)) {
+      throw new DbError('validation_error', 'Enter a valid email address.', 422);
+    }
+    const resolvedPlan = plan === undefined ? 'free' : validateOrgPlan(plan);
+    if (this.#data.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+      throw new DbError('conflict', 'An account with this email already exists.', 409);
+    }
+    const user = {
+      id: uid('acct'),
+      name: cleanName,
+      email: cleanEmail,
+      passwordHash,
+      provider,
+      plan: resolvedPlan,
+      createdAt: nowIso(),
+    };
+    this.#data.users.push(user);
+    this.save();
+    return structuredClone(user);
+  }
+
+  // ---- Sessions ----
+
+  createSession(userId) {
+    const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
+    const session = { userId, createdAt: nowIso() };
+    this.#data.sessions[token] = session;
+    this.save();
+    return { token, ...session };
+  }
+
+  findSession(token) {
+    const session = this.#data.sessions[token];
+    return session ? structuredClone(session) : null;
+  }
+
+  deleteSession(token) {
+    if (!token || !Object.prototype.hasOwnProperty.call(this.#data.sessions, token)) {
+      return false;
+    }
+    delete this.#data.sessions[token];
+    this.save();
+    return true;
+  }
+
+  // ---- Organization ----
+
+  getOrg() {
+    return structuredClone(this.#data.org);
+  }
+
+  updateOrg(patch = {}) {
+    const next = { ...this.#data.org };
+    if (patch.name !== undefined) {
+      const cleanName = String(patch.name || '').trim();
+      if (!cleanName) {
+        throw new DbError('validation_error', 'Organization name cannot be empty.', 422);
+      }
+      next.name = cleanName;
+    }
+    if (patch.slug !== undefined) {
+      next.slug = slugify(patch.slug);
+    }
+    if (patch.region !== undefined) {
+      const cleanRegion = String(patch.region || '').trim();
+      if (!cleanRegion) {
+        throw new DbError('validation_error', 'Organization region cannot be empty.', 422);
+      }
+      next.region = cleanRegion;
+    }
+    if (patch.plan !== undefined) {
+      next.plan = validateOrgPlan(patch.plan);
+    }
+    if (patch.billingCycle !== undefined) {
+      next.billingCycle = validateOrgBillingCycle(patch.billingCycle);
+    }
+    this.#data.org = next;
+    this.save();
+    return structuredClone(this.#data.org);
+  }
+
+  // ---- Members ----
+
+  listMembers() {
+    return structuredClone(this.#data.members);
+  }
+
+  findMemberById(id) {
+    const member = this.#data.members.find((m) => m.id === id);
+    return member ? structuredClone(member) : null;
+  }
+
+  createMember({ name, email, role, status }) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      throw new DbError('validation_error', 'Enter a valid email address.', 422);
+    }
+    const cleanName = String(name || cleanEmail.split('@')[0]).trim();
+    const resolvedRole = role === undefined ? 'member' : validateMemberRole(role);
+    const resolvedStatus = status === undefined ? 'invited' : validateMemberStatus(status);
+    if (this.#data.members.some((m) => m.email.toLowerCase() === cleanEmail)) {
+      throw new DbError('conflict', 'That person is already a member.', 409);
+    }
+    const member = {
+      id: uid('mem'),
+      name: cleanName,
+      email: cleanEmail,
+      role: resolvedRole,
+      status: resolvedStatus,
+      joinedAt: nowIso(),
+      lastActiveAt: nowIso(),
+    };
+    this.#data.members.push(member);
+    this.save();
+    return structuredClone(member);
+  }
+
+  updateMember(id, patch = {}) {
+    const idx = this.#data.members.findIndex((m) => m.id === id);
+    if (idx === -1) return null;
+    const existing = this.#data.members[idx];
+    const next = { ...existing };
+    if (patch.role !== undefined) {
+      next.role = validateMemberRole(patch.role);
+    }
+    if (patch.status !== undefined) {
+      next.status = validateMemberStatus(patch.status);
+    }
+    this.#data.members[idx] = next;
+    this.save();
+    return structuredClone(next);
+  }
+
+  deleteMember(id) {
+    const idx = this.#data.members.findIndex((m) => m.id === id);
+    if (idx === -1) return null;
+    const [removed] = this.#data.members.splice(idx, 1);
+    this.save();
+    return structuredClone(removed);
+  }
+
+  // ---- Projects ----
+
+  #uniqueProjectSlug(name, excludeProjectId = null) {
+    const base = slugify(name);
+    const existingSlugs = new Set(
+      this.#data.projects
+        .filter((p) => p.id !== excludeProjectId)
+        .map((p) => p.slug)
+    );
+    if (!existingSlugs.has(base)) {
+      return base;
+    }
+    let suffix = 2;
+    while (existingSlugs.has(`${base}-${suffix}`)) {
+      suffix += 1;
+    }
+    return `${base}-${suffix}`;
+  }
+
+  listProjects() {
+    return structuredClone(this.#data.projects);
+  }
+
+  findProject(idOrSlug) {
+    const project = this.#data.projects.find((p) => p.id === idOrSlug || p.slug === idOrSlug);
+    return project ? structuredClone(project) : null;
+  }
+
+  createProject({ name, description = '', repoSlugs = [], presetId, status, hue }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) {
+      throw new DbError('validation_error', 'Project name is required.', 422);
+    }
+    const resolvedPresetId = presetId === undefined ? 'framer' : validateProjectPresetId(presetId);
+    const resolvedStatus = status === undefined ? 'draft' : validateProjectStatus(status);
+    const cleanSlugs = Array.isArray(repoSlugs)
+      ? repoSlugs.map((s) => String(s).trim()).filter(Boolean)
+      : [];
+    const now = nowIso();
+    const project = {
+      id: uid('proj'),
+      name: cleanName,
+      slug: this.#uniqueProjectSlug(cleanName),
+      description: String(description || '').trim(),
+      repos: cleanSlugs.length,
+      repoSlugs: cleanSlugs,
+      presetId: resolvedPresetId,
+      status: resolvedStatus,
+      hue: typeof hue === 'number' ? hue : Math.floor(Math.random() * 360),
+      updatedAt: now,
+      createdAt: now,
+    };
+    this.#data.projects.unshift(project);
+    this.save();
+    return structuredClone(project);
+  }
+
+  updateProject(idOrSlug, patch = {}) {
+    const idx = this.#data.projects.findIndex((p) => p.id === idOrSlug || p.slug === idOrSlug);
+    if (idx === -1) return null;
+    const existing = this.#data.projects[idx];
+    const next = { ...existing };
+
+    if (patch.name !== undefined) {
+      const cleanName = String(patch.name || '').trim();
+      if (!cleanName) {
+        throw new DbError('validation_error', 'Project name cannot be empty.', 422);
+      }
+      next.name = cleanName;
+      if (cleanName !== existing.name) {
+        next.slug = this.#uniqueProjectSlug(cleanName, existing.id);
+      }
+    }
+    if (patch.description !== undefined) {
+      next.description = String(patch.description).trim();
+    }
+    if (patch.status !== undefined) {
+      next.status = validateProjectStatus(patch.status);
+    }
+    if (patch.presetId !== undefined) {
+      next.presetId = validateProjectPresetId(patch.presetId);
+    }
+    if (Array.isArray(patch.repoSlugs)) {
+      next.repoSlugs = patch.repoSlugs.map(String);
+      next.repos = next.repoSlugs.length;
+    }
+
+    next.updatedAt = nowIso();
+    this.#data.projects[idx] = next;
+    this.save();
+    return structuredClone(next);
+  }
+
+  deleteProject(idOrSlug) {
+    const idx = this.#data.projects.findIndex((p) => p.id === idOrSlug || p.slug === idOrSlug);
+    if (idx === -1) return null;
+    const [removed] = this.#data.projects.splice(idx, 1);
+    this.save();
+    return structuredClone(removed);
+  }
+
+  // ---- Builds ----
+
+  listBuilds() {
+    return structuredClone(this.#data.builds);
+  }
+
+  findBuildById(id) {
+    const build = this.#data.builds.find((b) => b.id === id);
+    return build ? structuredClone(build) : null;
+  }
+
+  createBuild({ projectId, repos, preset }) {
+    const project = this.#data.projects.find((p) => p.id === projectId || p.slug === projectId);
+    if (!project) return null;
+    const resolvedRepos =
+      Array.isArray(repos) && repos.length > 0
+        ? repos.map(String)
+        : project.repoSlugs || ['shadcn/ui'];
+    const resolvedPreset =
+      preset === undefined
+        ? project.presetId || 'framer'
+        : validateProjectPresetId(preset);
+    const now = nowIso();
+    const build = {
+      id: uid('bld'),
+      project_id: project.id,
+      status: 'ready',
+      repos: resolvedRepos,
+      preset: resolvedPreset,
+      preview_url: `/workspace?project=${encodeURIComponent(project.id)}`,
+      duration_ms: 420 + resolvedRepos.length * 140,
+      created_at: now,
+    };
+    this.#data.builds.unshift(build);
+    project.status = 'live';
+    project.repoSlugs = resolvedRepos;
+    project.repos = resolvedRepos.length;
+    project.presetId = resolvedPreset;
+    project.updatedAt = now;
+    this.save();
+    return { build: structuredClone(build), project: structuredClone(project) };
+  }
+
+  // ---- API Keys ----
+
+  listApiKeys() {
+    return this.#data.apiKeys.map(stripTokenHash);
+  }
+
+  authenticateApiKey(rawToken) {
+    const hash = crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+    const apiKey = this.#data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
+    if (!apiKey) return null;
+    apiKey.lastUsedAt = nowIso();
+    this.save();
+    return stripTokenHash(apiKey);
+  }
+
+  createApiKey({ name, scopes }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) {
+      throw new DbError('validation_error', 'Key name is required.', 422);
+    }
+    const resolvedScopes =
+      Array.isArray(scopes) && scopes.length > 0
+        ? scopes.map(String)
+        : ['projects:read', 'stitch:run'];
+    const rawToken = `rsk_live_${crypto.randomBytes(18).toString('hex')}`;
+    const record = {
+      id: uid('key'),
+      name: cleanName,
+      prefix: `${rawToken.slice(0, 14)}…`,
+      tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      scopes: resolvedScopes,
+      createdAt: nowIso(),
+      lastUsedAt: null,
+      revoked: false,
+    };
+    this.#data.apiKeys.unshift(record);
+    this.save();
+    return { data: stripTokenHash(record), token: rawToken };
+  }
+
+  revokeApiKey(id) {
+    const key = this.#data.apiKeys.find((k) => k.id === id);
+    if (!key) return null;
+    key.revoked = true;
+    this.save();
+    return stripTokenHash(key);
+  }
+
+  // ---- Contacts ----
+
+  listContacts() {
+    return structuredClone(this.#data.contacts);
+  }
+
+  createContact({ name, email, company = '', teamSize = '1-10', intent = 'default', message }) {
+    const cleanName = String(name || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanMessage = String(message || '').trim();
+    if (!cleanName || !isValidEmail(cleanEmail) || !cleanMessage) {
+      throw new DbError('validation_error', 'Name, valid email, and message are required.', 422);
+    }
+    const contact = {
+      id: uid('cnt'),
+      reference: `RS-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+      name: cleanName,
+      email: cleanEmail,
+      company: String(company || '').trim(),
+      teamSize: String(teamSize || '1-10'),
+      intent: String(intent || 'default'),
+      message: cleanMessage,
+      createdAt: nowIso(),
+    };
+    this.#data.contacts.unshift(contact);
+    this.save();
+    return structuredClone(contact);
+  }
+
+  // ---- Webhooks ----
+
+  listWebhooks({ includeSecrets = false } = {}) {
+    if (includeSecrets) {
+      return structuredClone(this.#data.webhooks);
+    }
+    return this.#data.webhooks.map(stripWebhookSecret);
+  }
+
+  createWebhook({ url, events, secret, dryRun = false }) {
+    const cleanUrl = String(url || '').trim();
+    const resolvedEvents =
+      Array.isArray(events) && events.length > 0
+        ? events.map(String)
+        : ['build.ready', 'build.failed'];
+    const hook = {
+      id: uid('wh'),
+      url: cleanUrl,
+      events: resolvedEvents,
+      secret: secret || `whsec_${crypto.randomBytes(16).toString('hex')}`,
+      dryRun: Boolean(dryRun),
+      createdAt: nowIso(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    };
+    this.#data.webhooks.push(hook);
+    this.save();
+    return structuredClone(hook);
+  }
+
+  recordWebhookDelivery(id, { lastDeliveryAt, lastSignature }) {
+    const hook = this.#data.webhooks.find((w) => w.id === id);
+    if (!hook) return null;
+    hook.lastDeliveryAt = lastDeliveryAt ?? nowIso();
+    hook.lastSignature = lastSignature ?? null;
+    this.save();
+    return structuredClone(hook);
+  }
+
+  // ---- Audit ----
+
+  listAudit({ severity, limit } = {}) {
+    const resolvedLimit =
+      limit === undefined || limit === null || limit === ''
+        ? 50
+        : Math.min(200, Math.max(1, Number(limit) || 50));
+    return structuredClone(
+      this.#data.audit
+        .filter((entry) => !severity || entry.severity === severity)
+        .slice(0, resolvedLimit)
+    );
   }
 
   appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
@@ -283,11 +830,11 @@ export class RepoStitchDb {
       severity,
       at: nowIso(),
     };
-    this.data.audit.unshift(entry);
-    if (this.data.audit.length > 500) {
-      this.data.audit.length = 500;
+    this.#data.audit.unshift(entry);
+    if (this.#data.audit.length > 500) {
+      this.#data.audit.length = 500;
     }
     this.save();
-    return entry;
+    return structuredClone(entry);
   }
 }
