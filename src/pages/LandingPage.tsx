@@ -412,7 +412,7 @@ export function LandingPage() {
                 className="pointer-events-none absolute -inset-px rounded-xl bg-gradient-to-r from-primary/35 via-secondary/25 to-primary/35 opacity-60 blur-[1px]"
                 aria-hidden="true"
               />
-              <div className="relative rounded-xl studio-glass border border-outline-strong p-4 md:p-5 flex flex-col gap-3.5 shadow-[0_24px_72px_rgba(0,0,0,0.6)]">
+              <div className="relative rounded-xl studio-glass border border-outline-strong p-4 md:p-5 flex flex-col gap-3.5 shadow-preview">
                 <div className="pointer-events-none absolute inset-x-8 top-0 h-px studio-top-highlight" aria-hidden="true" />
                 {/* Row 1: prompt */}
                 <div className="flex flex-col gap-2 px-3 py-2.5 rounded-lg bg-background/70 border border-outline focus-within:border-primary/70 transition-colors">
@@ -504,7 +504,7 @@ export function LandingPage() {
                       size="md"
                       onClick={() => handleLaunchWorkspace(true)}
                       endIcon={<ArrowRightIcon />}
-                      className="shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+                      className="shadow-glow-primary"
                     >
                       Stitch &amp; Preview
                     </Button>
@@ -551,7 +551,7 @@ export function LandingPage() {
         {/* 3. Framed 3-Pane Architecture Showcase */}
         <Section id="preview" className="pt-0 pb-20">
           <Container>
-            <div className="rounded-xl border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-surface/80">
+            <div className="rounded-xl border border-outline-strong overflow-hidden shadow-preview bg-surface/80">
               {/* Window chrome */}
               <div className="px-gutter-md py-2.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-gutter-md">
                 <div className="flex items-center gap-2">
@@ -614,7 +614,7 @@ export function LandingPage() {
                         key={repo.id}
                         variant="elevated"
                         padding="sm"
-                        className="p-3.5 shadow-[0_0_20px_rgba(139,92,246,0.08)] border-l-2"
+                        className="p-3.5 shadow-card-primary border-l-2"
                         style={{
                           borderLeftColor: idx % 2 === 0 ? '#8B5CF6' : '#06B6D4',
                         }}

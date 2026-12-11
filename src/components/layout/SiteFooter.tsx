@@ -54,7 +54,7 @@ export function SiteFooter() {
         <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_repeat(4,1fr)] gap-10 lg:gap-8">
           <div className="flex flex-col gap-4 max-w-xs">
             <Link to="/" className="inline-flex items-center gap-2.5" aria-label="RepoStitch home">
-              <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]">
+              <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-glow-primary-subtle">
                 <RepoStitchLogo size={18} />
               </span>
               <span className="font-headline text-title-md text-on-background tracking-tight">RepoStitch</span>

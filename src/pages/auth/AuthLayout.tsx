@@ -22,7 +22,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
       <header className="relative z-10">
         <Container className="h-16 flex items-center justify-between">
           <Link to="/" className="inline-flex items-center gap-2.5" aria-label="RepoStitch home">
-            <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]">
+            <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-glow-primary-subtle">
               <RepoStitchLogo size={18} />
             </span>
             <span className="font-headline text-title-md text-on-background tracking-tight">RepoStitch</span>

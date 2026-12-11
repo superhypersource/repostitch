@@ -36,7 +36,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const baseStyles = 'inline-flex items-center justify-center gap-1.5 font-label transition-all duration-[150ms] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed';
 
 const variantStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-gradient-to-r from-primary to-secondary text-on-primary border-none hover:opacity-90 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]',
+  primary: 'bg-gradient-to-r from-primary to-secondary text-on-primary border-none hover:opacity-90 focus-visible:ring-secondary shadow-glow-primary',
   secondary: 'bg-surface-elevated text-on-surface border border-outline-strong hover:border-secondary hover:bg-surface focus-visible:ring-secondary',
   outline: 'bg-surface-elevated text-on-surface border border-outline-strong hover:border-primary hover:bg-surface focus-visible:ring-primary',
   ghost: 'bg-transparent text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:ring-outline-strong',

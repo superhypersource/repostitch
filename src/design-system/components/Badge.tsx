@@ -57,7 +57,7 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
           className={cn(
             'inline-block w-2 h-2 rounded-full',
             tones.dot,
-            tone === 'secondary' && 'shadow-[0_0_8px_rgba(6,182,212,0.8)]',
+            tone === 'secondary' && 'shadow-glow-secondary',
             pulse && 'animate-pulse',
             className
           )}
@@ -107,7 +107,7 @@ export function StatusDot({ tone = 'secondary', pulse = false, label, className 
       className={cn(
         'inline-block w-2 h-2 rounded-full',
         toneStyles[tone].dot,
-        tone === 'secondary' && 'shadow-[0_0_8px_rgba(6,182,212,0.8)]',
+        tone === 'secondary' && 'shadow-glow-secondary',
         pulse && 'animate-pulse',
         className
       )}

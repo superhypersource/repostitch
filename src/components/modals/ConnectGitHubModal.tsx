@@ -76,7 +76,7 @@ export function ConnectGitHubModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="connect-github-title"
-        className="w-full max-w-[520px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] flex flex-col overflow-hidden"
+        className="w-full max-w-[520px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-preview flex flex-col overflow-hidden"
       >
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -188,7 +188,7 @@ export function ConnectGitHubModal() {
             <button
               type="submit"
               disabled={submitting || !tokenInput.trim()}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors shadow-glow-primary disabled:opacity-50"
             >
               <span>{submitting ? 'Verifying...' : 'Save & Connect'}</span>
             </button>

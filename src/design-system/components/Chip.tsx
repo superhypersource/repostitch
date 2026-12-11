@@ -76,7 +76,7 @@ export const Chip = forwardRef<HTMLSpanElement, ChipProps>(
           isFilter && 'px-2.5 py-1 rounded-full border',
           variant === 'action' && 'px-2 py-0.5 rounded-full bg-surface border border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary',
           isFilter && active
-            ? 'bg-primary-soft border-primary text-on-primary-soft shadow-[0_0_14px_rgba(139,92,246,0.28)]'
+            ? 'bg-primary-soft border-primary text-on-primary-soft shadow-glow-primary-subtle'
             : isFilter
               ? 'bg-background/60 border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
               : '',

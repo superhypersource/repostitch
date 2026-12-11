@@ -15,7 +15,9 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run typecheck && npm run test && npm run build",
+    "tokens": "node scripts/build-tokens.mjs",
+    "tokens:check": "node scripts/build-tokens.mjs --check",
+    "check": "npm run tokens:check && npm run typecheck && npm run test && npm run build",
     "assets": "node scripts/generate-assets.mjs",
     "licenses": "node scripts/licenses.mjs"
   },

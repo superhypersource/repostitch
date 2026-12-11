@@ -88,7 +88,7 @@ export function CareersPage() {
         actions={
           <Link
             to="/contact?intent=careers"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-glow-primary"
           >
             Say hello <Icon name="arrowRight" className="w-4 h-4" />
           </Link>

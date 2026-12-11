@@ -1,0 +1,107 @@
+/*
+ * RepoStitch Design Tokens — CSS Custom Properties
+ * Generated from design-tokens.json - do not edit directly.
+ */
+
+:root {
+  /* Colors (hex & space-separated RGB channels for alpha modifiers) */
+  --color-background: #09090B;
+  --color-background-rgb: 9 9 11;
+  --color-on-background: #FAFAFA;
+  --color-on-background-rgb: 250 250 250;
+  --color-surface: #18181B;
+  --color-surface-rgb: 24 24 27;
+  --color-on-surface: #F4F4F5;
+  --color-on-surface-rgb: 244 244 245;
+  --color-surface-elevated: #202026;
+  --color-surface-elevated-rgb: 32 32 38;
+  --color-on-surface-elevated: #FAFAFA;
+  --color-on-surface-elevated-rgb: 250 250 250;
+  --color-surface-muted: #121215;
+  --color-surface-muted-rgb: 18 18 21;
+  --color-on-surface-muted: #A1A1AA;
+  --color-on-surface-muted-rgb: 161 161 170;
+  --color-primary: #8B5CF6;
+  --color-primary-rgb: 139 92 246;
+  --color-on-primary: #09090B;
+  --color-on-primary-rgb: 9 9 11;
+  --color-primary-soft: #23005C;
+  --color-primary-soft-rgb: 35 0 92;
+  --color-on-primary-soft: #E9DDFF;
+  --color-on-primary-soft-rgb: 233 221 255;
+  --color-secondary: #06B6D4;
+  --color-secondary-rgb: 6 182 212;
+  --color-on-secondary: #09090B;
+  --color-on-secondary-rgb: 9 9 11;
+  --color-secondary-soft: #003640;
+  --color-secondary-soft-rgb: 0 54 64;
+  --color-on-secondary-soft: #ACEDFF;
+  --color-on-secondary-soft-rgb: 172 237 255;
+  --color-electric-violet: #8B5CF6;
+  --color-electric-violet-rgb: 139 92 246;
+  --color-cyan-glow: #06B6D4;
+  --color-cyan-glow-rgb: 6 182 212;
+  --color-outline: #27272A;
+  --color-outline-rgb: 39 39 42;
+  --color-outline-strong: #3F3F46;
+  --color-outline-strong-rgb: 63 63 70;
+  --color-success: #22C55E;
+  --color-success-rgb: 34 197 94;
+  --color-on-success: #09090B;
+  --color-on-success-rgb: 9 9 11;
+  --color-warning: #F59E0B;
+  --color-warning-rgb: 245 158 11;
+  --color-on-warning: #09090B;
+  --color-on-warning-rgb: 9 9 11;
+  --color-error: #EF4444;
+  --color-error-rgb: 239 68 68;
+  --color-on-error: #1C1C1C;
+  --color-on-error-rgb: 28 28 28;
+
+  /* Border radius */
+  --radius-sm: 6px;
+  --radius-default: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* Spacing */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 64px;
+  --spacing-page-margin: 24px;
+
+  /* Font families */
+  --font-display: "Inter", sans-serif;
+  --font-headline: "Inter", sans-serif;
+  --font-title: "Inter", sans-serif;
+  --font-body: "Inter", sans-serif;
+  --font-label: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  /* Shadows */
+  --shadow-glow-primary: 0 0 24px rgba(139, 92, 246, 0.5);
+  --shadow-glow-primary-subtle: 0 0 16px rgba(139, 92, 246, 0.28);
+  --shadow-glow-secondary: 0 0 8px rgba(6, 182, 212, 0.8);
+  --shadow-card-primary: 0 0 20px rgba(139, 92, 246, 0.1);
+  --shadow-card-secondary: 0 0 20px rgba(6, 182, 212, 0.1);
+  --shadow-preview: 0 24px 80px rgba(0,0,0,0.65), 0 0 48px rgba(6,182,212,0.12);
+  --shadow-ambient-top: 0 0 120px rgba(139, 92, 246, 0.15);
+  --shadow-ambient-top-secondary: 0 0 110px rgba(6, 182, 212, 0.1);
+
+  /* Z-index */
+  --z-sticky: 30;
+  --z-modal: 50;
+  --z-tooltip: 60;
+  --z-toast: 70;
+
+  /* Opacity */
+  --opacity-disabled: 0.5;
+  --opacity-hover: 0.9;
+  --opacity-overlay: 0.8;
+  --opacity-backdrop: 0.95;
+}

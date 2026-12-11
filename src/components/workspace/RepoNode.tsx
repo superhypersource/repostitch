@@ -18,8 +18,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
   const isPrimary = repo.accent === 'primary';
   const dotBg = isPrimary ? 'bg-primary' : 'bg-secondary';
   const glowShadow = isPrimary
-    ? 'shadow-[0_0_20px_rgba(139,92,246,0.12)]'
-    : 'shadow-[0_0_20px_rgba(6,182,212,0.12)]';
+    ? 'shadow-card-primary'
+    : 'shadow-card-secondary';
   const borderClass = selected
     ? isPrimary
       ? 'border-primary'

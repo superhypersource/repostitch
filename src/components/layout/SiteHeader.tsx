@@ -94,7 +94,7 @@ export function SiteHeader() {
           className="inline-flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           aria-label="RepoStitch home"
         >
-          <span className="w-8 h-8 rounded-lg bg-surface-elevated border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)] relative overflow-hidden">
+          <span className="w-8 h-8 rounded-lg bg-surface-elevated border border-outline-strong flex items-center justify-center shadow-glow-primary-subtle relative overflow-hidden">
             <span className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/20 to-secondary/15" aria-hidden="true" />
             <RepoStitchLogo size={18} />
           </span>
@@ -177,7 +177,7 @@ export function SiteHeader() {
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-56 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-1.5"
+                  className="absolute right-0 mt-2 w-56 rounded-md bg-surface border border-outline-strong shadow-2xl p-1.5"
                 >
                   <div className="px-2.5 py-2 border-b border-outline mb-1">
                     <div className="font-label text-label-md text-on-surface truncate">{user.name}</div>
@@ -216,7 +216,7 @@ export function SiteHeader() {
                 variant="primary"
                 size="sm"
                 onClick={() => navigate('/workspace')}
-                className="shadow-[0_0_20px_rgba(139,92,246,0.35)]"
+                className="shadow-glow-primary"
               >
                 Launch Canvas →
               </Button>

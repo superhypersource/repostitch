@@ -188,7 +188,7 @@ export function StitchCanvasInner() {
               variant={BackgroundVariant.Dots}
               gap={20}
               size={1}
-              color="rgba(161, 161, 170, 0.22)"
+              color="rgb(var(--color-on-surface-muted-rgb) / 0.22)"
             />
           </ReactFlow>
         </div>
@@ -196,7 +196,7 @@ export function StitchCanvasInner() {
 
       {/* Inline Add Repo Popover */}
       {showAddPopover && (
-        <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col gap-2">
+        <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-2xl flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="font-label text-label-md text-on-surface">Link GitHub Repository</span>
             <button
@@ -270,7 +270,7 @@ export function StitchCanvasInner() {
           </button>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 p-1.5 rounded-md bg-surface/95 border border-outline-strong shadow-[0_8px_24px_rgba(0,0,0,0.5)] pointer-events-auto">
+        <div className="inline-flex items-center gap-1.5 p-1.5 rounded-md bg-surface/95 border border-outline-strong shadow-lg pointer-events-auto">
           <button
             type="button"
             onClick={() => setShowAddPopover((v) => !v)}
@@ -294,7 +294,7 @@ export function StitchCanvasInner() {
           <button
             type="button"
             onClick={runStitch}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-[0_0_16px_rgba(139,92,246,0.4)]"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-glow-primary"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
               play_arrow

@@ -1215,7 +1215,7 @@ export function LivePreviewPane() {
                       viewBox="0 0 18 18"
                       fill="none"
                       aria-hidden="true"
-                      className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] shrink-0"
+                      className="drop-shadow-md shrink-0"
                     >
                       <path
                         d="M2 2L15 7.5L9.2 9.8L7 15.5L2 2Z"
@@ -1227,7 +1227,7 @@ export function LivePreviewPane() {
                     <div
                       className="mt-2 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium shadow-md whitespace-nowrap flex items-center gap-1"
                       style={{
-                        backgroundColor: 'rgba(18, 18, 21, 0.92)',
+                        backgroundColor: 'rgb(var(--color-surface-muted-rgb) / 0.92)',
                         borderColor: cursor.color,
                         color: '#FAFAFA',
                       }}
@@ -1239,7 +1239,7 @@ export function LivePreviewPane() {
                 ))}
 
                 {/* Floating Replay Controls */}
-                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_10px_28px_rgba(0,0,0,0.65)]">
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-outline-strong shadow-xl">
                   <span className="w-2 h-2 rounded-full bg-secondary animate-pulse shrink-0" aria-hidden="true" />
                   <span className="font-mono text-[11px] text-on-surface whitespace-nowrap">
                     {Math.min(replayStep + 1, 4)}/4 · {currentReplayFrame.stageLabel}
@@ -1279,7 +1279,7 @@ export function LivePreviewPane() {
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
-                <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_24px_rgba(6,182,212,0.18)]">
+                <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center shadow-card-secondary">
                   <span
                     className={`material-symbols-outlined text-[22px] ${
                       webContainerPhase === 'error'
@@ -1357,7 +1357,7 @@ export function LivePreviewPane() {
             </div>
             <form
               onSubmit={(e) => void handleRefineSubmit(e)}
-              className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+              className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-lg"
             >
               <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
                 auto_awesome

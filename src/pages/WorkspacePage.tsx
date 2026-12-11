@@ -247,7 +247,7 @@ export function WorkspacePage() {
             type="button"
             disabled={isSynthesizing || isGeneratingDesign}
             onClick={() => void autoStitch()}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-glow-primary disabled:opacity-60"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               auto_awesome

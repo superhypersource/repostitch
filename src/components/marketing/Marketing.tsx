@@ -162,7 +162,7 @@ export function PricingCard({ plan, cycle, current = false, onSelect }: PricingC
     <div
       className={`relative flex flex-col rounded-lg border p-6 bg-surface/70 transition-colors ${
         plan.highlighted
-          ? 'border-primary/60 shadow-[0_0_40px_rgba(139,92,246,0.18)]'
+          ? 'border-primary/60 shadow-card-primary'
           : 'border-outline hover:border-outline-strong'
       }`}
     >
@@ -289,7 +289,7 @@ export function CtaSection({ title, description, primary, secondary, note }: Cta
               (primary.to ? (
                 <Link
                   to={primary.to}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-glow-primary"
                 >
                   {primary.label}
                 </Link>

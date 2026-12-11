@@ -77,7 +77,7 @@ export function GeminiKeyModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="ai-provider-key-title"
-        className="w-full max-w-[540px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] flex flex-col overflow-hidden"
+        className="w-full max-w-[540px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-preview flex flex-col overflow-hidden"
       >
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -116,7 +116,7 @@ export function GeminiKeyModal() {
               onClick={() => setProvider('openrouter')}
               className={`px-3 py-2 rounded-sm font-label text-label-md flex items-center justify-center gap-1.5 transition-colors ${
                 provider === 'openrouter'
-                  ? 'bg-primary text-on-primary shadow-[0_0_16px_rgba(139,92,246,0.35)]'
+                  ? 'bg-primary text-on-primary shadow-glow-primary-subtle'
                   : 'text-on-surface-muted hover:text-on-surface'
               }`}
             >
@@ -127,7 +127,7 @@ export function GeminiKeyModal() {
               onClick={() => setProvider('gemini')}
               className={`px-3 py-2 rounded-sm font-label text-label-md flex items-center justify-center gap-1.5 transition-colors ${
                 provider === 'gemini'
-                  ? 'bg-primary text-on-primary shadow-[0_0_16px_rgba(139,92,246,0.35)]'
+                  ? 'bg-primary text-on-primary shadow-glow-primary-subtle'
                   : 'text-on-surface-muted hover:text-on-surface'
               }`}
             >
@@ -285,7 +285,7 @@ export function GeminiKeyModal() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft shadow-[0_0_20px_rgba(139,92,246,0.45)]"
+                className="px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft shadow-glow-primary"
               >
                 Save Provider Config
               </button>
