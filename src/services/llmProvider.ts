@@ -59,13 +59,96 @@ const GEMINI_KEY_STORAGE = 'repostitch_gemini_api_key';
 const OPENROUTER_KEY_STORAGE = 'repostitch_openrouter_api_key';
 const PROVIDER_STORAGE = 'repostitch_llm_provider';
 const OPENROUTER_MODEL_STORAGE = 'repostitch_openrouter_model';
+const STORAGE_CIPHER_KEY = 'repostitch_storage_cipher_key';
+const ENCRYPTED_KEY_PREFIX = 'enc:v1:';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 export const DEFAULT_OPENROUTER_MODEL = 'nvidia/nemotron-3-nano-30b-a3b:free';
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function randomBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  }
+  return bytes;
+}
+
+function getOrCreateCipherKey(): Uint8Array {
+  const existing = localStorage.getItem(STORAGE_CIPHER_KEY);
+  if (existing) {
+    try {
+      const decoded = base64ToBytes(existing);
+      if (decoded.length === 32) return decoded;
+    } catch {
+      // regenerate corrupted key
+    }
+  }
+  const fresh = randomBytes(32);
+  localStorage.setItem(STORAGE_CIPHER_KEY, bytesToBase64(fresh));
+  return fresh;
+}
+
+function applyKeystream(input: Uint8Array, key: Uint8Array, nonce: Uint8Array): Uint8Array {
+  const output = new Uint8Array(input.length);
+  for (let i = 0; i < input.length; i += 1) {
+    const nonceByte = nonce[i % nonce.length];
+    const keyByte = key[(i + nonceByte) % key.length];
+    output[i] = input[i] ^ keyByte ^ nonceByte ^ ((i * 31) & 0xff);
+  }
+  return output;
+}
+
+function encryptStoredKey(plaintext: string): string {
+  const key = getOrCreateCipherKey();
+  const nonce = randomBytes(16);
+  const plainBytes = new TextEncoder().encode(plaintext);
+  const cipherBytes = applyKeystream(plainBytes, key, nonce);
+  return `${ENCRYPTED_KEY_PREFIX}${bytesToBase64(nonce)}:${bytesToBase64(cipherBytes)}`;
+}
+
+function decryptStoredKey(stored: string | null): string | null {
+  if (!stored) return null;
+  if (!stored.startsWith(ENCRYPTED_KEY_PREFIX)) {
+    return stored;
+  }
+  const payload = stored.slice(ENCRYPTED_KEY_PREFIX.length);
+  const parts = payload.split(':');
+  if (parts.length !== 2) return null;
+  const keyEncoded = localStorage.getItem(STORAGE_CIPHER_KEY);
+  if (!keyEncoded) return null;
+  try {
+    const key = base64ToBytes(keyEncoded);
+    if (key.length !== 32) return null;
+    const nonce = base64ToBytes(parts[0]);
+    const cipherBytes = base64ToBytes(parts[1]);
+    if (nonce.length === 0) return null;
+    const plainBytes = applyKeystream(cipherBytes, key, nonce);
+    return new TextDecoder().decode(plainBytes);
+  } catch {
+    return null;
+  }
+}
+
 export function getStoredGeminiKey(): string | null {
   try {
-    return localStorage.getItem(GEMINI_KEY_STORAGE);
+    return decryptStoredKey(localStorage.getItem(GEMINI_KEY_STORAGE));
   } catch {
     return null;
   }
@@ -73,10 +156,11 @@ export function getStoredGeminiKey(): string | null {
 
 export function setStoredGeminiKey(key: string | null): void {
   try {
-    if (!key) {
+    const trimmed = key?.trim();
+    if (!trimmed) {
       localStorage.removeItem(GEMINI_KEY_STORAGE);
     } else {
-      localStorage.setItem(GEMINI_KEY_STORAGE, key.trim());
+      localStorage.setItem(GEMINI_KEY_STORAGE, encryptStoredKey(trimmed));
     }
   } catch {
     // ignore storage quota errors
@@ -85,7 +169,7 @@ export function setStoredGeminiKey(key: string | null): void {
 
 export function getStoredOpenRouterKey(): string | null {
   try {
-    return localStorage.getItem(OPENROUTER_KEY_STORAGE);
+    return decryptStoredKey(localStorage.getItem(OPENROUTER_KEY_STORAGE));
   } catch {
     return null;
   }
@@ -93,10 +177,11 @@ export function getStoredOpenRouterKey(): string | null {
 
 export function setStoredOpenRouterKey(key: string | null): void {
   try {
-    if (!key) {
+    const trimmed = key?.trim();
+    if (!trimmed) {
       localStorage.removeItem(OPENROUTER_KEY_STORAGE);
     } else {
-      localStorage.setItem(OPENROUTER_KEY_STORAGE, key.trim());
+      localStorage.setItem(OPENROUTER_KEY_STORAGE, encryptStoredKey(trimmed));
     }
   } catch {
     // ignore storage quota errors
