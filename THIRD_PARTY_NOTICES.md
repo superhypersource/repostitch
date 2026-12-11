@@ -27,6 +27,18 @@ own licenses. This file is informational; each package ships its full text.
 | @babel/template | 7.29.17 | MIT |
 | @babel/traverse | 7.29.18 | MIT |
 | @babel/types | 7.29.18 | MIT |
+| @codemirror/autocomplete | 6.20.4 | MIT |
+| @codemirror/commands | 6.11.2 | MIT |
+| @codemirror/lang-css | 6.3.1 | MIT |
+| @codemirror/lang-html | 6.4.12 | MIT |
+| @codemirror/lang-javascript | 6.2.5 | MIT |
+| @codemirror/lang-json | 6.0.2 | MIT |
+| @codemirror/language | 6.13.1 | MIT |
+| @codemirror/lint | 6.9.8 | MIT |
+| @codemirror/search | 6.7.3 | MIT |
+| @codemirror/state | 6.7.6 | MIT |
+| @codemirror/streamparser | 6.0.0 | MIT |
+| @codemirror/view | 6.44.3 | MIT |
 | @esbuild/aix-ppc64 | 0.25.12 | MIT |
 | @esbuild/android-arm | 0.25.12 | MIT |
 | @esbuild/android-arm64 | 0.25.12 | MIT |
@@ -58,6 +70,14 @@ own licenses. This file is informational; each package ships its full text.
 | @jridgewell/resolve-uri | 3.1.3 | MIT |
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
 | @jridgewell/trace-mapping | 0.3.31 | MIT |
+| @lezer/common | 1.5.7 | MIT |
+| @lezer/css | 1.3.9 | MIT |
+| @lezer/highlight | 1.2.5 | MIT |
+| @lezer/html | 1.3.14 | MIT |
+| @lezer/javascript | 1.5.8 | MIT |
+| @lezer/json | 1.0.3 | MIT |
+| @lezer/lr | 1.4.13 | MIT |
+| @marijn/find-cluster-break | 1.0.4 | MIT |
 | @nodelib/fs.scandir | 2.1.5 | MIT |
 | @nodelib/fs.stat | 2.0.5 | MIT |
 | @nodelib/fs.walk | 1.2.8 | MIT |
@@ -142,6 +162,7 @@ own licenses. This file is informational; each package ships its full text.
 | convert-source-map | 2.0.0 | MIT |
 | cookie | 1.1.1 | MIT |
 | core-util-is | 1.0.3 | MIT |
+| crelt | 1.0.7 | MIT |
 | csstype | 3.2.4 | MIT |
 | d3-color | 3.1.1 | ISC |
 | d3-dispatch | 3.0.2 | ISC |
@@ -242,6 +263,7 @@ own licenses. This file is informational; each package ships its full text.
 | source-map-js | 1.3.0 | BSD-3-Clause |
 | std-env | 4.3.0 | MIT |
 | string_decoder | 1.1.1 | MIT |
+| style-mod | 4.1.5 | MIT |
 | sucrase | 3.35.1 | MIT |
 | supports-preserve-symlinks-flag | 1.0.0 | MIT |
 | tailwindcss | 3.4.19 | MIT |
@@ -258,6 +280,7 @@ own licenses. This file is informational; each package ships its full text.
 | util-deprecate | 1.0.2 | MIT |
 | vite | 6.4.6 | MIT |
 | vitest | 5.1.2 | MIT |
+| w3c-keyname | 2.2.8 | MIT |
 | why-is-node-running | 3.2.1 | MIT |
 | yallist | 3.1.1 | ISC |
 | zustand | 4.5.7 | MIT |

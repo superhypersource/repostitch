@@ -31,6 +31,7 @@ const forbiddenPatterns = [
   },
   { label: 'JSZip', pattern: /\bJSZip\b/ },
   { label: 'jszip', pattern: /\bjszip\b/i },
+  { label: 'CodeMirror 6 editor runtime', pattern: /cm-editor|@codemirror/ },
   { label: 'generativeUiEngine guaranteed styles', pattern: /repostitch-guaranteed-base-styles/ },
 ];
 

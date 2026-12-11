@@ -313,7 +313,7 @@ export interface StitchHtmlVersion {
   timestamp: string;
 }
 
-export type ViewMode = 'canvas' | 'split' | 'preview';
+export type ViewMode = 'canvas' | 'split' | 'code' | 'preview';
 export type PreviewMode = 'stitch' | 'webcontainer';
 export type SurfaceMode = 'landing' | 'dashboard' | 'mobile' | 'onboarding' | 'pricing';
 export type PreviewDevice = 'desktop' | 'tablet' | 'mobile';
