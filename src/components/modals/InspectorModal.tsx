@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchRepoComponentSource } from '../../services/github';
+import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useStitchStore } from '../../store/useStitchStore';
 
 export function InspectorModal() {
@@ -120,6 +121,8 @@ export function InspectorModal() {
     repo.components.filter((c) => c.selected).length +
     (repo.inheritTailwindTokens ? 1 : 0) +
     (repo.overrideDarkTheme ? 1 : 0);
+
+  const possibilities = analyzeStitchPossibilities([repo]);
 
   return (
     <div
@@ -556,6 +559,40 @@ export function InspectorModal() {
                 )}
               </pre>
             </div>
+
+            {/* Possibility Engine */}
+            {possibilities.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-label text-label-md text-on-surface-muted">
+                    Possibility Engine
+                  </span>
+                  <span className="font-mono text-mono-sm text-secondary">
+                    Stack &amp; Container Ideas
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {possibilities.slice(0, 2).map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2.5 rounded bg-background border border-outline flex flex-col gap-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-label text-label-sm text-on-surface truncate">
+                          {item.title}
+                        </span>
+                        <span className="font-mono text-[10px] text-secondary shrink-0">
+                          {item.recommendedStack}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-on-surface-muted leading-snug">
+                        {item.description}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

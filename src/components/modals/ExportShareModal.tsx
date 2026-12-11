@@ -5,6 +5,10 @@ import { useStitchStore } from '../../store/useStitchStore';
 import { pushProjectToNewGitHubRepo } from '../../services/github';
 import { generateStandaloneThreeSurfaceAppTsx } from '../../services/webcontainer';
 import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
+import {
+  analyzeStitchPossibilities,
+  buildContainerBundleFiles,
+} from '../../services/containerBundler';
 
 export function ExportShareModal() {
   const {
@@ -34,6 +38,7 @@ export function ExportShareModal() {
   const [pushingGitHub, setPushingGitHub] = useState(false);
   const [pushedRepoUrl, setPushedRepoUrl] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [includeDockerBundle, setIncludeDockerBundle] = useState(true);
 
   const slugifiedTitle =
     projectTitle
@@ -203,8 +208,20 @@ export function ExportShareModal() {
       }
     });
 
+    if (includeDockerBundle) {
+      files.push(
+        ...buildContainerBundleFiles({
+          projectName: productBlueprint.productName || projectTitle,
+          slugifiedTitle,
+          repos: workspaceRepos,
+        })
+      );
+    }
+
     return files;
   };
+
+  const possibilities = analyzeStitchPossibilities(workspaceRepos);
 
   const handleCopyLink = async () => {
     const liveUrl = buildShareableUrl();
@@ -461,7 +478,18 @@ export function ExportShareModal() {
 
           {/* 3. Developer Export Options */}
           <section className="flex flex-col gap-3">
-            <h2 className="font-label text-label-md text-on-surface">Developer Export Options</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-label text-label-md text-on-surface">Developer Export Options</h2>
+              <label className="inline-flex items-center gap-2 cursor-pointer font-mono text-mono-sm text-on-surface-muted hover:text-on-surface">
+                <input
+                  type="checkbox"
+                  checked={includeDockerBundle}
+                  onChange={(e) => setIncludeDockerBundle(e.target.checked)}
+                  className="rounded border-outline-strong bg-surface text-primary focus:ring-primary"
+                />
+                <span>Include Docker + DevContainer Bundle</span>
+              </label>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
               <button
@@ -610,6 +638,36 @@ export function ExportShareModal() {
               </div>
             )}
           </section>
+
+          {/* 4. Possibility Engine */}
+          {possibilities.length > 0 && (
+            <section className="flex flex-col gap-2.5 pt-2 border-t border-outline">
+              <div className="flex items-center justify-between">
+                <h2 className="font-label text-label-md text-on-surface">
+                  Possibility Engine · Next Builds
+                </h2>
+                <span className="font-mono text-mono-sm text-secondary">Auto-Detected</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {possibilities.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded bg-surface border border-outline flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-md text-on-surface truncate">
+                        {item.title}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary shrink-0">
+                        {item.recommendedStack}
+                      </span>
+                    </div>
+                    <p className="text-body-sm text-on-surface-muted">{item.description}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </section>
     </div>
