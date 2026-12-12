@@ -3,6 +3,11 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import {
+  formatProviderModelBadge,
+  getActiveModelLabel,
+  hasActiveLlmKey,
+} from '../../services/llmProvider';
 import { useAuthStore } from '../../auth/authStore';
 import { Button, Container } from '../../design-system';
 
@@ -34,25 +39,51 @@ function CloseIcon({ className = 'w-5 h-5' }: { className?: string }) {
 export function SiteHeader() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { githubUser, geminiApiKey, openRouterApiKey, llmProvider, openGitHubModal, openGeminiModal, hydrateGitHubSession } =
-    useStitchStore(
-      useShallow((s) => ({
-        githubUser: s.githubUser,
-        geminiApiKey: s.geminiApiKey,
-        openRouterApiKey: s.openRouterApiKey,
-        llmProvider: s.llmProvider,
-        openGitHubModal: s.openGitHubModal,
-        openGeminiModal: s.openGeminiModal,
-        hydrateGitHubSession: s.hydrateGitHubSession,
-      }))
-    );
+  const {
+    githubUser,
+    geminiApiKey,
+    openRouterApiKey,
+    openRouterModel,
+    customBaseUrl,
+    customModel,
+    customApiKey,
+    llmProvider,
+    openGitHubModal,
+    openGeminiModal,
+    hydrateGitHubSession,
+  } = useStitchStore(
+    useShallow((s) => ({
+      githubUser: s.githubUser,
+      geminiApiKey: s.geminiApiKey,
+      openRouterApiKey: s.openRouterApiKey,
+      openRouterModel: s.openRouterModel,
+      customBaseUrl: s.customBaseUrl,
+      customModel: s.customModel,
+      customApiKey: s.customApiKey,
+      llmProvider: s.llmProvider,
+      openGitHubModal: s.openGitHubModal,
+      openGeminiModal: s.openGeminiModal,
+      hydrateGitHubSession: s.hydrateGitHubSession,
+    }))
+  );
   const { user, signOut } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const hasActiveAiKey =
-    llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
+  const llmConfig = {
+    provider: llmProvider,
+    geminiApiKey,
+    openRouterApiKey,
+    openRouterModel,
+    customBaseUrl,
+    customModel,
+    customApiKey,
+  };
+  const hasActiveAiKey = hasActiveLlmKey(llmConfig);
+  const activeProviderBadge = hasActiveAiKey
+    ? formatProviderModelBadge(llmProvider, getActiveModelLabel(llmConfig))
+    : null;
 
   useEffect(() => {
     void hydrateGitHubSession();
@@ -139,7 +170,11 @@ export function SiteHeader() {
             type="button"
             onClick={openGeminiModal}
             aria-label="Configure AI provider"
-            title="Configure OpenRouter or Google Gemini API key"
+            title={
+              activeProviderBadge
+                ? `Active AI provider: ${activeProviderBadge}`
+                : 'Configure Gemini, OpenRouter, or Local / Ollama provider'
+            }
             className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-on-surface border border-outline hover:border-secondary transition-colors"
           >
             <span className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`} aria-hidden="true" />
@@ -275,7 +310,7 @@ export function SiteHeader() {
               }}
               className="px-3 py-2 rounded text-left text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
             >
-              AI key {hasActiveAiKey ? '(Set)' : ''}
+              {activeProviderBadge ? `AI: ${activeProviderBadge}` : 'AI provider'}
             </button>
             <button
               type="button"

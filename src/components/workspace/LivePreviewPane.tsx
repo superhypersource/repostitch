@@ -587,7 +587,7 @@ export function LivePreviewPane() {
               className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
               title="AI Provider & Model used for this screen"
             >
-              {activeVersion?.source === 'openrouter' || activeVersion?.source === 'gemini'
+              {activeVersion?.source && activeVersion.source !== 'local'
                 ? formatProviderModelBadge(activeVersion.source, activeVersion.modelId)
                 : productBlueprint.synthesizedBy !== 'local'
                   ? `${formatProviderModelBadge(productBlueprint.synthesizedBy, productBlueprint.synthesizedModel)} · Local UI`

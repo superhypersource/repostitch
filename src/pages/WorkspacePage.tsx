@@ -15,6 +15,11 @@ import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
+import {
+  formatProviderModelBadge,
+  getActiveModelLabel,
+  hasActiveLlmKey,
+} from '../services/llmProvider';
 import type { ViewMode } from '../types/repostitch';
 
 export function WorkspacePage() {
@@ -41,6 +46,10 @@ export function WorkspacePage() {
     githubUser,
     geminiApiKey,
     openRouterApiKey,
+    openRouterModel,
+    customBaseUrl,
+    customModel,
+    customApiKey,
     llmProvider,
     isSynthesizing,
     isGeneratingDesign,
@@ -67,6 +76,10 @@ export function WorkspacePage() {
       githubUser: s.githubUser,
       geminiApiKey: s.geminiApiKey,
       openRouterApiKey: s.openRouterApiKey,
+      openRouterModel: s.openRouterModel,
+      customBaseUrl: s.customBaseUrl,
+      customModel: s.customModel,
+      customApiKey: s.customApiKey,
       llmProvider: s.llmProvider,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
@@ -82,8 +95,23 @@ export function WorkspacePage() {
     }))
   );
 
-  const hasActiveAiKey =
-    llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
+  const llmConfig = {
+    provider: llmProvider,
+    geminiApiKey,
+    openRouterApiKey,
+    openRouterModel,
+    customBaseUrl,
+    customModel,
+    customApiKey,
+  };
+  const hasActiveAiKey = hasActiveLlmKey(llmConfig);
+  const providerButtonLabel = hasActiveAiKey
+    ? formatProviderModelBadge(llmProvider, getActiveModelLabel(llmConfig))
+    : llmProvider === 'openrouter'
+      ? 'OpenRouter'
+      : llmProvider === 'openai-compatible'
+        ? 'Local LLM'
+        : 'Gemini';
 
   useEffect(() => {
     void hydrateGitHubSession();
@@ -264,14 +292,18 @@ export function WorkspacePage() {
             <button
               type="button"
               onClick={openGeminiModal}
-              title="Configure Gemini or OpenRouter (Nemotron) API Key"
+              title={
+                hasActiveAiKey
+                  ? `Active AI Provider: ${providerButtonLabel}`
+                  : 'Configure Gemini, OpenRouter, or Local / Ollama provider'
+              }
               className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
             >
               <span
-                className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
                 aria-hidden="true"
               />
-              <span>{llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}</span>
+              <span className="max-w-[180px] truncate">{providerButtonLabel}</span>
             </button>
 
             <button
@@ -389,12 +421,14 @@ export function WorkspacePage() {
                         className={`w-2 h-2 rounded-full shrink-0 ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
                         aria-hidden="true"
                       />
-                      <span className="truncate">
-                        {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
-                      </span>
+                      <span className="truncate">{providerButtonLabel}</span>
                     </span>
                     <span className="font-mono text-[11px] text-on-surface-muted shrink-0">
-                      {hasActiveAiKey ? 'Active' : 'API Key'}
+                      {hasActiveAiKey
+                        ? 'Active'
+                        : llmProvider === 'openai-compatible'
+                          ? 'Configure'
+                          : 'API Key'}
                     </span>
                   </button>
 
