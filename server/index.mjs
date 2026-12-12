@@ -56,6 +56,15 @@ async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[repostitch] Received ${signal}, shutting down gracefully...`);
+  const forceExitTimer = setTimeout(() => process.exit(0), 5_000);
+  if (typeof forceExitTimer.unref === 'function') {
+    forceExitTimer.unref();
+  }
+  try {
+    db.flush();
+  } catch (err) {
+    console.error(`[repostitch] Failed to flush database on ${signal}:`, err);
+  }
   const closeServer = new Promise((resolve) => server.close(() => resolve()));
   server.closeIdleConnections?.();
   try {
@@ -63,6 +72,12 @@ async function shutdown(signal) {
   } catch (err) {
     console.error('[repostitch] Error during graceful shutdown:', err);
   }
+  try {
+    db.flush();
+  } catch (err) {
+    console.error(`[repostitch] Failed to flush database on ${signal} close:`, err);
+  }
+  clearTimeout(forceExitTimer);
   process.exit(0);
 }
 
