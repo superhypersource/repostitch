@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "server": "node server/index.mjs",
+    "mcp": "node server/mcp.mjs",
     "build": "tsc -b && vite build && npm run verify:bundle",
     "verify:bundle": "node scripts/verify-entry-bundle.mjs",
     "preview": "vite preview",

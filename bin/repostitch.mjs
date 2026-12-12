@@ -3,7 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import JSZip from 'jszip';
+import { RepoStitchDb, slugify, uid } from '../server/db.mjs';
+import { startMcpStdioServer } from '../server/mcp.mjs';
+import {
+  analyzeRepositories,
+  createZipBuffer,
+  extractZipBufferSafe,
+  stitchRepositories,
+} from '../server/stitchEngine.mjs';
 
 const CONFIG_PATH = path.join(os.homedir(), '.config', 'repostitch', 'config.json');
 
@@ -36,7 +43,7 @@ function parseFlags(argv) {
       continue;
     }
     const key = arg.slice(2);
-    if (key === 'json' || key === 'help') {
+    if (key === 'json' || key === 'help' || key === 'local') {
       flags[key] = true;
       continue;
     }
@@ -59,7 +66,7 @@ function exitWithCode(err, json) {
   const status = err.status || 1;
   const code = status === 401 ? 3 : status === 403 ? 4 : status === 422 ? 2 : 1;
   if (json) {
-    console.error(JSON.stringify({ error: err.message, status }));
+    console.error(JSON.stringify({ error: err.message, code: err.code || 'error', status }));
   } else {
     console.error(`Error: ${err.message}`);
   }
@@ -82,6 +89,7 @@ async function apiRequest(apiUrl, token, reqPath, options = {}) {
     const msg = payload?.error?.message || `HTTP ${res.status}`;
     const err = new Error(msg);
     err.status = res.status;
+    err.code = payload?.error?.code;
     throw err;
   }
   if (options.binary) {
@@ -91,52 +99,23 @@ async function apiRequest(apiUrl, token, reqPath, options = {}) {
 }
 
 export async function extractZipBuffer(buffer, outDir) {
-  const zip = await JSZip.loadAsync(buffer);
-  const resolvedRoot = path.resolve(outDir);
-  const filesToWrite = [];
-
-  for (const [relPath, entry] of Object.entries(zip.files)) {
-    if (relPath.includes('\0')) {
-      throw new Error(`Unsafe archive entry path: ${relPath}`);
-    }
-    const dest = path.resolve(resolvedRoot, relPath);
-    const relative = path.relative(resolvedRoot, dest);
-    if (
-      relative === '..' ||
-      relative.startsWith(`..${path.sep}`) ||
-      relative.startsWith('../') ||
-      relative.startsWith('..\\') ||
-      path.isAbsolute(relative) ||
-      relative.includes('\0')
-    ) {
-      throw new Error(`Archive entry escapes output directory: ${relPath}`);
-    }
-    if (entry.dir) continue;
-    if (relative === '') {
-      throw new Error(`Unsafe archive entry path: ${relPath}`);
-    }
-    filesToWrite.push({ dest, entry });
-  }
-
-  fs.mkdirSync(resolvedRoot, { recursive: true });
-  for (const { dest, entry } of filesToWrite) {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, await entry.async('nodebuffer'));
-  }
+  return extractZipBufferSafe(buffer, outDir);
 }
 
 function printHelp() {
   console.log(`RepoStitch CLI (MIT)
 
 Usage:
+  repostitch mcp [--mode local|backend] [--api-url <url>] [--token <token>] [--data-file <path>]
+  repostitch analyze --repo <slug> [--repo <slug>] [--branch <branch>] [--json]
   repostitch whoami [--json]
   repostitch login --token <token> [--api-url <url>]
   repostitch logout
-  repostitch projects list [--json]
-  repostitch projects create --name <name> [--repo <slug>] [--preset <id>] [--json]
-  repostitch projects delete <id> [--json]
-  repostitch stitch --repo <slug> [--preset <id>] [--name <name>] [--out <dir>] [--json]
-  repostitch export (--project <id> | --build <id>) [--output <dir>] [--json]
+  repostitch projects list [--local] [--json]
+  repostitch projects create --name <name> [--repo <slug>] [--preset <id>] [--local] [--json]
+  repostitch projects delete <id> [--local] [--json]
+  repostitch stitch --repo <slug> [--preset <id>] [--name <name>] [--out <dir>] [--local] [--json]
+  repostitch export (--project <id> | --build <id>) [--output <dir>] [--local] [--json]
 `);
 }
 
@@ -144,14 +123,30 @@ async function main() {
   const { positionals, flags } = parseFlags(process.argv.slice(2));
   const [cmd, sub, arg3] = positionals;
   const config = readConfig();
-  const apiUrl =
-    flags['api-url'] || process.env.REPOSTITCH_API_URL || config.api_url || 'http://127.0.0.1:8787';
+  const explicitApiUrl = flags['api-url'] || process.env.REPOSTITCH_API_URL || config.api_url || '';
+  const apiUrl = explicitApiUrl || 'http://127.0.0.1:8787';
   const token = flags.token || process.env.REPOSTITCH_TOKEN || config.token || '';
   const asJson = Boolean(flags.json);
+  const useLocal =
+    Boolean(flags.local) ||
+    (!explicitApiUrl && (cmd === 'stitch' || cmd === 'analyze'));
 
   if (!cmd || flags.help || cmd === 'help') {
     printHelp();
     process.exit(0);
+  }
+
+  if (cmd === 'mcp') {
+    const mode =
+      flags.mode ||
+      (flags.local ? 'local' : explicitApiUrl ? 'backend' : 'local');
+    await startMcpStdioServer({
+      mode,
+      apiUrl: explicitApiUrl || undefined,
+      apiToken: token || undefined,
+      dataFile: flags['data-file'] || process.env.REPOSTITCH_DATA_FILE,
+    });
+    return;
   }
 
   if (cmd === 'login') {
@@ -173,6 +168,26 @@ async function main() {
   }
 
   try {
+    if (cmd === 'analyze') {
+      if (flags.repo.length === 0) {
+        console.error('Provide at least one --repo <slug>.');
+        process.exit(2);
+      }
+      const analysis = await analyzeRepositories(flags.repo, {
+        branch: flags.branch,
+      });
+      if (asJson) {
+        console.log(JSON.stringify(analysis, null, 2));
+      } else {
+        for (const r of analysis.repos) {
+          console.log(
+            `${r.slug}  ${r.framework}  (${r.architectureLayer})  [${r.detectedStacks.join(', ')}]`
+          );
+        }
+      }
+      return;
+    }
+
     if (cmd === 'whoami') {
       const data = await apiRequest(apiUrl, token, '/api/v1/auth/me');
       if (asJson) console.log(JSON.stringify(data, null, 2));
@@ -181,6 +196,57 @@ async function main() {
     }
 
     if (cmd === 'projects') {
+      if (useLocal) {
+        const db = new RepoStitchDb({
+          filePath: flags['data-file'] || process.env.REPOSTITCH_DATA_FILE,
+        });
+        if (sub === 'list') {
+          if (asJson) console.log(JSON.stringify({ data: db.data.projects }, null, 2));
+          else {
+            for (const p of db.data.projects) {
+              console.log(`${p.id}  ${p.name}  (${(p.repoSlugs || []).join(', ')})`);
+            }
+          }
+          return;
+        }
+        if (sub === 'create') {
+          const name = flags.name || 'CLI Stitch';
+          const project = {
+            id: uid('proj'),
+            name,
+            slug: slugify(name),
+            description: flags.prompt || '',
+            repos: flags.repo.length,
+            repoSlugs: flags.repo,
+            presetId: flags.preset || config.default_preset || 'framer',
+            status: 'draft',
+            hue: Math.floor(Math.random() * 360),
+            updatedAt: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
+          };
+          db.data.projects.unshift(project);
+          db.save();
+          if (asJson) console.log(JSON.stringify({ data: project }, null, 2));
+          else console.log(`Created ${project.id} (${project.slug})`);
+          return;
+        }
+        if (sub === 'delete' && arg3) {
+          const idx = db.data.projects.findIndex((p) => p.id === arg3 || p.slug === arg3);
+          if (idx === -1) {
+            const err = new Error('Project not found.');
+            err.status = 404;
+            throw err;
+          }
+          const [removed] = db.data.projects.splice(idx, 1);
+          db.save();
+          if (asJson) console.log(JSON.stringify({ deleted: true, id: removed.id }, null, 2));
+          else console.log(`Deleted ${removed.id}`);
+          return;
+        }
+        console.error('Unknown projects subcommand.');
+        process.exit(2);
+      }
+
       if (sub === 'list') {
         const res = await apiRequest(apiUrl, token, '/api/v1/projects');
         if (asJson) console.log(JSON.stringify(res, null, 2));
@@ -218,12 +284,81 @@ async function main() {
     }
 
     if (cmd === 'stitch') {
+      const targetRepos = flags.repo.length ? flags.repo : ['shadcn/ui', 'open-webui'];
+      const preset = flags.preset || config.default_preset || 'framer';
+      const name = flags.name || 'CLI Stitch';
+      const outDir = flags.out || flags.output || config.output_dir || './repostitch-out';
+
+      if (useLocal) {
+        const db = new RepoStitchDb({
+          filePath: flags['data-file'] || process.env.REPOSTITCH_DATA_FILE,
+        });
+        const project = {
+          id: uid('proj'),
+          name,
+          slug: slugify(name),
+          description: flags.prompt || '',
+          repos: targetRepos.length,
+          repoSlugs: targetRepos,
+          presetId: preset,
+          status: 'draft',
+          hue: Math.floor(Math.random() * 360),
+          updatedAt: new Date().toISOString(),
+          createdAt: new Date().toISOString(),
+        };
+        const buildId = uid('bld');
+        const result = await stitchRepositories({
+          projectName: project.name,
+          projectId: project.id,
+          buildId,
+          repos: targetRepos,
+          preset,
+          description: project.description,
+        });
+        const build = {
+          id: buildId,
+          project_id: project.id,
+          status: 'ready',
+          repos: result.repos.map((r) => r.slug),
+          preset,
+          duration_ms: result.durationMs,
+          file_count: result.files.length,
+          file_paths: result.filePaths,
+          files: result.files,
+          created_at: new Date().toISOString(),
+        };
+        project.status = 'live';
+        project.repoSlugs = build.repos;
+        project.repos = build.repos.length;
+        db.data.projects.unshift(project);
+        db.data.builds.unshift(build);
+        db.save();
+
+        const zipBuf = await createZipBuffer(result.files);
+        await extractZipBuffer(zipBuf, outDir);
+        const { files: _files, ...publicBuild } = build;
+        if (asJson) {
+          console.log(
+            JSON.stringify(
+              { mode: 'local', project, build: publicBuild, stats: result.stats, outDir },
+              null,
+              2
+            )
+          );
+        } else {
+          console.log(
+            `Stitched ${project.id} (${result.files.length} files, ${result.durationMs}ms) -> ${outDir}`
+          );
+        }
+        return;
+      }
+
       const created = await apiRequest(apiUrl, token, '/api/v1/projects', {
         method: 'POST',
         body: {
-          name: flags.name || 'CLI Stitch',
-          repos: flags.repo.length ? flags.repo : ['shadcn/ui', 'open-webui'],
-          preset: flags.preset || config.default_preset || 'framer',
+          name,
+          repos: targetRepos,
+          preset,
           description: flags.prompt || '',
         },
       });
@@ -239,7 +374,6 @@ async function main() {
           },
         }
       );
-      const outDir = flags.out || flags.output || config.output_dir || './repostitch-out';
       const zipBuf = await apiRequest(
         apiUrl,
         token,
@@ -248,7 +382,7 @@ async function main() {
       );
       await extractZipBuffer(zipBuf, outDir);
       if (asJson) {
-        console.log(JSON.stringify({ project: created.data, build, outDir }, null, 2));
+        console.log(JSON.stringify({ mode: 'backend', project: created.data, build, outDir }, null, 2));
       } else {
         console.log(`Stitched ${created.data.id} -> ${outDir}`);
       }
@@ -256,6 +390,35 @@ async function main() {
     }
 
     if (cmd === 'export') {
+      const outDir = flags.output || flags.out || config.output_dir || './repostitch-out';
+
+      if (useLocal) {
+        const db = new RepoStitchDb({
+          filePath: flags['data-file'] || process.env.REPOSTITCH_DATA_FILE,
+        });
+        let build = flags.build ? db.data.builds.find((b) => b.id === flags.build) : null;
+        if (!build && flags.project) {
+          const project = db.data.projects.find(
+            (p) => p.id === flags.project || p.slug === flags.project
+          );
+          if (project) {
+            build = db.data.builds.find(
+              (b) => b.project_id === project.id && b.status === 'ready'
+            );
+          }
+        }
+        if (!build || !Array.isArray(build.files) || build.files.length === 0) {
+          const err = new Error('Build not found or has no exportable files.');
+          err.status = 404;
+          throw err;
+        }
+        const zipBuf = await createZipBuffer(build.files);
+        await extractZipBuffer(zipBuf, outDir);
+        if (asJson) console.log(JSON.stringify({ mode: 'local', buildId: build.id, outDir }));
+        else console.log(`Exported build ${build.id} -> ${outDir}`);
+        return;
+      }
+
       let buildId = flags.build;
       if (!buildId && flags.project) {
         const build = await apiRequest(
@@ -270,7 +433,6 @@ async function main() {
         console.error('Provide --project <id> or --build <id>.');
         process.exit(2);
       }
-      const outDir = flags.output || flags.out || config.output_dir || './repostitch-out';
       const zipBuf = await apiRequest(
         apiUrl,
         token,
@@ -278,7 +440,7 @@ async function main() {
         { binary: true }
       );
       await extractZipBuffer(zipBuf, outDir);
-      if (asJson) console.log(JSON.stringify({ buildId, outDir }));
+      if (asJson) console.log(JSON.stringify({ mode: 'backend', buildId, outDir }));
       else console.log(`Exported build ${buildId} -> ${outDir}`);
       return;
     }

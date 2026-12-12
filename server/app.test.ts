@@ -117,7 +117,75 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(whRes.status).toBe(201);
     const webhookSecret = JSON.parse(whRes.body as string).data.secret;
 
-    // Create a project and stitch it
+    // Create a project and stitch it with mocked GitHub fixtures
+    const mockRepoFiles: Record<string, Record<string, string>> = {
+      'shadcn-ui/ui': {
+        'package.json': JSON.stringify({
+          name: 'shadcn-ui',
+          dependencies: { react: '^18.3.1', tailwindcss: '^3.4.0' },
+        }),
+        'README.md': '# shadcn/ui\n\nAccessible UI components.',
+        'src/components/Sidebar.tsx': 'export function Sidebar() { return <aside />; }\n',
+      },
+      'open-webui/open-webui': {
+        'pyproject.toml': '[project]\nname = "open-webui"\ndependencies = ["fastapi", "langchain"]\n',
+        'README.md': '# Open WebUI\n\nLocal AI chat.',
+        'api/chat.py': 'def chat(): return {"status": "ok"}\n',
+      },
+    };
+    const mockGitHubFetch = async (input: string | URL) => {
+      const url = String(input);
+      const repoMatch = url.match(/^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/?]+)$/);
+      if (repoMatch) {
+        const key = `${repoMatch[1]}/${repoMatch[2]}`;
+        if (!mockRepoFiles[key]) return new Response('Not Found', { status: 404 });
+        return new Response(
+          JSON.stringify({
+            full_name: key,
+            default_branch: 'main',
+            language: key.includes('open-webui') ? 'Python' : 'TypeScript',
+            description: `Fixture ${key}`,
+            stargazers_count: 1000,
+            html_url: `https://github.com/${key}`,
+            license: { spdx_id: 'MIT' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      const treeMatch = url.match(
+        /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/git\/trees\/([^?]+)\?recursive=1$/
+      );
+      if (treeMatch) {
+        const key = `${treeMatch[1]}/${treeMatch[2]}`;
+        const repoFiles = mockRepoFiles[key];
+        if (!repoFiles) return new Response('Not Found', { status: 404 });
+        return new Response(
+          JSON.stringify({
+            tree: Object.entries(repoFiles).map(([filePath, content]) => ({
+              path: filePath,
+              type: 'blob',
+              size: Buffer.byteLength(content, 'utf8'),
+            })),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      const contentMatch = url.match(
+        /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)\?ref=/
+      );
+      if (contentMatch) {
+        const key = `${contentMatch[1]}/${contentMatch[2]}`;
+        const filePath = contentMatch[3]
+          .split('/')
+          .map((s) => decodeURIComponent(s))
+          .join('/');
+        const content = mockRepoFiles[key]?.[filePath];
+        if (content === undefined) return new Response('Not Found', { status: 404 });
+        return new Response(content, { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
     const created = await dispatchApiRequest(
       {
         method: 'POST',
@@ -141,15 +209,19 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: authHeaders,
         body: JSON.stringify({}),
       },
-      db
+      db,
+      { fetchImpl: mockGitHubFetch }
     );
     expect(stitch.status).toBe(201);
     const build = JSON.parse(stitch.body as string);
     expect(build.status).toBe('ready');
+    expect(build.file_count).toBeGreaterThan(6);
+    expect(build.summary.detectedStacks).toContain('React');
+    expect(build.summary.detectedStacks).toContain('FastAPI');
     expect(db.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
     expect(signWebhookPayload(webhookSecret, '{"test":1}')).toMatch(/^sha256=/);
 
-    // Export build as a real ZIP archive
+    // Export build as a real ZIP archive containing fetched repo files and container configs
     const exported = await dispatchApiRequest(
       {
         method: 'GET',
@@ -162,6 +234,40 @@ describe('RepoStitch full-stack HTTP API', () => {
     const zip = await JSZip.loadAsync(exported.body as Buffer);
     expect(zip.file('package.json')).toBeTruthy();
     expect(zip.file('src/App.tsx')).toBeTruthy();
+    expect(zip.file('repostitch.manifest.json')).toBeTruthy();
+    expect(zip.file('Dockerfile')).toBeTruthy();
+    expect(zip.file('nginx.conf')).toBeTruthy();
+    expect(zip.file('docker-compose.yml')).toBeTruthy();
+    expect(zip.file('.devcontainer/devcontainer.json')).toBeTruthy();
+    expect(zip.file('repos/shadcn-ui-ui/src/components/Sidebar.tsx')).toBeTruthy();
+    expect(zip.file('repos/open-webui-open-webui/api/chat.py')).toBeTruthy();
+
+    // Rate-limited stitch returns HTTP 429, marks build failed, and rejects export with HTTP 409
+    const failedStitch = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({ repos: ['shadcn/ui'] }),
+      },
+      db,
+      { fetchImpl: async () => new Response('Rate limited', { status: 429 }) }
+    );
+    expect(failedStitch.status).toBe(429);
+    const failedJson = JSON.parse(failedStitch.body as string);
+    expect(failedJson.error.code).toBe('rate_limited');
+    expect(failedJson.build.status).toBe('failed');
+
+    const failedExport = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: `/api/v1/builds/${failedJson.build.id}/export`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(failedExport.status).toBe(409);
+    expect(JSON.parse(failedExport.body as string).error.code).toBe('build_failed');
 
     // Create a limited-scope API key and verify audit:read is denied (403)
     const keyRes = await dispatchApiRequest(
