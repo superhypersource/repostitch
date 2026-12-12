@@ -7,6 +7,7 @@ import {
   type LlmProviderId,
 } from '../../services/llmProvider';
 import { useShallow } from 'zustand/react/shallow';
+import { formatRunStopReason } from '../../services/runController';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -72,6 +73,9 @@ export function ProductBriefModal() {
     openGeminiModal,
     isSynthesizing,
     isGeneratingDesign,
+    activeRun,
+    lastRunSummary,
+    cancelActiveRun,
   } = useStitchStore(
     useShallow((s) => ({
       isBriefModalOpen: s.isBriefModalOpen,
@@ -86,8 +90,13 @@ export function ProductBriefModal() {
       openGeminiModal: s.openGeminiModal,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
+      activeRun: s.activeRun,
+      lastRunSummary: s.lastRunSummary,
+      cancelActiveRun: s.cancelActiveRun,
     }))
   );
+
+  const isRunActive = Boolean(activeRun) || isSynthesizing || isGeneratingDesign;
 
   useEffect(() => {
     if (!isBriefModalOpen) return;
@@ -411,12 +420,39 @@ export function ProductBriefModal() {
           </div>
 
           <footer className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-on-surface-muted">
-              {hasKeyForSelected
-                ? `Using ${productBrief.preferredProvider === 'openrouter' ? productBrief.preferredModel : DEFAULT_GEMINI_MODEL}`
-                : 'No API key set — local multi-screen synthesizer ready'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] text-on-surface-muted">
+                {hasKeyForSelected
+                  ? `Using ${productBrief.preferredProvider === 'openrouter' ? productBrief.preferredModel : DEFAULT_GEMINI_MODEL}`
+                  : 'No API key set — local multi-screen synthesizer ready'}
+              </span>
+              {!isRunActive && lastRunSummary && (
+                <span
+                  role="status"
+                  title={lastRunSummary.errorMessage ?? undefined}
+                  className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] ${
+                    lastRunSummary.stopReason === 'completed'
+                      ? 'bg-success/10 border-success/40 text-success'
+                      : lastRunSummary.stopReason === 'cancelled' ||
+                          lastRunSummary.stopReason === 'iteration_cap'
+                        ? 'bg-warning/10 border-warning/40 text-warning'
+                        : 'bg-error/10 border-error/40 text-error'
+                  }`}
+                >
+                  Last run: {formatRunStopReason(lastRunSummary.stopReason)}
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-gutter-sm">
+              {isRunActive && (
+                <button
+                  type="button"
+                  onClick={cancelActiveRun}
+                  className="px-3.5 py-2 rounded bg-surface text-error border border-error/60 font-mono text-[11px] hover:bg-error/10 transition-colors"
+                >
+                  Cancel Run
+                </button>
+              )}
               <button
                 type="button"
                 onClick={closeBriefModal}
@@ -426,10 +462,12 @@ export function ProductBriefModal() {
               </button>
               <button
                 type="submit"
-                disabled={isSynthesizing || isGeneratingDesign}
+                disabled={isRunActive}
                 className="px-5 py-2 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md hover:opacity-90 shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-60"
               >
-                {`Generate All ${productBrief.selectedScreens.length} Selected Screens →`}
+                {isRunActive
+                  ? 'Run In Progress...'
+                  : `Generate All ${productBrief.selectedScreens.length} Selected Screens →`}
               </button>
             </div>
           </footer>

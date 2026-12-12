@@ -382,3 +382,40 @@ export type WebContainerPhase =
   | 'stitching'
   | 'ready'
   | 'error';
+
+export type RunStopReason =
+  | 'completed'
+  | 'cancelled'
+  | 'iteration_cap'
+  | 'fallback_halted'
+  | 'error';
+
+export type AutonomousRunKind =
+  | 'generateAllSelectedScreens'
+  | 'autoStitch'
+  | 'inventProduct'
+  | 'generateDesign'
+  | 'refineDesign'
+  | 'runtimeRepair';
+
+export interface ActiveRunState {
+  runId: string;
+  kind: AutonomousRunKind;
+  startedAt: string;
+  completedSteps: number;
+  totalSteps: number;
+  maxSteps: number;
+  currentStepLabel: string;
+  usedFallback: boolean;
+}
+
+export interface RunSummary {
+  runId: string;
+  kind: AutonomousRunKind;
+  stopReason: RunStopReason;
+  completedSteps: number;
+  totalSteps: number;
+  usedFallback: boolean;
+  errorMessage?: string;
+  finishedAt: string;
+}
