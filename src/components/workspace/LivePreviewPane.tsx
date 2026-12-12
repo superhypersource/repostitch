@@ -488,7 +488,7 @@ export function LivePreviewPane() {
         </TabList>
 
         {/* Design System Preset Selector */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <select
             aria-label="Select Design System Preset"
             value={designPresetId}

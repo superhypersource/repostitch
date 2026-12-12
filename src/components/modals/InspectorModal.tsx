@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { InteractiveCard, cardFocusRingStyles } from '../../design-system';
 import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
@@ -256,42 +257,43 @@ export function InspectorModal() {
                 </span>
               </div>
 
-              <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+              <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto p-1 -m-1">
                 {filteredComponents.map((comp) => {
                   const isPreviewing = activePreviewComponent?.id === comp.id;
                   return (
-                    <div
+                    <InteractiveCard
                       key={comp.id}
-                      onClick={() => setPreviewComponentId(comp.id)}
-                      className={`flex items-center justify-between gap-3 px-3 py-2 rounded cursor-pointer transition-colors duration-state-change ease-state-change border ${
+                      onActivate={() => setPreviewComponentId(comp.id)}
+                      pressed={isPreviewing}
+                      ariaLabel={`Preview ${comp.name} (${comp.filePath})`}
+                      className={`flex items-center gap-2.5 px-3 py-2 ${
                         isPreviewing
                           ? 'bg-surface-elevated border-primary/60'
                           : 'bg-surface border-outline hover:border-outline-strong'
                       }`}
-                    >
-                      <label
-                        className="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                      triggerClassName="flex items-center justify-between gap-3 py-0.5"
+                      leading={
                         <input
                           type="checkbox"
                           checked={comp.selected}
                           onChange={() => toggleComponentSelection(repo.id, comp.id)}
-                          className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary focus:ring-primary"
+                          aria-label={`Select ${comp.name} for stitching`}
+                          className={`w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary cursor-pointer ${cardFocusRingStyles}`}
                         />
-                        <div className="flex flex-col min-w-0">
-                          <span
-                            className={`font-label text-label-md truncate ${
-                              isPreviewing ? 'text-on-background' : 'text-on-surface'
-                            }`}
-                          >
-                            {comp.name}
-                          </span>
-                          <span className="font-mono text-[11px] text-on-surface-muted truncate">
-                            {comp.filePath}
-                          </span>
-                        </div>
-                      </label>
+                      }
+                    >
+                      <span className="flex flex-col min-w-0">
+                        <span
+                          className={`font-label text-label-md truncate ${
+                            isPreviewing ? 'text-on-background' : 'text-on-surface'
+                          }`}
+                        >
+                          {comp.name}
+                        </span>
+                        <span className="font-mono text-[11px] text-on-surface-muted truncate">
+                          {comp.filePath}
+                        </span>
+                      </span>
                       <span
                         className={`font-mono text-mono-sm shrink-0 ${
                           isPreviewing ? 'text-on-primary-soft' : 'text-on-surface-muted'
@@ -301,7 +303,7 @@ export function InspectorModal() {
                           ? 'Previewing'
                           : `${comp.category.toUpperCase()} · ${comp.sizeKb}kb`}
                       </span>
-                    </div>
+                    </InteractiveCard>
                   );
                 })}
                 {filteredComponents.length === 0 && (
