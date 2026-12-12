@@ -434,38 +434,40 @@ export function LivePreviewPane() {
 
       {/* 3-Surface Switcher + Design System Preset + Version History */}
       <div className="px-3 py-1.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div
-          role="tablist"
-          aria-label="Product surface switcher"
-          className="flex flex-wrap items-center gap-1 p-0.5 rounded bg-surface border border-outline"
-        >
-          {surfaces.map((s) => {
-            const active = surfaceMode === s.key;
-            return (
-              <button
-                key={s.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSurfaceMode(s.key)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
-                  active
-                    ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {s.icon}
-                </span>
-                <span>{s.label}</span>
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Product surface switcher"
+            className="flex flex-wrap items-center gap-1 p-0.5 rounded bg-surface border border-outline"
+          >
+            {surfaces.map((s) => {
+              const active = surfaceMode === s.key;
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSurfaceMode(s.key)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
+                    active
+                      ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
+                      : 'text-on-surface-muted hover:text-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    {s.icon}
+                  </span>
+                  <span>{s.label}</span>
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={openBriefModal}
             title="Edit Product Goal, Target Audience & Screen Toggles"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated border border-outline bg-surface transition-colors"
           >
             <span>+ Screens / Brief</span>
           </button>

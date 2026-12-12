@@ -8,6 +8,7 @@ own licenses. This file is informational; each package ships its full text.
 | Package | Version | License |
 | --- | --- | --- |
 | @alloc/quick-lru | 5.3.0 | MIT |
+| @axe-core/playwright | 4.14.1 | MPL-2.0 |
 | @jridgewell/gen-mapping | 0.3.13 | MIT |
 | @jridgewell/resolve-uri | 3.1.3 | MIT |
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
@@ -16,6 +17,7 @@ own licenses. This file is informational; each package ships its full text.
 | @nodelib/fs.stat | 2.0.5 | MIT |
 | @nodelib/fs.walk | 1.2.8 | MIT |
 | @oxc-project/types | 0.161.0 | MIT |
+| @playwright/test | 1.66.0 | Apache-2.0 |
 | @remix-run/route-pattern | 0.22.1 | MIT |
 | @resvg/resvg-js | 2.6.2 | MPL-2.0 |
 | @resvg/resvg-js-android-arm-eabi | 2.6.2 | MPL-2.0 |
@@ -90,6 +92,7 @@ own licenses. This file is informational; each package ships its full text.
 | arg | 5.0.2 | MIT |
 | assertion-error | 2.0.1 | MIT |
 | autoprefixer | 10.7.1 | MIT |
+| axe-core | 4.14.1 | MPL-2.0 |
 | baseline-browser-mapping | 2.11.43 | Apache-2.0 |
 | binary-extensions | 2.3.0 | MIT |
 | braces | 3.0.3 | MIT |
@@ -177,6 +180,8 @@ own licenses. This file is informational; each package ships its full text.
 | picomatch | 4.0.7 | MIT |
 | picomatch | 4.0.7 | MIT |
 | pirates | 4.0.7 | MIT |
+| playwright | 1.66.0 | Apache-2.0 |
+| playwright-core | 1.66.0 | Apache-2.0 |
 | postcss | 8.5.34 | MIT |
 | postcss-import | 15.1.0 | MIT |
 | postcss-js | 4.1.0 | MIT |
