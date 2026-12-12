@@ -49,6 +49,19 @@ const scheduler = startMaintenanceScheduler(db);
 lifecycle = createHttpLifecycle(server, {
   serviceName: 'repostitch',
   shutdownTimeoutMs: process.env.REPOSTITCH_SHUTDOWN_TIMEOUT_MS,
+  onShutdownComplete: () => {
+    void Promise.resolve(scheduler.stop())
+      .catch((err) => {
+        console.error('[repostitch] Failed to stop maintenance scheduler during shutdown:', err);
+      })
+      .then(() => db.flush())
+      .catch((err) => {
+        console.error('[repostitch] Failed to flush database during shutdown:', err);
+      })
+      .finally(() => {
+        process.exit(0);
+      });
+  },
 });
 
 attachServerErrorHandler(server, {
@@ -62,36 +75,9 @@ attachServerErrorHandler(server, {
   },
 });
 
+lifecycle.attachSignals();
+
 server.listen(port, host, () => {
   console.log(`RepoStitch full-stack server listening on http://${host}:${port}`);
   console.log(`Database file: ${db.filePath}`);
-});
-
-let shuttingDown = false;
-async function shutdown(signal) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  try {
-    db.flush();
-  } catch (err) {
-    console.error(`[repostitch] Failed to flush database on ${signal}:`, err);
-  }
-  try {
-    await Promise.all([lifecycle.shutdown(signal), scheduler.stop()]);
-  } catch (err) {
-    console.error('[repostitch] Error during graceful shutdown:', err);
-  }
-  try {
-    db.flush();
-  } catch (err) {
-    console.error(`[repostitch] Failed to flush database on ${signal} close:`, err);
-  }
-  process.exit(0);
-}
-
-process.on('SIGINT', () => {
-  void shutdown('SIGINT');
-});
-process.on('SIGTERM', () => {
-  void shutdown('SIGTERM');
 });

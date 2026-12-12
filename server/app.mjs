@@ -186,7 +186,18 @@ function parseAllowedOrigins(raw) {
   );
 }
 
-function resolveAuth(headers, db) {
+const verifiedApiKeyCache = new WeakMap();
+
+function getVerifiedApiKeyCache(db) {
+  let cache = verifiedApiKeyCache.get(db);
+  if (!cache) {
+    cache = new Map();
+    verifiedApiKeyCache.set(db, cache);
+  }
+  return cache;
+}
+
+async function resolveAuth(headers, db) {
   const rawAuth = headers?.authorization || headers?.Authorization || '';
   const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
@@ -194,8 +205,30 @@ function resolveAuth(headers, db) {
   if (!token) return null;
 
   if (token.startsWith('rsk_')) {
-    const hash = crypto.createHash('sha256').update(token).digest('hex');
-    const apiKey = db.data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
+    const cache = getVerifiedApiKeyCache(db);
+    let apiKey = null;
+    const cached = cache.get(token);
+    if (cached) {
+      apiKey = db.data.apiKeys.find(
+        (k) => !k.revoked && k.id === cached.id && k.tokenHash === cached.tokenHash
+      );
+      if (!apiKey) {
+        cache.delete(token);
+      }
+    }
+    if (!apiKey) {
+      for (const candidate of db.data.apiKeys) {
+        if (candidate.revoked) continue;
+        if (await verifyPasswordScrypt(token, candidate.tokenHash)) {
+          apiKey = candidate;
+          if (cache.size >= 512) {
+            cache.clear();
+          }
+          cache.set(token, { id: candidate.id, tokenHash: candidate.tokenHash });
+          break;
+        }
+      }
+    }
     if (!apiKey) return null;
     apiKey.lastUsedAt = new Date().toISOString();
     db.markDirty();
@@ -1131,7 +1164,6 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (db.data.users.some((u) => String(u.email || '').trim().toLowerCase() === email)) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
-
     const isBootstrap =
       db.data.users.length === 0 && !db.data.members.some((m) => m.role === 'owner');
     const invitation = isBootstrap
@@ -1149,12 +1181,17 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       );
     }
 
+    const passwordHash = await hashPasswordScrypt(password);
+    if (db.data.users.some((u) => String(u.email || '').trim().toLowerCase() === email)) {
+      return apiError(409, 'conflict', 'An account with this email already exists.');
+    }
+
     const now = new Date().toISOString();
     const user = {
       id: uid('acct'),
       name,
       email,
-      passwordHash: hashPasswordScrypt(password),
+      passwordHash,
       provider: 'email',
       plan: db.data.org.plan,
       createdAt: now,
@@ -1201,7 +1238,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const password = String(jsonBody.password || '');
     const user = db.data.users.find((u) => String(u.email || '').trim().toLowerCase() === email);
-    if (!user || !verifyPasswordScrypt(password, user.passwordHash)) {
+    if (!user || !(await verifyPasswordScrypt(password, user.passwordHash))) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
     }
     const member = db.data.members.find(
@@ -1228,7 +1265,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     return apiJson(200, { token, user: publicUser(user) });
   }
 
-  const auth = resolveAuth(headers, db);
+  const auth = await resolveAuth(headers, db);
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
@@ -1546,7 +1583,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       id: uid('key'),
       name,
       prefix: `${rawToken.slice(0, 14)}…`,
-      tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      tokenHash: await hashPasswordScrypt(rawToken),
       scopes,
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
@@ -1724,7 +1761,12 @@ export function createRequestListener(options = {}) {
         const urlPath = new URL(reqUrl, 'http://localhost').pathname;
         const safeRel = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
         let filePath = path.join(distDir, safeRel === '/' ? 'index.html' : safeRel);
-        if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        try {
+          const stats = await fs.promises.stat(filePath);
+          if (stats.isDirectory()) {
+            filePath = path.join(distDir, 'index.html');
+          }
+        } catch {
           filePath = path.join(distDir, 'index.html');
         }
         const ext = path.extname(filePath).toLowerCase();
