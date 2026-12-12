@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { getDoc } from '../business/docs';
+import { trackPageView } from '../services/telemetry';
 
 const STATIC_META: Record<string, { title: string; description: string }> = {
   '/': {
@@ -140,7 +141,11 @@ function applyMeta(meta: PageMeta, pathname: string) {
  * article metadata resolves.
  */
 export function RouteMeta() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+
+  useEffect(() => {
+    trackPageView(pathname, search);
+  }, [pathname, search]);
 
   useEffect(() => {
     let cancelled = false;

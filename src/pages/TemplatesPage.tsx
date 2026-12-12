@@ -6,6 +6,7 @@ import { Container } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { TEMPLATE_CATEGORIES, TEMPLATE_GALLERY, type TemplateGalleryItem } from '../business/content';
 import { useStitchStore } from '../store/useStitchStore';
+import { TELEMETRY_EVENTS, trackEvent } from '../services/telemetry';
 
 export function TemplatesPage() {
   const navigate = useNavigate();
@@ -28,6 +29,12 @@ export function TemplatesPage() {
   }, [category, query]);
 
   const remix = (template: TemplateGalleryItem) => {
+    trackEvent(TELEMETRY_EVENTS.TEMPLATE_REMIX, {
+      templateId: template.id,
+      category: template.category,
+      presetId: template.presetId,
+      repoCount: template.repos.length,
+    });
     void launchWorkspaceWithRepos(template.repos, [], {
       prompt: template.prompt,
       presetId: template.presetId,

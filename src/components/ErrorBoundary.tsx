@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { trackRenderError } from '../services/telemetry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -20,7 +21,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // Keep a breadcrumb for local debugging; replace with your telemetry sink.
+    trackRenderError(error, info.componentStack);
     if (import.meta.env.DEV) {
       // eslint-disable-next-line no-console
       console.error('RepoStitch render error:', error, info.componentStack);

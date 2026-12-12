@@ -4,6 +4,7 @@
  */
 
 import { fetchWithResilience } from './httpResilience';
+import { getTelemetrySessionId, isTelemetryOptedOut } from './telemetry';
 
 const SESSION_TOKEN_KEY = 'repostitch_api_token_v1';
 
@@ -49,6 +50,9 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T | nu
     };
     if (token && !headers.Authorization) {
       headers.Authorization = `Bearer ${token}`;
+    }
+    if (!isTelemetryOptedOut() && !headers['X-RepoStitch-Session-Id']) {
+      headers['X-RepoStitch-Session-Id'] = getTelemetrySessionId();
     }
     if (init.body && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';

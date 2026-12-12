@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { DEMO_CREDENTIALS, useAuthStore } from '../../auth/authStore';
+import { TELEMETRY_EVENTS, trackEvent } from '../../services/telemetry';
 import { Button, Input, Mono } from '../../design-system';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
 
@@ -25,17 +26,21 @@ export function LoginPage() {
       setError(result.error ?? 'Unable to sign in.');
       return;
     }
+    trackEvent(TELEMETRY_EVENTS.LOGIN_COMPLETED, { method: 'email' });
     navigate(from, { replace: true });
   };
 
   const useDemo = () => {
     const result = signIn(DEMO_CREDENTIALS);
-    if (result.ok) navigate(from, { replace: true });
-    else setError(result.error ?? 'Demo sign-in failed.');
+    if (result.ok) {
+      trackEvent(TELEMETRY_EVENTS.LOGIN_COMPLETED, { method: 'demo' });
+      navigate(from, { replace: true });
+    } else setError(result.error ?? 'Demo sign-in failed.');
   };
 
   const oauth = (provider: 'github' | 'google') => {
     signInOAuth(provider);
+    trackEvent(TELEMETRY_EVENTS.LOGIN_COMPLETED, { method: provider });
     navigate(from, { replace: true });
   };
 

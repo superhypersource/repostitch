@@ -1779,3 +1779,417 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(badEnvDb.flushIntervalMs).toBe(60_000);
   });
 });
+
+describe('First-party funnel telemetry ingestion and metrics API', () => {
+  it('accepts valid single and batched events with 202, strips PII, and rejects malformed or oversized payloads', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+
+    // Single event
+    const single = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/events',
+        headers: { 'X-RepoStitch-Session-Id': 'rs_anon_single1' },
+        body: JSON.stringify({
+          name: 'page_view',
+          path: '/?secret=ignore',
+          referrer: 'https://news.ycombinator.com/item?id=999',
+          utm: { utm_source: 'hn', utm_campaign: 'launch' },
+          properties: {
+            route: '/',
+            email: 'leaked@acme.dev',
+            password: 'secret-password',
+            token: 'rs_sess_abc123456',
+            message: 'private free text',
+            note: 'reach me at leaked@acme.dev',
+          },
+          timestamp: '2026-12-10T10:00:00.000Z',
+        }),
+      },
+      db
+    );
+    expect(single.status).toBe(202);
+    expect(JSON.parse(single.body as string)).toEqual({ accepted: 1, stored: 1 });
+    expect(db.data.telemetryEvents).toHaveLength(1);
+    const stored = db.data.telemetryEvents[0];
+    expect(stored.sessionId).toBe('rs_anon_single1');
+    expect(stored.path).toBe('/');
+    expect(stored.referrer).toBe('https://news.ycombinator.com/item');
+    expect(stored.properties).toEqual({
+      route: '/',
+      note: 'reach me at [redacted-email]',
+    });
+
+    // Batch of events
+    const batch = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/events',
+        body: JSON.stringify({
+          events: [
+            {
+              name: 'landing_cta_click',
+              sessionId: 'rs_anon_single1',
+              path: '/',
+              properties: { cta: 'stitch_and_preview', repoCount: 3 },
+            },
+            {
+              name: 'workspace_launched',
+              sessionId: 'rs_anon_single1',
+              path: '/workspace',
+              properties: { presetId: 'framer', repoCount: 3 },
+            },
+          ],
+        }),
+      },
+      db
+    );
+    expect(batch.status).toBe(202);
+    expect(JSON.parse(batch.body as string)).toEqual({ accepted: 2, stored: 3 });
+
+    // Malformed JSON -> 400
+    const badJson = await dispatchApiRequest(
+      { method: 'POST', url: '/api/v1/events', body: '{not-valid-json' },
+      db
+    );
+    expect(badJson.status).toBe(400);
+
+    // Unknown event name -> 422
+    const badEvent = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/events',
+        body: JSON.stringify({ name: 'arbitrary_unlisted_event' }),
+      },
+      db
+    );
+    expect(badEvent.status).toBe(422);
+
+    // Invalid timestamp -> 422
+    const badTs = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/events',
+        body: JSON.stringify({ name: 'page_view', timestamp: 'not-a-date' }),
+      },
+      db
+    );
+    expect(badTs.status).toBe(422);
+
+    // Oversized batch (>50 events) -> 422
+    const tooMany = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/events',
+        body: JSON.stringify({
+          events: Array.from({ length: 51 }, () => ({ name: 'page_view', path: '/' })),
+        }),
+      },
+      db
+    );
+    expect(tooMany.status).toBe(422);
+
+    // Oversized properties (>4096 bytes) -> 422
+    const oversizedProps = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/events',
+        body: JSON.stringify({
+          name: 'page_view',
+          properties: { big: 'x'.repeat(5000) },
+        }),
+      },
+      db
+    );
+    expect(oversizedProps.status).toBe(422);
+  });
+
+  it('enforces per-IP rate limiting on POST /v1/events', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const ctx = { clientIp: '203.0.113.42', telemetryRateLimit: 2, telemetryRateWindowMs: 60_000 };
+
+    const r1 = await dispatchApiRequest(
+      { method: 'POST', url: '/api/v1/events', body: JSON.stringify({ name: 'page_view', path: '/' }) },
+      db,
+      ctx
+    );
+    const r2 = await dispatchApiRequest(
+      { method: 'POST', url: '/api/v1/events', body: JSON.stringify({ name: 'page_view', path: '/pricing' }) },
+      db,
+      ctx
+    );
+    const r3 = await dispatchApiRequest(
+      { method: 'POST', url: '/api/v1/events', body: JSON.stringify({ name: 'page_view', path: '/docs' }) },
+      db,
+      ctx
+    );
+
+    expect(r1.status).toBe(202);
+    expect(r2.status).toBe(202);
+    expect(r3.status).toBe(429);
+    expect(r3.headers['Retry-After']).toBeDefined();
+  });
+
+  it('caps stored telemetry events with a ring buffer and uses deferred markDirty() flushes', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-telemetry-db-'));
+    const filePath = path.join(tmpDir, 'db.json');
+    try {
+      const db = new RepoStitchDb({
+        filePath,
+        maxTelemetryEvents: 3,
+        flushIntervalMs: 60_000,
+      });
+      const renameSpy = vi.spyOn(fs.promises, 'rename');
+
+      for (let i = 1; i <= 5; i++) {
+        const res = await dispatchApiRequest(
+          {
+            method: 'POST',
+            url: '/api/v1/events',
+            body: JSON.stringify({
+              name: 'page_view',
+              sessionId: `rs_anon_${i}`,
+              path: `/step-${i}`,
+            }),
+          },
+          db
+        );
+        expect(res.status).toBe(202);
+      }
+
+      // Bounded ring buffer keeps only the latest 3 events
+      expect(db.data.telemetryEvents).toHaveLength(3);
+      expect(db.data.telemetryEvents.map((e: { path: string }) => e.path)).toEqual([
+        '/step-3',
+        '/step-4',
+        '/step-5',
+      ]);
+      // Deferred persistence via markDirty() — no immediate disk write
+      expect(db.dirty).toBe(true);
+      expect(renameSpy).not.toHaveBeenCalled();
+
+      await db.flush();
+      expect(db.dirty).toBe(false);
+      const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      expect(persisted.telemetryEvents).toHaveLength(3);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('records authoritative server-side funnel events and computes stage conversion metrics via GET /v1/metrics/funnel', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+
+    // 1. Unauthenticated metrics request -> 401
+    const unauth = await dispatchApiRequest({ method: 'GET', url: '/api/v1/metrics/funnel' }, db);
+    expect(unauth.status).toBe(401);
+
+    // 2. Owner logs in (also records server-side login_completed)
+    const ownerLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        headers: { 'X-RepoStitch-Session-Id': 'rs_sess_owner' },
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(ownerLogin.status).toBe(200);
+    const ownerToken = JSON.parse(ownerLogin.body as string).token;
+
+    // 3. Invite a regular member (lacks audit:read scope) and sign them up
+    await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+        body: JSON.stringify({ name: 'Linus', email: 'linus@acme.dev', role: 'member' }),
+      },
+      db
+    );
+    const memberSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        headers: { 'X-RepoStitch-Session-Id': 'rs_anon_s1' },
+        body: JSON.stringify({
+          name: 'Linus',
+          email: 'linus@acme.dev',
+          password: 'password123',
+          utm: { utm_source: 'github', utm_campaign: 'oss' },
+        }),
+      },
+      db
+    );
+    expect(memberSignup.status).toBe(201);
+    const memberToken = JSON.parse(memberSignup.body as string).token;
+
+    // Member cannot read funnel metrics -> 403
+    const forbidden = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/metrics/funnel',
+        headers: { Authorization: `Bearer ${memberToken}` },
+      },
+      db
+    );
+    expect(forbidden.status).toBe(403);
+
+    // 4. Seed client funnel journey across 2 sessions (s1 converts fully, s2 drops after workspace)
+    await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/events',
+        body: JSON.stringify({
+          events: [
+            {
+              name: 'page_view',
+              sessionId: 'rs_anon_s1',
+              path: '/',
+              utm: { utm_source: 'github', utm_campaign: 'oss' },
+            },
+            {
+              name: 'workspace_launched',
+              sessionId: 'rs_anon_s1',
+              path: '/workspace',
+              utm: { utm_source: 'github', utm_campaign: 'oss' },
+            },
+            {
+              name: 'pricing_plan_selected',
+              sessionId: 'rs_anon_s1',
+              path: '/pricing',
+              utm: { utm_source: 'github', utm_campaign: 'oss' },
+            },
+            {
+              name: 'page_view',
+              sessionId: 'rs_anon_s2',
+              path: '/',
+              utm: { utm_source: 'docs', utm_campaign: 'guides' },
+            },
+            {
+              name: 'workspace_launched',
+              sessionId: 'rs_anon_s2',
+              path: '/workspace',
+              utm: { utm_source: 'docs', utm_campaign: 'guides' },
+            },
+          ],
+        }),
+      },
+      db
+    );
+
+    // 5. Server-side project creation, org plan upgrade, and enterprise contact correlated with rs_anon_s1
+    const projRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: {
+          Authorization: `Bearer ${ownerToken}`,
+          'X-RepoStitch-Session-Id': 'rs_anon_s1',
+        },
+        body: JSON.stringify({
+          name: 'Funnel App',
+          description: 'Activated project',
+          repos: ['shadcn/ui'],
+          utm: { utm_source: 'github', utm_campaign: 'oss' },
+        }),
+      },
+      db
+    );
+    expect(projRes.status).toBe(201);
+
+    const orgRes = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers: {
+          Authorization: `Bearer ${ownerToken}`,
+          'X-RepoStitch-Session-Id': 'rs_anon_s1',
+        },
+        body: JSON.stringify({
+          plan: 'enterprise',
+          utm: { utm_source: 'github', utm_campaign: 'oss' },
+        }),
+      },
+      db
+    );
+    expect(orgRes.status).toBe(200);
+
+    const contactRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/contact',
+        headers: { 'X-RepoStitch-Session-Id': 'rs_anon_s1' },
+        body: JSON.stringify({
+          name: 'Linus',
+          email: 'linus@acme.dev',
+          company: 'Acme',
+          intent: 'enterprise',
+          message: 'Looking for SSO and self-hosting.',
+          utm: { utm_source: 'github', utm_campaign: 'oss' },
+        }),
+      },
+      db
+    );
+    expect(contactRes.status).toBe(201);
+
+    // Ensure contact event stripped PII
+    const contactEvt = db.data.telemetryEvents.find(
+      (e: { name: string }) => e.name === 'contact_submitted'
+    );
+    expect(contactEvt).toBeDefined();
+    expect(contactEvt.source).toBe('server');
+    expect(contactEvt.properties).toEqual({
+      intent: 'enterprise',
+      teamSize: '1-10',
+      hasCompany: true,
+    });
+
+    // 6. Query GET /v1/metrics/funnel as owner
+    const metricsRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/metrics/funnel?window=24h',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      },
+      db
+    );
+    expect(metricsRes.status).toBe(200);
+    const metrics = JSON.parse(metricsRes.body as string);
+
+    expect(metrics.totals.clientEvents).toBe(5);
+    expect(metrics.totals.serverEvents).toBe(5); // login, signup, project, org upgrade, contact
+    const stageMap = Object.fromEntries(
+      metrics.stages.map((s: { stage: string }) => [s.stage, s])
+    );
+    expect(stageMap.landing_visit.uniqueSessions).toBe(2);
+    expect(stageMap.workspace_launched.uniqueSessions).toBe(2);
+    expect(stageMap.workspace_launched.conversionFromPrevious).toBe(1);
+    expect(stageMap.pricing_selected.uniqueSessions).toBe(1);
+    expect(stageMap.pricing_selected.conversionFromPrevious).toBe(0.5);
+    expect(stageMap.signup_completed.uniqueSessions).toBe(1);
+    expect(stageMap.project_created.uniqueSessions).toBe(1);
+    expect(stageMap.billing_plan_upgraded.uniqueSessions).toBe(1);
+    expect(stageMap.contact_submitted.uniqueSessions).toBe(1);
+    expect(stageMap.contact_submitted.conversionFromStart).toBe(0.5);
+
+    // 7. Filter by utm_source=github
+    const filteredRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/metrics/funnel?utm_source=github',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      },
+      db
+    );
+    expect(filteredRes.status).toBe(200);
+    const filtered = JSON.parse(filteredRes.body as string);
+    expect(filtered.totals.uniqueSessions).toBe(1);
+    expect(filtered.utmBreakdown).toHaveLength(1);
+    expect(filtered.utmBreakdown[0].utm_source).toBe('github');
+    expect(filtered.utmBreakdown[0].signups).toBe(1);
+    expect(filtered.utmBreakdown[0].upgrades).toBe(1);
+    expect(filtered.utmBreakdown[0].contacts).toBe(1);
+  });
+});
+

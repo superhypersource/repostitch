@@ -13,6 +13,7 @@ import { Badge, Button, Container, Mono, SectionHeader } from '../design-system'
 import { Icon } from '../components/ui/Icon';
 import { useAuthStore } from '../auth/authStore';
 import { useOrgStore } from '../org/orgStore';
+import { TELEMETRY_EVENTS, trackEvent } from '../services/telemetry';
 import { FAQS, TESTIMONIALS } from '../business/content';
 import {
   annualSavingsPercent,
@@ -32,11 +33,24 @@ export function PricingPage() {
   const currentPlan = useOrgStore((s) => s.org.plan);
 
   const onSelect = (plan: Plan) => {
+    trackEvent(TELEMETRY_EVENTS.PRICING_PLAN_SELECTED, {
+      planId: plan.id,
+      billingCycle: cycle,
+      authenticated: Boolean(user),
+    });
     if (plan.id === 'enterprise') {
       navigate('/contact?intent=enterprise');
       return;
     }
     if (user) {
+      if (plan.id !== currentPlan) {
+        trackEvent(TELEMETRY_EVENTS.BILLING_PLAN_UPGRADED, {
+          fromPlan: currentPlan,
+          toPlan: plan.id,
+          billingCycle: cycle,
+          source: 'pricing_page',
+        });
+      }
       setPlan(plan.id);
       setBillingCycle(cycle);
       navigate('/settings?tab=billing');

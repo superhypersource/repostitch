@@ -15,6 +15,7 @@ import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
+import { TELEMETRY_EVENTS, trackEvent } from '../services/telemetry';
 import type { ViewMode } from '../types/repostitch';
 
 export function WorkspacePage() {
@@ -27,6 +28,7 @@ export function WorkspacePage() {
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreMenuListRef = useRef<HTMLDivElement>(null);
+  const trackedLaunchRef = useRef(false);
 
   const {
     projectTitle,
@@ -99,6 +101,17 @@ export function WorkspacePage() {
     ensureWorkspaceInitialized,
     bootWebContainer,
   ]);
+
+  useEffect(() => {
+    if (trackedLaunchRef.current) return;
+    trackedLaunchRef.current = true;
+    trackEvent(TELEMETRY_EVENTS.WORKSPACE_LAUNCHED, {
+      isEmbed,
+      presetId: designPresetId,
+      repoCount: workspaceRepos.length,
+      authenticated: Boolean(user),
+    });
+  }, [isEmbed, designPresetId, workspaceRepos.length, user]);
 
   useEffect(() => {
     if (isEmbed) {
@@ -192,6 +205,11 @@ export function WorkspacePage() {
         repoSlugs: slugs,
         presetId: designPresetId,
         status: 'live',
+      });
+      trackEvent(TELEMETRY_EVENTS.PROJECT_CREATED, {
+        source: 'workspace',
+        presetId: designPresetId,
+        repoCount: slugs.length,
       });
     }
     setSavedNotice(true);
