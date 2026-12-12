@@ -63,8 +63,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         )}
         <div
           className={cn(
-            'flex items-center gap-2 rounded bg-background/70 border transition-colors focus-within:ring-2 focus-within:ring-offset-0',
-            error ? 'border-error focus-within:ring-error/40' : 'border-outline focus-within:border-outline-strong focus-within:ring-primary/30',
+            'flex items-center gap-2 rounded-sm bg-background border transition-colors focus-within:ring-2 focus-within:ring-offset-0',
+            error ? 'border-error focus-within:ring-error/40' : 'border-outline-strong focus-within:border-primary focus-within:ring-primary/30',
             sizeStyles[controlSize],
             className
           )}

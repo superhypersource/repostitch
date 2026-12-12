@@ -31,6 +31,32 @@ function CloseIcon({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
+function SearchIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function SunIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MoonIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function SiteHeader() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -49,7 +75,12 @@ export function SiteHeader() {
   const { user, signOut } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isDark, setIsDark] = useState(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true
+  );
   const menuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const hasActiveAiKey =
     llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
@@ -72,6 +103,54 @@ export function SiteHeader() {
     return () => document.removeEventListener('mousedown', onClick);
   }, [menuOpen]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const toggleTheme = () => {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', nextDark);
+    }
+    try {
+      localStorage.setItem('repostitch-theme', nextDark ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) {
+      navigate('/templates');
+      return;
+    }
+    if (q.includes('/')) {
+      navigate('/workspace');
+      return;
+    }
+    navigate(`/templates?q=${encodeURIComponent(q)}`);
+    setSearchQuery('');
+  };
+
   const isHashLink = (to: string) => to.includes('#');
 
   const handleNav = (to: string) => {
@@ -87,69 +166,100 @@ export function SiteHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-outline bg-surface/85 backdrop-blur-md">
-      <Container className="h-16 flex items-center justify-between gap-gutter-md">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          aria-label="RepoStitch home"
-        >
-          <span className="w-8 h-8 rounded-lg bg-surface-elevated border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)] relative overflow-hidden">
-            <span className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/20 to-secondary/15" aria-hidden="true" />
-            <RepoStitchLogo size={18} />
-          </span>
-          <span className="font-headline text-title-md text-on-background tracking-tight font-bold">RepoStitch</span>
-        </Link>
+    <header className="sticky top-0 z-40 border-b border-hairline-soft bg-background/95 backdrop-blur-sm">
+      <Container className="h-[68px] flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-6 min-w-0">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
+            aria-label="RepoStitch home"
+          >
+            <span className="w-8 h-8 rounded-md bg-surface border border-outline-strong flex items-center justify-center text-on-background">
+              <RepoStitchLogo size={18} />
+            </span>
+            <span className="font-headline text-title-md text-on-background tracking-tight">RepoStitch</span>
+          </Link>
 
-        <nav aria-label="Primary" className="hidden lg:flex items-center gap-gutter-lg">
-          {NAV_LINKS.map((link) => {
-            const active =
-              !isHashLink(link.to) &&
-              (location.pathname === link.to || location.pathname.startsWith(`${link.to}/`));
-            return isHashLink(link.to) ? (
-              <a
-                key={link.label}
-                href={link.to}
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleNav(link.to);
-                }}
-                className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
-              >
-                {link.label}
-              </a>
-            ) : (
-              <Link
-                key={link.label}
-                to={link.to}
-                className={`font-label text-label-lg transition-colors whitespace-nowrap pb-0.5 ${
-                  active
-                    ? 'text-primary border-b-2 border-primary'
-                    : 'text-on-surface-muted hover:text-on-background'
-                }`}
-              >
-                {link.label}
-              </Link>
-            );
-          })}
-        </nav>
+          <nav aria-label="Primary" className="hidden lg:flex items-center gap-5">
+            {NAV_LINKS.map((link) => {
+              const active =
+                !isHashLink(link.to) &&
+                (location.pathname === link.to || location.pathname.startsWith(`${link.to}/`));
+              return isHashLink(link.to) ? (
+                <a
+                  key={link.label}
+                  href={link.to}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleNav(link.to);
+                  }}
+                  className="font-label text-label-md text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
+                >
+                  {link.label}
+                </a>
+              ) : (
+                <Link
+                  key={link.label}
+                  to={link.to}
+                  className={`font-label text-label-md transition-colors whitespace-nowrap py-1 ${
+                    active
+                      ? 'text-on-background border-b-2 border-rule-green'
+                      : 'text-on-surface-muted hover:text-on-background'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Search input with / kbd chip */}
+          <form onSubmit={handleSearchSubmit} className="hidden xl:flex items-center">
+            <div className="flex items-center gap-2 h-8 w-52 px-2.5 rounded-sm bg-surface-elevated border border-outline-strong focus-within:border-primary transition-colors">
+              <SearchIcon className="w-3.5 h-3.5 text-on-surface-muted shrink-0" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search templates or jump to repo"
+                placeholder="Search or jump to..."
+                className="flex-1 min-w-0 bg-transparent border-none p-0 text-[13px] font-body text-on-surface placeholder-on-surface-muted focus:ring-0 focus:outline-none"
+              />
+              <kbd className="inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-kbd bg-background border border-outline-strong font-mono text-[11px] text-on-surface-muted leading-none">
+                /
+              </kbd>
+            </div>
+          </form>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-elevated text-on-surface border border-outline-strong hover:border-on-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {isDark ? <SunIcon className="w-4 h-4" /> : <MoonIcon className="w-4 h-4" />}
+          </button>
+
           <button
             type="button"
             onClick={openGeminiModal}
             aria-label="Configure AI provider"
             title="Configure OpenRouter or Google Gemini API key"
-            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-on-surface border border-outline hover:border-secondary transition-colors"
+            className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-elevated text-on-surface border border-outline-strong hover:border-on-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`} aria-hidden="true" />
+            <span className={`w-2 h-2 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`} aria-hidden="true" />
           </button>
+
           <button
             type="button"
             onClick={openGitHubModal}
             aria-label={githubUser ? `Connected as @${githubUser.login}` : 'Connect GitHub'}
             title={githubUser ? `@${githubUser.login}` : 'Connect GitHub'}
-            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-on-surface border border-outline hover:border-primary transition-colors"
+            className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-elevated text-on-surface border border-outline-strong hover:border-on-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {githubUser ? (
               <img src={githubUser.avatarUrl} alt="" className="w-4 h-4 rounded-full" />
@@ -165,31 +275,31 @@ export function SiteHeader() {
                 onClick={() => setMenuOpen((v) => !v)}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                className="inline-flex items-center gap-2 px-2 py-1.5 rounded bg-surface border border-outline-strong hover:border-primary transition-colors"
+                className="inline-flex items-center gap-2 h-8 px-2 rounded-sm bg-surface-elevated border border-outline-strong hover:border-on-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center">
+                <span className="w-5 h-5 rounded-full bg-primary text-on-primary text-[11px] font-label flex items-center justify-center">
                   {user.name.slice(0, 1).toUpperCase()}
                 </span>
-                <span className="hidden sm:inline font-label text-label-md text-on-surface max-w-[100px] truncate">
+                <span className="hidden sm:inline font-label text-label-md text-on-background max-w-[100px] truncate">
                   {user.name}
                 </span>
               </button>
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-56 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-1.5"
+                  className="absolute right-0 mt-2 w-56 rounded bg-surface border border-outline-strong p-1.5"
                 >
                   <div className="px-2.5 py-2 border-b border-outline mb-1">
-                    <div className="font-label text-label-md text-on-surface truncate">{user.name}</div>
+                    <div className="font-label text-label-md text-on-background truncate">{user.name}</div>
                     <div className="font-mono text-[11px] text-on-surface-muted truncate">{user.email}</div>
                   </div>
-                  <Link role="menuitem" to="/dashboard" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
+                  <Link role="menuitem" to="/dashboard" className="block px-2.5 py-1.5 rounded-sm text-label-md text-on-surface hover:bg-surface-elevated">
                     Dashboard
                   </Link>
-                  <Link role="menuitem" to="/settings" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
+                  <Link role="menuitem" to="/settings" className="block px-2.5 py-1.5 rounded-sm text-label-md text-on-surface hover:bg-surface-elevated">
                     Settings
                   </Link>
-                  <Link role="menuitem" to="/settings?tab=billing" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
+                  <Link role="menuitem" to="/settings?tab=billing" className="block px-2.5 py-1.5 rounded-sm text-label-md text-on-surface hover:bg-surface-elevated">
                     Billing &amp; plan
                   </Link>
                   <button
@@ -200,7 +310,7 @@ export function SiteHeader() {
                       setMenuOpen(false);
                       navigate('/');
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-label-md text-error hover:bg-error/10"
+                    className="w-full text-left px-2.5 py-1.5 rounded-sm text-label-md text-error hover:bg-error/10"
                   >
                     Sign out
                   </button>
@@ -212,13 +322,9 @@ export function SiteHeader() {
               <Button variant="ghost" size="sm" onClick={() => navigate('/login')} className="hidden sm:inline-flex">
                 Sign in
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => navigate('/workspace')}
-                className="shadow-[0_0_20px_rgba(139,92,246,0.35)]"
-              >
-                Launch Canvas →
+              <Button variant="primary" size="sm" onClick={() => navigate('/workspace')}>
+                <span className="hidden sm:inline">Launch Canvas →</span>
+                <span className="sm:hidden">Canvas →</span>
               </Button>
             </>
           )}
@@ -228,7 +334,7 @@ export function SiteHeader() {
             onClick={() => setMobileOpen((v) => !v)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
-            className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-surface border border-outline text-on-surface"
+            className="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-elevated border border-outline-strong text-on-background"
           >
             {mobileOpen ? <CloseIcon /> : <MenuIcon />}
           </button>
@@ -236,7 +342,7 @@ export function SiteHeader() {
       </Container>
 
       {mobileOpen && (
-        <div className="lg:hidden border-t border-outline bg-background/95 backdrop-blur-md">
+        <div className="lg:hidden border-t border-outline bg-background">
           <Container className="py-3 grid grid-cols-2 gap-1.5">
             {NAV_LINKS.map((link) =>
               isHashLink(link.to) ? (
@@ -247,7 +353,7 @@ export function SiteHeader() {
                     e.preventDefault();
                     handleNav(link.to);
                   }}
-                  className="px-3 py-2 rounded text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
+                  className="px-3 py-2 rounded-sm text-label-lg text-on-surface-muted hover:text-on-background hover:bg-surface-elevated"
                 >
                   {link.label}
                 </a>
@@ -255,16 +361,13 @@ export function SiteHeader() {
                 <Link
                   key={link.label}
                   to={link.to}
-                  className="px-3 py-2 rounded text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
+                  className="px-3 py-2 rounded-sm text-label-lg text-on-surface-muted hover:text-on-background hover:bg-surface-elevated"
                 >
                   {link.label}
                 </Link>
               )
             )}
-            <Link to="/docs" className="px-3 py-2 rounded text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface">
-              Docs
-            </Link>
-            <Link to="/design" className="px-3 py-2 rounded text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface">
+            <Link to="/design" className="px-3 py-2 rounded-sm text-label-lg text-on-surface-muted hover:text-on-background hover:bg-surface-elevated">
               Design system
             </Link>
             <button
@@ -273,7 +376,7 @@ export function SiteHeader() {
                 setMobileOpen(false);
                 openGeminiModal();
               }}
-              className="px-3 py-2 rounded text-left text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
+              className="px-3 py-2 rounded-sm text-left text-label-lg text-on-surface-muted hover:text-on-background hover:bg-surface-elevated"
             >
               AI key {hasActiveAiKey ? '(Set)' : ''}
             </button>
@@ -283,7 +386,7 @@ export function SiteHeader() {
                 setMobileOpen(false);
                 openGitHubModal();
               }}
-              className="px-3 py-2 rounded text-left text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
+              className="px-3 py-2 rounded-sm text-left text-label-lg text-on-surface-muted hover:text-on-background hover:bg-surface-elevated"
             >
               {githubUser ? `@${githubUser.login}` : 'Connect GitHub'}
             </button>

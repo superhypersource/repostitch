@@ -3,8 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#8b5cf6" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#08872b" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('repostitch-theme');
+          if (saved === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
 
     <title>RepoStitch — Stitch Open-Source Repos into One Live Frontend</title>
     <meta
@@ -50,11 +62,11 @@
     />
     <meta name="twitter:image" content="https://superhypersource.github.io/repostitch/og.png" />
 
-    <!-- Fonts -->
+    <!-- Fonts: Mona Sans & Mona Sans Mono (with JetBrains Mono fallback) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Mona+Sans:wght@400;500;600&family=Mona+Sans+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
     <link

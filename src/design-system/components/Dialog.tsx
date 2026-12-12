@@ -164,7 +164,7 @@ export function Dialog({
         aria-labelledby={title ? titleId : undefined}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'relative w-full bg-surface border border-outline-strong rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)] flex flex-col max-h-[90vh] animate-[modalIn_250ms_cubic-bezier(0.2,0,0,1)]',
+          'relative w-full bg-surface border border-outline-strong rounded flex flex-col max-h-[90vh] animate-[modalIn_220ms_cubic-bezier(0.2,0,0,1)]',
           sizeStyles[size],
           className
         )}

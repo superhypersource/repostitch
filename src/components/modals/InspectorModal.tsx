@@ -150,7 +150,7 @@ export function InspectorModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="inspector-repo-title"
-        className="w-full max-w-[960px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] flex flex-col overflow-hidden"
+        className="w-full max-w-[960px] max-h-[92vh] rounded bg-surface border border-outline-strong flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
@@ -515,10 +515,10 @@ export function InspectorModal() {
                         <span className="font-mono text-[11px] text-secondary">Design Tokens</span>
                       </div>
                       <div className="grid grid-cols-4 gap-2 my-auto">
-                        <div className="h-10 rounded bg-background border border-outline" title="#09090B" />
-                        <div className="h-10 rounded bg-surface border border-outline-strong" title="#18181B" />
-                        <div className="h-10 rounded bg-primary" title="#8B5CF6" />
-                        <div className="h-10 rounded bg-secondary" title="#06B6D4" />
+                        <div className="h-10 rounded bg-background border border-outline" title="Canvas" />
+                        <div className="h-10 rounded bg-surface border border-outline-strong" title="Surface" />
+                        <div className="h-10 rounded bg-primary" title="GitHub Green #08872b" />
+                        <div className="h-10 rounded bg-secondary" title="Accent" />
                       </div>
                       <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
                     </div>
@@ -636,7 +636,7 @@ export function InspectorModal() {
                 runStitch();
                 closeInspector();
               }}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-sm bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Apply to Canvas
             </button>

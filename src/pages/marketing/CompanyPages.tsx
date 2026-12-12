@@ -88,7 +88,7 @@ export function CareersPage() {
         actions={
           <Link
             to="/contact?intent=careers"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+            className="inline-flex items-center justify-center gap-2 h-[43px] px-5 rounded-sm bg-primary text-on-primary font-label text-label-lg hover:brightness-110 transition-all"
           >
             Say hello <Icon name="arrowRight" className="w-4 h-4" />
           </Link>
@@ -246,7 +246,7 @@ export function BlogPostPage() {
           </div>
           <Link
             to="/workspace"
-            className="inline-flex items-center gap-2 rounded bg-gradient-to-r from-primary to-secondary px-4 py-2 font-label text-label-lg text-on-primary hover:opacity-90 transition-opacity"
+            className="inline-flex items-center gap-2 rounded-sm bg-primary px-4 py-2 font-label text-label-lg text-on-primary hover:brightness-110 transition-all"
           >
             Open the canvas <Icon name="arrowRight" className="w-4 h-4" />
           </Link>

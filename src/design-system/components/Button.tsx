@@ -36,17 +36,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const baseStyles = 'inline-flex items-center justify-center gap-1.5 font-label transition-all duration-[150ms] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50 disabled:cursor-not-allowed';
 
 const variantStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-gradient-to-r from-primary to-secondary text-on-primary border-none hover:opacity-90 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]',
-  secondary: 'bg-surface-elevated text-on-surface border border-outline-strong hover:border-secondary hover:bg-surface focus-visible:ring-secondary',
-  outline: 'bg-surface-elevated text-on-surface border border-outline-strong hover:border-primary hover:bg-surface focus-visible:ring-primary',
-  ghost: 'bg-transparent text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:ring-outline-strong',
+  primary: 'bg-primary text-on-primary border border-transparent hover:brightness-110 focus-visible:ring-primary',
+  secondary: 'bg-surface-elevated text-on-background border border-outline-strong hover:border-on-surface-muted focus-visible:ring-primary',
+  outline: 'bg-transparent text-on-background border border-outline-strong hover:bg-surface-elevated focus-visible:ring-primary',
+  ghost: 'bg-transparent text-on-surface-muted hover:text-on-background hover:bg-surface-elevated focus-visible:ring-outline-strong',
   danger: 'bg-surface-elevated text-error border border-error/50 hover:border-error hover:bg-error/10 focus-visible:ring-error',
 };
 
 const sizeStyles: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 rounded text-label-md gap-1',
-  md: 'px-4 py-2 rounded text-label-lg gap-1.5',
-  lg: 'px-5 py-2.5 rounded text-label-lg gap-2',
+  sm: 'h-8 px-3 rounded-sm text-label-md gap-1',
+  md: 'h-[38px] px-4 rounded-sm text-label-lg gap-1.5',
+  lg: 'h-[43px] px-5 rounded-sm text-label-lg gap-2',
 };
 
 const iconSize: Record<ButtonSize, string> = {

@@ -62,7 +62,7 @@ export function PricingPage() {
                 onClick={() => setCycle(c)}
                 aria-pressed={cycle === c}
                 className={`px-4 py-1.5 rounded-full font-label text-label-md capitalize transition-colors ${
-                  cycle === c ? 'bg-gradient-to-r from-primary to-secondary text-on-primary' : 'text-on-surface-muted hover:text-on-surface'
+                  cycle === c ? 'bg-primary text-on-primary' : 'text-on-surface-muted hover:text-on-background'
                 }`}
               >
                 {c}

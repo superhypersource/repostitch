@@ -15,14 +15,10 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
   return (
     <div className="min-h-screen relative overflow-x-clip dot-grid-bg bg-background text-on-background flex flex-col">
       <SkipLink />
-      <div
-        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[320px] rounded-full bg-primary/15 blur-[120px]"
-        aria-hidden="true"
-      />
-      <header className="relative z-10">
-        <Container className="h-16 flex items-center justify-between">
+      <header className="relative z-10 border-b border-hairline-soft bg-background/95">
+        <Container className="h-[68px] flex items-center justify-between">
           <Link to="/" className="inline-flex items-center gap-2.5" aria-label="RepoStitch home">
-            <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]">
+            <span className="w-8 h-8 rounded-md bg-surface border border-outline-strong flex items-center justify-center text-on-background">
               <RepoStitchLogo size={18} />
             </span>
             <span className="font-headline text-title-md text-on-background tracking-tight">RepoStitch</span>
@@ -75,7 +71,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
                 “We replaced a week of scaffolding with an afternoon of stitching.”
               </p>
               <div className="mt-2 flex items-center gap-2">
-                <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center" aria-hidden="true">
+                <span className="w-7 h-7 rounded-full bg-primary text-on-primary text-[11px] font-label flex items-center justify-center" aria-hidden="true">
                   M
                 </span>
                 <Mono className="text-[11px]">Maya Chen · Staff Engineer, Acme Labs</Mono>

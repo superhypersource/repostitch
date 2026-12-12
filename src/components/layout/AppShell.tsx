@@ -63,7 +63,7 @@ function UsageBar({ label, used, limit }: { label: string; used: number; limit: 
       </div>
       <div className="h-1.5 rounded-full bg-surface-elevated overflow-hidden">
         <div
-          className="h-full rounded-full bg-gradient-to-r from-primary to-secondary"
+          className="h-full rounded-full bg-primary"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -115,7 +115,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
       <SiteHeader />
       <div className="mx-auto w-full max-w-[1440px] px-gutter-md lg:px-gutter-lg flex gap-6">
         {/* Sidebar */}
-        <aside className="hidden lg:flex flex-col w-60 shrink-0 sticky top-[65px] h-[calc(100vh-65px)] overflow-hidden">
+        <aside className="hidden lg:flex flex-col w-60 shrink-0 sticky top-[69px] h-[calc(100vh-69px)] overflow-hidden border-r border-outline pr-4">
           <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1">
             <nav aria-label="Workspace" className="flex flex-col gap-0.5">
               <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
@@ -172,7 +172,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             </div>
 
             <div className="flex items-center gap-2 min-w-0 px-0.5">
-              <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-full bg-primary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
                 {user?.name?.slice(0, 1).toUpperCase() ?? 'U'}
               </span>
               <div className="min-w-0">
