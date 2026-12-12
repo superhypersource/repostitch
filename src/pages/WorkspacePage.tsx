@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { RepoStitchLogo } from '../components/Logo';
+import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
@@ -24,6 +24,10 @@ export function WorkspacePage() {
   const { projects, createProject, updateProject } = useOrgStore();
   const [savedNotice, setSavedNotice] = useState(false);
   const [limitError, setLimitError] = useState<string | null>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const moreMenuListRef = useRef<HTMLDivElement>(null);
 
   const {
     projectTitle,
@@ -103,6 +107,72 @@ export function WorkspacePage() {
     }
   }, [isEmbed, setViewMode]);
 
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMoreMenuOpen(false);
+        moreButtonRef.current?.focus();
+      }
+    };
+
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setMoreMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    mediaQuery.addEventListener('change', handleMediaChange);
+
+    const firstItem = moreMenuListRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
+    firstItem?.focus();
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      mediaQuery.removeEventListener('change', handleMediaChange);
+    };
+  }, [moreMenuOpen]);
+
+  const handleMoreMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      moreMenuListRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
+    );
+    if (items.length === 0) return;
+
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(currentIndex + 1) % items.length]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(currentIndex - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  };
+
+  const runMoreAction = (action: () => void) => {
+    setMoreMenuOpen(false);
+    moreButtonRef.current?.focus();
+    action();
+  };
+
   const handleSaveToDashboard = () => {
     const slugs = workspaceRepos.map((r) => r.slug);
     const targetSlug = slugify(projectTitle);
@@ -145,60 +215,266 @@ export function WorkspacePage() {
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-background text-on-background">
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
-      {/* Top Toolbar (48px height) */}
-      <header className="h-12 shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-gutter-md flex items-center justify-between gap-gutter-md z-30">
-        {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
-        <div className="flex items-center gap-gutter-sm min-w-0">
-          <Link
-            to="/"
-            aria-label="RepoStitch Home"
-            className="w-7 h-7 rounded bg-surface border border-outline-strong flex items-center justify-center shrink-0 hover:border-primary transition-colors duration-state-change ease-state-change"
-          >
-            <RepoStitchLogo size={16} />
-          </Link>
+      {/* Top Toolbar (two-row on mobile/tablet, 48px single-row on desktop >= 1024px) */}
+      <header className="shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 py-2.5 lg:px-gutter-md lg:py-0 lg:h-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-gutter-md z-30">
+        {/* Row 1 on mobile/tablet; flattened into header flex row on lg+ */}
+        <div className="flex items-center justify-between gap-2 min-w-0 lg:contents">
+          {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
+          <div className="flex items-center gap-2 lg:gap-gutter-sm min-w-0 flex-1 lg:flex-initial lg:order-1">
+            <Link
+              to="/"
+              aria-label="RepoStitch Home"
+              className="w-9 h-9 lg:w-7 lg:h-7 rounded bg-surface border border-outline-strong flex items-center justify-center shrink-0 hover:border-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <RepoStitchLogo size={16} />
+            </Link>
 
-          <input
-            type="text"
-            value={projectTitle}
-            onChange={(e) => setProjectTitle(e.target.value)}
-            aria-label="Project title"
-            className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-2 py-1 font-label text-label-lg text-on-background focus:outline-none focus:ring-0 w-44 sm:w-48 truncate"
-          />
-
-          <span
-            role="status"
-            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface shrink-0"
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                webContainerStatus === 'booting'
-                  ? 'bg-warning animate-pulse'
-                  : webContainerStatus === 'error'
-                    ? 'bg-error'
-                    : 'bg-success'
-              }`}
-              aria-hidden="true"
+            <input
+              type="text"
+              value={projectTitle}
+              onChange={(e) => setProjectTitle(e.target.value)}
+              aria-label="Project title"
+              className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:outline-none focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48 truncate"
             />
-            <span>
-              Sandbox:{' '}
-              {webContainerPhase === 'installing'
-                ? 'Installing'
-                : webContainerPhase === 'stitching'
-                  ? 'Stitching'
-                  : webContainerStatus === 'booting'
-                    ? 'Booting'
+
+            <span
+              role="status"
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface shrink-0"
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  webContainerStatus === 'booting'
+                    ? 'bg-warning animate-pulse'
                     : webContainerStatus === 'error'
-                      ? 'Instant Mode'
-                      : 'Ready'}
+                      ? 'bg-error'
+                      : 'bg-success'
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                Sandbox:{' '}
+                {webContainerPhase === 'installing'
+                  ? 'Installing'
+                  : webContainerPhase === 'stitching'
+                    ? 'Stitching'
+                    : webContainerStatus === 'booting'
+                      ? 'Booting'
+                      : webContainerStatus === 'error'
+                        ? 'Instant Mode'
+                        : 'Ready'}
+              </span>
             </span>
-          </span>
+          </div>
+
+          {/* Right: Primary Auto-Stitch CTA, Desktop Secondary Actions, Mobile More Overflow Menu */}
+          <div className="flex items-center gap-1.5 lg:gap-gutter-sm shrink-0 lg:order-3">
+            <button
+              type="button"
+              onClick={openGeminiModal}
+              title="Configure Gemini or OpenRouter (Nemotron) API Key"
+              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
+                aria-hidden="true"
+              />
+              <span>{llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openBriefModal}
+              title="Define Product Goal, Screens & Model Brief"
+              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                tune
+              </span>
+              <span>Brief</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isSynthesizing || isGeneratingDesign}
+              onClick={() => void autoStitch()}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                auto_awesome
+              </span>
+              <span>
+                {isSynthesizing || isGeneratingDesign ? (
+                  'Designing...'
+                ) : (
+                  <>
+                    Auto-Stitch<span className="sr-only sm:not-sr-only"> UI</span>
+                  </>
+                )}
+              </span>
+            </button>
+
+            {user && (
+              <button
+                type="button"
+                onClick={handleSaveToDashboard}
+                title="Save stitch to your Dashboard projects"
+                className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+              >
+                <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
+                  {savedNotice ? 'check' : 'bookmark_add'}
+                </span>
+                <span>{savedNotice ? 'Saved' : 'Save'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={openExportModal}
+              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
+                ios_share
+              </span>
+              <span>Share / Export</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openGitHubModal}
+              aria-label={githubUser ? `GitHub: @${githubUser.login}` : 'Connect GitHub'}
+              title={githubUser ? `Connected as @${githubUser.login}` : 'Connect GitHub PAT'}
+              className="hidden lg:flex w-7 h-7 rounded-full bg-surface-elevated border border-outline-strong items-center justify-center font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-state-change overflow-hidden"
+            >
+              {githubUser ? (
+                <img
+                  src={githubUser.avatarUrl}
+                  alt={githubUser.login}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                'AK'
+              )}
+            </button>
+
+            {/* Mobile/Tablet Overflow Menu */}
+            <div className="relative lg:hidden" ref={moreMenuRef}>
+              <button
+                ref={moreButtonRef}
+                type="button"
+                onClick={() => setMoreMenuOpen((open) => !open)}
+                aria-label="More workspace actions"
+                aria-haspopup="menu"
+                aria-expanded={moreMenuOpen}
+                aria-controls="workspace-more-menu"
+                title="More workspace actions"
+                className="w-9 h-9 shrink-0 rounded bg-surface-muted hover:bg-surface-elevated border border-outline-strong flex items-center justify-center text-on-surface-muted hover:text-on-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="5" r="1.75" />
+                  <circle cx="12" cy="12" r="1.75" />
+                  <circle cx="12" cy="19" r="1.75" />
+                </svg>
+              </button>
+
+              {moreMenuOpen && (
+                <div
+                  id="workspace-more-menu"
+                  ref={moreMenuListRef}
+                  role="menu"
+                  aria-label="Workspace actions"
+                  onKeyDown={handleMoreMenuKeyDown}
+                  className="absolute right-0 mt-2 w-60 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-1.5 z-50 flex flex-col gap-0.5"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMoreAction(openGeminiModal)}
+                    className="w-full min-h-[36px] flex items-center justify-between gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[11px] text-on-surface-muted shrink-0">
+                      {hasActiveAiKey ? 'Active' : 'API Key'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMoreAction(openBriefModal)}
+                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+                      tune
+                    </span>
+                    <span>Brief</span>
+                  </button>
+
+                  {user && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => runMoreAction(handleSaveToDashboard)}
+                      className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+                        {savedNotice ? 'check' : 'bookmark_add'}
+                      </span>
+                      <span>{savedNotice ? 'Saved' : 'Save'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMoreAction(openExportModal)}
+                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
+                      ios_share
+                    </span>
+                    <span>Share / Export</span>
+                  </button>
+
+                  <div className="my-1 border-t border-outline" role="separator" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMoreAction(openGitHubModal)}
+                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                  >
+                    {githubUser ? (
+                      <img
+                        src={githubUser.avatarUrl}
+                        alt=""
+                        className="w-4 h-4 rounded-full object-cover shrink-0"
+                      />
+                    ) : (
+                      <GitHubIcon className="w-4 h-4 text-on-surface-muted shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {githubUser ? `GitHub (@${githubUser.login})` : 'Connect GitHub'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Center: View Mode Segmented Control */}
+        {/* Row 2 on mobile/tablet; centered in single-row header on lg+ */}
         <div
           role="tablist"
           aria-label="Workspace view mode"
-          className="flex items-center p-0.5 rounded bg-surface border border-outline shrink-0"
+          className="w-full grid grid-cols-3 lg:w-auto lg:flex lg:items-center p-0.5 rounded bg-surface-muted lg:bg-surface border border-outline shrink-0 lg:order-2"
         >
           {viewTabs.map((tab) => {
             const active = viewMode === tab.key;
@@ -209,103 +485,16 @@ export function WorkspacePage() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setViewMode(tab.key)}
-                className={`px-2.5 py-1 rounded-sm font-label text-label-md transition-colors duration-state-change ease-state-change ${
+                className={`min-h-[36px] lg:min-h-0 px-2.5 py-1.5 lg:py-1 rounded-sm font-label text-[12px] lg:text-label-md text-center transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                    : 'text-on-surface-muted hover:text-on-surface'
+                    ? 'bg-surface-elevated text-on-surface border border-outline-strong shadow-sm'
+                    : 'text-on-surface-muted hover:text-on-surface border border-transparent'
                 }`}
               >
                 {tab.label}
               </button>
             );
           })}
-        </div>
-
-        {/* Right: AI Provider Key, Product Brief, Auto-Stitch UI, Share / Export, GitHub Avatar */}
-        <div className="flex items-center gap-gutter-sm shrink-0">
-          <button
-            type="button"
-            onClick={openGeminiModal}
-            title="Configure Gemini or OpenRouter (Nemotron) API Key"
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
-              aria-hidden="true"
-            />
-            <span className="hidden md:inline">
-              {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openBriefModal}
-            title="Define Product Goal, Screens & Model Brief"
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
-          >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              tune
-            </span>
-            <span className="hidden md:inline">Brief</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={isSynthesizing || isGeneratingDesign}
-            onClick={() => void autoStitch()}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              auto_awesome
-            </span>
-            <span className="hidden sm:inline">
-              {isSynthesizing || isGeneratingDesign ? 'Designing...' : 'Auto-Stitch UI'}
-            </span>
-          </button>
-
-          {user && (
-            <button
-              type="button"
-              onClick={handleSaveToDashboard}
-              title="Save stitch to your Dashboard projects"
-              className="hidden sm:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
-            >
-              <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
-                {savedNotice ? 'check' : 'bookmark_add'}
-              </span>
-              <span className="hidden lg:inline">{savedNotice ? 'Saved' : 'Save'}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={openExportModal}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
-              ios_share
-            </span>
-            <span className="hidden sm:inline">Share / Export</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openGitHubModal}
-            aria-label={githubUser ? `GitHub: @${githubUser.login}` : 'Connect GitHub'}
-            title={githubUser ? `Connected as @${githubUser.login}` : 'Connect GitHub PAT'}
-            className="w-7 h-7 rounded-full bg-surface-elevated border border-outline-strong flex items-center justify-center font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-state-change overflow-hidden"
-          >
-            {githubUser ? (
-              <img
-                src={githubUser.avatarUrl}
-                alt={githubUser.login}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              'AK'
-            )}
-          </button>
         </div>
       </header>
 

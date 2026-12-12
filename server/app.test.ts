@@ -9,6 +9,8 @@ import {
   createRequestListener,
   dispatchApiRequest,
   emitWebhookEvent,
+  escapeHtml,
+  generateStitchZipFiles,
   isBlockedIp,
   validateWebhookTarget,
 } from './app.mjs';
@@ -1504,6 +1506,125 @@ describe('Billing checkout, webhooks, receipts, and server-enforced plan limits'
     expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
     expect(pdfText).toContain(latestId);
     expect(pdfText.trim().endsWith('%%EOF')).toBe(true);
+  });
+});
+
+describe('Export ZIP HTML escaping and JSX serialization', () => {
+  async function loginDemo(db: RepoStitchDb) {
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    return { Authorization: `Bearer ${token}` };
+  }
+
+  it('escapes HTML breakout payloads in index.html and serializes JSX constants in src/App.tsx via export API', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    const maliciousName = 'Demo</title><meta name="canary" content="injected">';
+    const maliciousPreset = "framer {'JSX_MARKER'}";
+
+    const created = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: maliciousName,
+          repos: ['shadcn/ui'],
+          preset: 'framer',
+        }),
+      },
+      db
+    );
+    expect(created.status).toBe(201);
+    const projectId = JSON.parse(created.body as string).data.id;
+
+    const stitch = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({
+          preset: maliciousPreset,
+          repos: ['shadcn/ui'],
+        }),
+      },
+      db
+    );
+    expect(stitch.status).toBe(201);
+    const build = JSON.parse(stitch.body as string);
+
+    const exported = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: `/api/v1/builds/${build.id}/export`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(exported.status).toBe(200);
+
+    const zip = await JSZip.loadAsync(exported.body as Buffer);
+    const indexHtml = await zip.file('index.html')!.async('string');
+    const appTsx = await zip.file('src/App.tsx')!.async('string');
+
+    // index.html must escape HTML tag breakout characters
+    expect(indexHtml).not.toContain('</title><meta name="canary" content="injected">');
+    expect(indexHtml).toContain(
+      '<title>Demo&lt;/title&gt;&lt;meta name=&quot;canary&quot; content=&quot;injected&quot;&gt;</title>'
+    );
+
+    // src/App.tsx must serialize values into JS constants and render via JSX identifiers
+    expect(appTsx).not.toContain("Preset: framer {'JSX_MARKER'}");
+    expect(appTsx).not.toContain('</title><meta');
+    expect(appTsx).toContain(
+      'const title = "Demo\\u003c/title\\u003e\\u003cmeta name=\\"canary\\" content=\\"injected\\"\\u003e";'
+    );
+    expect(appTsx).toContain(`const preset = ${JSON.stringify(maliciousPreset)};`);
+    expect(appTsx).toContain(`const buildId = ${JSON.stringify(build.id)};`);
+    expect(appTsx).toContain('>{title}</h1>');
+    expect(appTsx).toContain('>Preset: {preset} · Build {buildId}</p>');
+  });
+
+  it('handles null, undefined, non-string metadata and preserves Unicode, quotes, and ampersands without double-escaping in JSX', () => {
+    expect(escapeHtml(null)).toBe('');
+    expect(escapeHtml(undefined)).toBe('');
+    expect(escapeHtml(12345)).toBe('12345');
+    expect(escapeHtml(`A & B < "C" 'D'`)).toBe('A &amp; B &lt; &quot;C&quot; &#39;D&#39;');
+
+    // Null/undefined/non-string coercion fallback
+    const fallbackFiles = generateStitchZipFiles(
+      { id: 'proj_null', name: null, presetId: undefined, repoSlugs: null },
+      { id: 42, preset: null, repos: [] }
+    );
+    const fallbackHtml = fallbackFiles.find((f) => f.path === 'index.html')!.content;
+    const fallbackApp = fallbackFiles.find((f) => f.path === 'src/App.tsx')!.content;
+    expect(fallbackHtml).toContain('<title>RepoStitch App</title>');
+    expect(fallbackApp).toContain('const title = "RepoStitch App";');
+    expect(fallbackApp).toContain('const preset = "framer";');
+    expect(fallbackApp).toContain('const buildId = "42";');
+
+    // Legitimate Unicode, quotes, and ampersands
+    const unicodeName = `Café & "Studio" '26 — 🚀`;
+    const unicodeFiles = generateStitchZipFiles(
+      { id: 'proj_uni', name: unicodeName, presetId: 'obsidian', repoSlugs: ['shadcn/ui'] },
+      { id: 'bld_uni', preset: 'obsidian', repos: ['shadcn/ui'] }
+    );
+    const unicodeHtml = unicodeFiles.find((f) => f.path === 'index.html')!.content;
+    const unicodeApp = unicodeFiles.find((f) => f.path === 'src/App.tsx')!.content;
+
+    expect(unicodeHtml).toContain('<title>Café &amp; &quot;Studio&quot; &#39;26 — 🚀</title>');
+    expect(unicodeApp).toContain(`const title = ${JSON.stringify(unicodeName)};`);
+    expect(unicodeApp).not.toContain('&amp;');
+    expect(unicodeApp).not.toContain('&quot;');
+    expect(unicodeApp).not.toContain('&#39;');
   });
 });
 
