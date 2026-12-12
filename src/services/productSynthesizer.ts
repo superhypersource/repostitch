@@ -775,7 +775,7 @@ export async function synthesizeProductBlueprint(params: {
     'architect',
     'Architect',
     'done',
-    `Locked 4-Zone Architecture + ${contract.name} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`
+    `Locked App Architecture + ${contract.name.replace(/\s*OpenDesign\s+Contract$/i, ' Style Guide')} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`
   );
 
   // STAGE 3: INVENTOR
@@ -891,7 +891,7 @@ Return ONLY valid JSON matching this exact schema:
 
   recordStep(
     'inventor',
-    'Inventor',
+    'Builder',
     synthesisError ? 'retake' : 'done',
     synthesisError
       ? `LLM call failed (${synthesisError}) — used Local Project Architect for "${draftBlueprint.productName}"`
@@ -911,7 +911,7 @@ Return ONLY valid JSON matching this exact schema:
     maxIterations,
     timeoutMs,
     signal,
-    agentName: 'Tom/Jerry Retaker',
+    agentName: 'Reviewer',
     initialMessages,
     evaluate: (bp) => evaluateBlueprintRubric(bp, contexts),
     repairWithLlm:

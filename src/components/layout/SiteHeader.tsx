@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { useAuthStore } from '../../auth/authStore';
+import { getAiProviderLabel, HEADER_COPY } from '../../content/uiCopy';
 import { Button, Container } from '../../design-system';
+import { AccountAvatarControl } from './AccountAvatarControl';
+import { AiProviderButton } from './AiProviderButton';
 
 const NAV_LINKS = [
   { label: 'Product', to: '/#preview' },
@@ -46,13 +49,12 @@ export function SiteHeader() {
         hydrateGitHubSession: s.hydrateGitHubSession,
       }))
     );
-  const { user, signOut } = useAuthStore();
+  const user = useAuthStore((s) => s.user);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const hasActiveAiKey =
     llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
+  const aiProviderLabel = getAiProviderLabel(llmProvider, hasActiveAiKey);
 
   useEffect(() => {
     void hydrateGitHubSession();
@@ -60,17 +62,7 @@ export function SiteHeader() {
 
   useEffect(() => {
     setMobileOpen(false);
-    setMenuOpen(false);
   }, [location.pathname]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [menuOpen]);
 
   const isHashLink = (to: string) => to.includes('#');
 
@@ -135,78 +127,29 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={openGeminiModal}
-            aria-label="Configure AI provider"
-            title="Configure OpenRouter or Google Gemini API key"
-            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-on-surface border border-outline hover:border-secondary transition-colors"
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`} aria-hidden="true" />
-          </button>
+          <AiProviderButton variant="global" />
           <button
             type="button"
             onClick={openGitHubModal}
-            aria-label={githubUser ? `Connected as @${githubUser.login}` : 'Connect GitHub'}
-            title={githubUser ? `@${githubUser.login}` : 'Connect GitHub'}
-            className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded bg-surface text-on-surface border border-outline hover:border-primary transition-colors"
+            aria-label={githubUser ? `Connected as @${githubUser.login}` : HEADER_COPY.connectGitHub}
+            title={githubUser ? `@${githubUser.login}` : HEADER_COPY.connectGitHub}
+            className="hidden sm:inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md whitespace-nowrap hover:border-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {githubUser ? (
-              <img src={githubUser.avatarUrl} alt="" className="w-4 h-4 rounded-full" />
+              <>
+                <img src={githubUser.avatarUrl} alt="" className="w-4 h-4 rounded-full shrink-0" />
+                <span className="max-w-[96px] truncate">@{githubUser.login}</span>
+              </>
             ) : (
-              <GitHubIcon className="w-4 h-4" />
+              <>
+                <GitHubIcon className="w-4 h-4 shrink-0" />
+                <span>{HEADER_COPY.githubShort}</span>
+              </>
             )}
           </button>
 
           {user ? (
-            <div className="relative" ref={menuRef}>
-              <button
-                type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                className="inline-flex items-center gap-2 px-2 py-1.5 rounded bg-surface border border-outline-strong hover:border-primary transition-colors"
-              >
-                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center">
-                  {user.name.slice(0, 1).toUpperCase()}
-                </span>
-                <span className="hidden sm:inline font-label text-label-md text-on-surface max-w-[100px] truncate">
-                  {user.name}
-                </span>
-              </button>
-              {menuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 mt-2 w-56 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-1.5"
-                >
-                  <div className="px-2.5 py-2 border-b border-outline mb-1">
-                    <div className="font-label text-label-md text-on-surface truncate">{user.name}</div>
-                    <div className="font-mono text-[11px] text-on-surface-muted truncate">{user.email}</div>
-                  </div>
-                  <Link role="menuitem" to="/dashboard" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
-                    Dashboard
-                  </Link>
-                  <Link role="menuitem" to="/settings" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
-                    Settings
-                  </Link>
-                  <Link role="menuitem" to="/settings?tab=billing" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
-                    Billing &amp; plan
-                  </Link>
-                  <button
-                    role="menuitem"
-                    type="button"
-                    onClick={() => {
-                      signOut();
-                      setMenuOpen(false);
-                      navigate('/');
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-label-md text-error hover:bg-error/10"
-                  >
-                    Sign out
-                  </button>
-                </div>
-              )}
-            </div>
+            <AccountAvatarControl variant="global" />
           ) : (
             <>
               <Button variant="ghost" size="sm" onClick={() => navigate('/login')} className="hidden sm:inline-flex">
@@ -275,7 +218,7 @@ export function SiteHeader() {
               }}
               className="px-3 py-2 rounded text-left text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
             >
-              AI key {hasActiveAiKey ? '(Set)' : ''}
+              {aiProviderLabel}
             </button>
             <button
               type="button"

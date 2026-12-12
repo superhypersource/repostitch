@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
+import { AccountAvatarControl } from '../components/layout/AccountAvatarControl';
+import { AiProviderButton } from '../components/layout/AiProviderButton';
+import { getAiProviderLabel } from '../content/uiCopy';
 import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
@@ -38,13 +41,13 @@ export function WorkspacePage() {
     setViewMode,
     webContainerStatus,
     webContainerPhase,
-    githubUser,
-    geminiApiKey,
-    openRouterApiKey,
-    llmProvider,
     isSynthesizing,
     isGeneratingDesign,
     autoStitch,
+    geminiApiKey,
+    openRouterApiKey,
+    llmProvider,
+    githubUser,
     openExportModal,
     openGitHubModal,
     openGeminiModal,
@@ -64,13 +67,13 @@ export function WorkspacePage() {
       setViewMode: s.setViewMode,
       webContainerStatus: s.webContainerStatus,
       webContainerPhase: s.webContainerPhase,
-      githubUser: s.githubUser,
-      geminiApiKey: s.geminiApiKey,
-      openRouterApiKey: s.openRouterApiKey,
-      llmProvider: s.llmProvider,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
       autoStitch: s.autoStitch,
+      geminiApiKey: s.geminiApiKey,
+      openRouterApiKey: s.openRouterApiKey,
+      llmProvider: s.llmProvider,
+      githubUser: s.githubUser,
       openExportModal: s.openExportModal,
       openGitHubModal: s.openGitHubModal,
       openGeminiModal: s.openGeminiModal,
@@ -227,7 +230,7 @@ export function WorkspacePage() {
               value={projectTitle}
               onChange={(e) => setProjectTitle(e.target.value)}
               aria-label="Project title"
-              className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:outline-none focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48 truncate"
+              className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:outline-none focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-36 xl:w-40 truncate"
             />
 
             <span
@@ -261,18 +264,9 @@ export function WorkspacePage() {
 
           {/* Right: Primary Auto-Stitch CTA, Desktop Secondary Actions, Mobile More Overflow Menu */}
           <div className="flex items-center gap-1.5 lg:gap-gutter-sm shrink-0 lg:order-3">
-            <button
-              type="button"
-              onClick={openGeminiModal}
-              title="Configure Gemini or OpenRouter (Nemotron) API Key"
-              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
-                aria-hidden="true"
-              />
-              <span>{llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}</span>
-            </button>
+            <div className="hidden lg:inline-flex">
+              <AiProviderButton variant="workspace" />
+            </div>
 
             <button
               type="button"
@@ -331,23 +325,9 @@ export function WorkspacePage() {
               <span>Share / Export</span>
             </button>
 
-            <button
-              type="button"
-              onClick={openGitHubModal}
-              aria-label={githubUser ? `GitHub: @${githubUser.login}` : 'Connect GitHub'}
-              title={githubUser ? `Connected as @${githubUser.login}` : 'Connect GitHub PAT'}
-              className="hidden lg:flex w-7 h-7 rounded-full bg-surface-elevated border border-outline-strong items-center justify-center font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-state-change overflow-hidden"
-            >
-              {githubUser ? (
-                <img
-                  src={githubUser.avatarUrl}
-                  alt={githubUser.login}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                'AK'
-              )}
-            </button>
+            <div className="hidden lg:inline-flex">
+              <AccountAvatarControl variant="workspace" />
+            </div>
 
             {/* Mobile/Tablet Overflow Menu */}
             <div className="relative lg:hidden" ref={moreMenuRef}>
@@ -390,7 +370,7 @@ export function WorkspacePage() {
                         aria-hidden="true"
                       />
                       <span className="truncate">
-                        {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
+                        {getAiProviderLabel(llmProvider, hasActiveAiKey)}
                       </span>
                     </span>
                     <span className="font-mono text-[11px] text-on-surface-muted shrink-0">
