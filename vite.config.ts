@@ -63,10 +63,19 @@ export default defineConfig({
     chunkSizeWarningLimit: 550,
     rollupOptions: {
       output: {
-        manualChunks: {
+        manualChunks(id) {
           // Stable vendor chunks improve long-term caching across deploys.
-          'react-vendor': ['react', 'react-dom', 'react-router'],
-          'state-vendor': ['zustand'],
+          const normalized = id.replace(/\\/g, '/');
+          if (
+            normalized.includes('/node_modules/react/') ||
+            normalized.includes('/node_modules/react-dom/') ||
+            normalized.includes('/node_modules/react-router/')
+          ) {
+            return 'react-vendor';
+          }
+          if (normalized.includes('/node_modules/zustand/')) {
+            return 'state-vendor';
+          }
         },
       },
     },
