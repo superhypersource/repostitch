@@ -141,7 +141,7 @@ export const DOCS: Doc[] = [
         code: {
           lang: 'bash',
           content:
-            'curl https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer rsk_live_..."',
+            'curl https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer $REPOSTITCH_TOKEN"',
         },
       },
       {

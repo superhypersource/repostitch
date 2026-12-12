@@ -2028,9 +2028,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                         fetchError: message,
                         description: message,
                         isRateLimited: rateLimited,
-                        statusNotice: rateLimited
-                          ? 'Rate limited — Connect GitHub'
-                          : 'No UI components found',
+                        statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
                         components: [],
                       }
                     : r,
@@ -2042,9 +2040,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                         fetchStatus: 'error',
                         fetchError: message,
                         isRateLimited: rateLimited,
-                        statusNotice: rateLimited
-                          ? 'Rate limited — Connect GitHub'
-                          : 'No UI components found',
+                        statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
                         components: [],
                       }
                     : r,
