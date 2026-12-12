@@ -79,15 +79,38 @@ type HookSlot = {
   getSnapshot?: () => unknown;
 };
 
-interface ReactInternals {
+interface React18Internals {
   ReactCurrentDispatcher: { current: unknown };
 }
 
-const reactInternals = (
-  React as unknown as {
-    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: ReactInternals;
+interface React19Internals {
+  H: unknown;
+}
+
+function getReactDispatcher(): unknown {
+  const r = React as unknown as {
+    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
+    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: React18Internals;
+  };
+  if (r.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
+    return r.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H;
   }
-).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+  return r.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?.ReactCurrentDispatcher.current;
+}
+
+function setReactDispatcher(dispatcher: unknown): void {
+  const r = React as unknown as {
+    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
+    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: React18Internals;
+  };
+  if (r.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
+    r.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H = dispatcher;
+    return;
+  }
+  if (r.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED) {
+    r.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher.current = dispatcher;
+  }
+}
 
 function depsEqual(prev?: readonly unknown[], next?: readonly unknown[]): boolean {
   if (!prev || !next || prev.length !== next.length) return false;
@@ -111,7 +134,7 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
   const render = () => {
     if (unmounted) return;
     let hookIndex = 0;
-    const prevDispatcher = reactInternals.ReactCurrentDispatcher.current;
+    const prevDispatcher = getReactDispatcher();
 
     const dispatcher = {
       useState<T>(initial: T | (() => T)) {
@@ -190,12 +213,12 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
       useDebugValue() {},
     };
 
-    reactInternals.ReactCurrentDispatcher.current = dispatcher;
+    setReactDispatcher(dispatcher);
     try {
       renderCount += 1;
       Component();
     } finally {
-      reactInternals.ReactCurrentDispatcher.current = prevDispatcher;
+      setReactDispatcher(prevDispatcher);
     }
   };
 
