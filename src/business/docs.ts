@@ -136,7 +136,7 @@ export const DOCS: Doc[] = [
         body: 'Create an API key in Settings → API keys. Send it as a bearer token. Keys are scoped to projects, stitching, and org resources.',
         code: {
           lang: 'bash',
-          content: 'curl https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer rsk_live_..."',
+          content: 'curl https://api.repostitch.dev/v1/projects \\\n  -H "Authorization: Bearer $REPOSTITCH_TOKEN"',
         },
       },
       {
