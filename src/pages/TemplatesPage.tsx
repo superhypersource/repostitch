@@ -29,6 +29,7 @@ export function TemplatesPage() {
 
   const remix = (template: TemplateGalleryItem) => {
     void launchWorkspaceWithRepos(template.repos, [], {
+      projectId: null,
       prompt: template.prompt,
       presetId: template.presetId,
     });

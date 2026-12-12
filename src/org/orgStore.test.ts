@@ -158,6 +158,60 @@ describe('projects', () => {
     expect(project.repoSlugs).toEqual(['shadcn/ui', 'open-webui']);
     expect(project.presetId).toBe('framer');
   });
+
+  it('updates project metadata locally and syncs edits via PATCH /api/v1/projects/:id', async () => {
+    const existing = useOrgStore.getState().projects[0];
+    expect(existing).toBeDefined();
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: {
+          ...existing,
+          name: 'Renamed Studio',
+          slug: 'renamed-studio',
+          repoSlugs: ['shadcn/ui', 'excalidraw'],
+          repos: 2,
+          status: 'live',
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      useOrgStore.getState().updateProject(existing.id, {
+        name: 'Renamed Studio',
+        description: 'Updated description',
+        repoSlugs: ['shadcn/ui', 'excalidraw'],
+        status: 'live',
+      });
+
+      const optimistic = useOrgStore.getState().projects.find((p) => p.id === existing.id);
+      expect(optimistic?.name).toBe('Renamed Studio');
+      expect(optimistic?.slug).toBe('renamed-studio');
+      expect(optimistic?.repos).toBe(2);
+      expect(optimistic?.repoSlugs).toEqual(['shadcn/ui', 'excalidraw']);
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/v1/projects/${encodeURIComponent(existing.id)}`,
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: 'Renamed Studio',
+            description: 'Updated description',
+            repoSlugs: ['shadcn/ui', 'excalidraw'],
+            status: 'live',
+          }),
+        })
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal('localStorage', localStorageStub);
+      vi.stubGlobal('window', { localStorage: localStorageStub });
+    }
+  });
 });
 
 describe('enterprise security', () => {

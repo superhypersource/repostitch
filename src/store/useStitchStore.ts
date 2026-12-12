@@ -51,12 +51,20 @@ import {
 import {
   decodeWorkspaceSnapshot,
   encodeWorkspaceSnapshot,
-  loadLocalWorkspaceSnapshot,
   saveLocalWorkspaceSnapshot,
   type WorkspaceShareSnapshot,
 } from '../services/shareState';
 import { escapeHtml, nowTime } from '../lib/format';
 import { loadWebContainerModule } from '../services/webcontainerLoader';
+import { fetchBackendProject } from '../services/apiClient';
+import { useOrgStore, type Project } from '../org/orgStore';
+import {
+  DEFAULT_DRAFT_KEY,
+  getProjectDraftKey,
+  loadWorkspaceDraftOrLegacy,
+  saveWorkspaceDraft,
+  type WorkspaceDraft,
+} from '../services/workspaceDraftStorage';
 
 type ProductSynthesizerModule = typeof import('../services/productSynthesizer');
 type GenerativeUiEngineModule = typeof import('../services/generativeUiEngine');
@@ -164,6 +172,7 @@ function pushCanvasHistory(state: StitchState, label: string) {
 }
 
 interface StitchState {
+  activeProjectId: string | null;
   projectTitle: string;
   landingRepos: string[];
   workspaceRepos: RepoItem[];
@@ -215,6 +224,7 @@ interface StitchState {
   hmrLatencyMs: number;
 
   // Actions
+  setActiveProjectId: (projectId: string | null) => void;
   setProjectTitle: (title: string) => void;
   setLandingRepos: (repos: string[]) => void;
   addLandingRepo: (input: string) => void;
@@ -223,6 +233,7 @@ interface StitchState {
     slugs: string[],
     webUrls?: ExternalContextUrl[],
     options?: {
+      projectId?: string | null;
       projectTitle?: string;
       prompt?: string;
       presetId?: DesignPresetId;
@@ -296,7 +307,7 @@ interface StitchState {
   bootWebContainer: () => Promise<void>;
   ensureWorkspaceInitialized: () => Promise<void>;
   buildShareableUrl: () => string;
-  restoreFromShareHashOrStorage: () => Promise<boolean>;
+  restoreFromShareHashOrStorage: (projectId?: string | null) => Promise<boolean>;
 }
 
 const DEFAULT_WORKSPACE_REPOS: RepoItem[] = [
@@ -528,9 +539,15 @@ let sessionHydrated = false;
 let hasExplicitLaunch = false;
 let workspaceRestored = false;
 let lastRestoredShareHash = '';
+let lastRestoredProjectId: string | null = null;
 let workspaceInitialized = false;
 let workspaceInitPromise: Promise<void> | null = null;
 let graphSyncSeq = 0;
+
+const DRAFT_PERSIST_DEBOUNCE_MS = 300;
+let draftPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingDraftSave: { key: string; draft: WorkspaceDraft } | null = null;
+let isRestoringWorkspaceDraft = false;
 
 function getActiveWorkspaceRepos(state: StitchState): RepoItem[] {
   const connectedIds = new Set(state.connections.map((c) => c.source));
@@ -672,11 +689,73 @@ function buildWorkspaceSnapshot(state: StitchState): WorkspaceShareSnapshot {
   };
 }
 
+function buildWorkspaceDraft(state: StitchState): WorkspaceDraft {
+  return {
+    v: 1,
+    projectId: state.activeProjectId,
+    updatedAt: new Date().toISOString(),
+    projectTitle: state.projectTitle,
+    repoSlugs: state.workspaceRepos.map((r) => r.slug).slice(0, 24),
+    externalContextUrls: state.externalContextUrls,
+    designPresetId: state.designPresetId,
+    surfaceMode: state.surfaceMode,
+    productBrief: state.productBrief,
+    connections: state.connections,
+    nodePositions: state.nodePositions,
+    htmlVersions: state.htmlVersions,
+    activeHtmlVersionIndex: state.activeHtmlVersionIndex,
+    productBlueprint: state.productBlueprint,
+    swarmSteps: state.swarmSteps,
+  };
+}
+
+function reconstructReposFromSlugs(slugs: string[]): RepoItem[] {
+  return slugs.map((slug, idx) => {
+    const accent: RepoAccent = idx % 2 === 0 ? 'primary' : 'secondary';
+    const preset = PRESET_REPOS[slug];
+    if (preset) {
+      return { ...preset, accent };
+    }
+    return createPlaceholderRepo(slug, accent);
+  });
+}
+
+function hasTrackedWorkspaceFieldChanged(state: StitchState, prev: StitchState): boolean {
+  return (
+    state.activeProjectId !== prev.activeProjectId ||
+    state.projectTitle !== prev.projectTitle ||
+    state.workspaceRepos !== prev.workspaceRepos ||
+    state.externalContextUrls !== prev.externalContextUrls ||
+    state.designPresetId !== prev.designPresetId ||
+    state.surfaceMode !== prev.surfaceMode ||
+    state.productBrief !== prev.productBrief ||
+    state.connections !== prev.connections ||
+    state.nodePositions !== prev.nodePositions ||
+    state.htmlVersions !== prev.htmlVersions ||
+    state.activeHtmlVersionIndex !== prev.activeHtmlVersionIndex ||
+    state.productBlueprint !== prev.productBlueprint ||
+    state.swarmSteps !== prev.swarmSteps
+  );
+}
+
+export async function flushPendingWorkspaceDraftSave(): Promise<void> {
+  if (draftPersistTimer !== null) {
+    clearTimeout(draftPersistTimer);
+    draftPersistTimer = null;
+  }
+  const pending = pendingDraftSave;
+  pendingDraftSave = null;
+  if (pending) {
+    await saveWorkspaceDraft(pending.key, pending.draft);
+  }
+}
+
 function persistWorkspaceState(get: () => StitchState) {
   saveLocalWorkspaceSnapshot(buildWorkspaceSnapshot(get()));
 }
 
 export const useStitchStore = create<StitchState>((set, get) => ({
+  activeProjectId: null,
   projectTitle: 'My AI Workspace Stitch',
   landingRepos: ['shadcn/ui', 'open-webui', 'excalidraw'],
   workspaceRepos: DEFAULT_WORKSPACE_REPOS,
@@ -745,6 +824,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
 
+  setActiveProjectId: (projectId) => {
+    const normalized = projectId?.trim() || null;
+    if (normalized) {
+      lastRestoredProjectId = normalized;
+      hasExplicitLaunch = true;
+    }
+    set({ activeProjectId: normalized });
+  },
+
   setProjectTitle: (title) => {
     set({ projectTitle: title });
     persistWorkspaceState(get);
@@ -774,16 +862,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   launchWorkspaceWithRepos: async (slugs, webUrls = [], options) => {
     hasExplicitLaunch = true;
+    if (options && 'projectId' in options) {
+      const normalizedId = options.projectId?.trim() || null;
+      lastRestoredProjectId = normalizedId;
+    }
     const cleanSlugs =
       slugs.length > 0 ? slugs : ['shadcn/ui', 'vercel/ai-chatbot', 'tldraw/tldraw'];
-    const initialRepos: RepoItem[] = cleanSlugs.map((slug, idx) => {
-      const accent: RepoAccent = idx % 2 === 0 ? 'primary' : 'secondary';
-      const preset = PRESET_REPOS[slug];
-      if (preset) {
-        return { ...preset, accent };
-      }
-      return createPlaceholderRepo(slug, accent);
-    });
+    const initialRepos: RepoItem[] = reconstructReposFromSlugs(cleanSlugs);
 
     const connections: CanvasConnection[] = initialRepos.map((repo) => ({
       id: `edge-${repo.id}-to-master`,
@@ -839,7 +924,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
               activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
             };
 
+      const nextProjectId =
+        options && 'projectId' in options
+          ? options.projectId?.trim() || null
+          : state.activeProjectId;
+
       return {
+        activeProjectId: nextProjectId,
         projectTitle: resolvedTitle,
         workspaceRepos: initialRepos,
         libraryRepos: [
@@ -2634,15 +2725,18 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     return fullUrl;
   },
 
-  restoreFromShareHashOrStorage: async () => {
+  restoreFromShareHashOrStorage: async (projectIdArg) => {
     if (typeof window === 'undefined') return false;
     const hash = window.location.hash || '';
     const shared = hash.startsWith('#s=') ? decodeWorkspaceSnapshot(hash) : null;
     if (shared && shared.repoSlugs.length > 0 && hash !== lastRestoredShareHash) {
+      await flushPendingWorkspaceDraftSave();
       lastRestoredShareHash = hash;
+      lastRestoredProjectId = null;
       workspaceRestored = true;
       set({ projectTitle: shared.projectTitle, surfaceMode: shared.surfaceMode });
       await get().launchWorkspaceWithRepos(shared.repoSlugs, shared.externalContextUrls ?? [], {
+        projectId: null,
         projectTitle: shared.projectTitle,
         prompt: shared.productBrief?.productGoal,
         presetId: shared.designPresetId,
@@ -2654,24 +2748,214 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       return true;
     }
 
+    const searchProjectId =
+      projectIdArg !== undefined
+        ? projectIdArg?.trim() || null
+        : new URLSearchParams(window.location.search || '').get('project')?.trim() || null;
+
+    const applyRestoredDraft = (draft: WorkspaceDraft, resolvedProjectId: string | null) => {
+      const restoredRepos =
+        draft.repoSlugs.length > 0
+          ? reconstructReposFromSlugs(draft.repoSlugs)
+          : DEFAULT_WORKSPACE_REPOS;
+      const defaultPositions = computeDefaultPositions(restoredRepos);
+      const restoredPositions =
+        draft.nodePositions && Object.keys(draft.nodePositions).length > 0
+          ? draft.nodePositions
+          : defaultPositions;
+      const restoredConnections = Array.isArray(draft.connections) ? draft.connections : [];
+
+      workspaceInitialized = true;
+      graphSyncSeq += 1;
+      isRestoringWorkspaceDraft = true;
+      try {
+        set((state) => ({
+          activeProjectId: resolvedProjectId,
+          projectTitle: draft.projectTitle,
+          workspaceRepos: restoredRepos,
+          libraryRepos: [
+            ...restoredRepos,
+            ...state.libraryRepos.filter((r) => !restoredRepos.some((rr) => rr.id === r.id)),
+          ],
+          externalContextUrls: draft.externalContextUrls,
+          designPresetId: draft.designPresetId,
+          surfaceMode: draft.surfaceMode,
+          productBrief:
+            draft.productBrief ??
+            buildProposedBrief(restoredRepos, draft.designPresetId, {
+              provider: state.llmProvider,
+              geminiApiKey: state.geminiApiKey,
+              openRouterApiKey: state.openRouterApiKey,
+              openRouterModel: state.openRouterModel,
+            }),
+          connections: restoredConnections,
+          nodePositions: restoredPositions,
+          htmlVersions: draft.htmlVersions,
+          activeHtmlVersionIndex: draft.activeHtmlVersionIndex,
+          productBlueprint: draft.productBlueprint,
+          swarmSteps: draft.swarmSteps,
+          canvasUndoStack: [],
+          canvasRedoStack: [],
+          canvasUndoToast: null,
+          previewRefreshKey: state.previewRefreshKey + 1,
+        }));
+      } finally {
+        isRestoringWorkspaceDraft = false;
+      }
+
+      // Hydrate live GitHub metadata for non-preset placeholder repos in the background
+      // without overwriting restored canvas connections, positions, blueprint, or HTML versions.
+      const token = get().githubToken;
+      const toFetch = restoredRepos.filter((r) => r.fetchStatus === 'loading');
+      if (toFetch.length > 0) {
+        void Promise.all(
+          toFetch.map(async (placeholder) => {
+            try {
+              const liveRepo = await fetchGitHubRepo(placeholder.slug, {
+                accent: placeholder.accent,
+                existing: placeholder,
+                token,
+              });
+              if (get().activeProjectId !== resolvedProjectId) return;
+              isRestoringWorkspaceDraft = true;
+              try {
+                set((state) => ({
+                  workspaceRepos: state.workspaceRepos.map((r) =>
+                    r.id === placeholder.id ? { ...liveRepo, id: placeholder.id } : r
+                  ),
+                  libraryRepos: state.libraryRepos.map((r) =>
+                    r.id === placeholder.id ? { ...liveRepo, id: placeholder.id } : r
+                  ),
+                }));
+              } finally {
+                isRestoringWorkspaceDraft = false;
+              }
+            } catch {
+              // Keep placeholder metadata cleanly if GitHub fetch fails
+            }
+          })
+        );
+      }
+    };
+
+    if (searchProjectId) {
+      if (
+        hasExplicitLaunch &&
+        get().activeProjectId === searchProjectId &&
+        lastRestoredProjectId === searchProjectId
+      ) {
+        workspaceRestored = true;
+        return true;
+      }
+
+      await flushPendingWorkspaceDraftSave();
+      workspaceRestored = true;
+      lastRestoredProjectId = searchProjectId;
+
+      const draftResult = await loadWorkspaceDraftOrLegacy(getProjectDraftKey(searchProjectId));
+      if (draftResult?.kind === 'draft') {
+        applyRestoredDraft(draftResult.draft, searchProjectId);
+        get().appendLog(
+          'info',
+          `[storage] Restored project draft "${draftResult.draft.projectTitle}" (${draftResult.draft.repoSlugs.length} repos)`
+        );
+        return true;
+      }
+
+      const localProject = useOrgStore
+        .getState()
+        .projects.find((p) => p.id === searchProjectId || p.slug === searchProjectId);
+      const resolvedProject: Project | null =
+        localProject ?? (await fetchBackendProject<Project>(searchProjectId));
+
+      if (resolvedProject) {
+        await get().launchWorkspaceWithRepos(resolvedProject.repoSlugs ?? [], [], {
+          projectId: resolvedProject.id,
+          projectTitle: resolvedProject.name,
+          prompt: resolvedProject.description || resolvedProject.name,
+          presetId: resolvedProject.presetId,
+          autoBuild: false,
+        });
+        get().appendLog(
+          'info',
+          `[project] Opened project "${resolvedProject.name}" (${resolvedProject.id})`
+        );
+        return true;
+      }
+
+      set({ activeProjectId: searchProjectId });
+      get().appendLog(
+        'warning',
+        `! Project "${searchProjectId}" was not found locally or on the server — initialized default workspace`
+      );
+      return false;
+    }
+
     if (workspaceRestored) return false;
     workspaceRestored = true;
 
     if (hasExplicitLaunch) return false;
-    const saved = loadLocalWorkspaceSnapshot();
-    if (saved && saved.repoSlugs.length > 0) {
+    const defaultResult = await loadWorkspaceDraftOrLegacy(DEFAULT_DRAFT_KEY);
+    if (defaultResult?.kind === 'draft') {
+      applyRestoredDraft(defaultResult.draft, defaultResult.draft.projectId ?? null);
+      get().appendLog(
+        'info',
+        `[storage] Restored browser workspace (${defaultResult.draft.repoSlugs.length} repos)`
+      );
+      return true;
+    }
+
+    if (defaultResult?.kind === 'legacy') {
+      const saved = defaultResult.snapshot;
       set({ projectTitle: saved.projectTitle, surfaceMode: saved.surfaceMode });
       await get().launchWorkspaceWithRepos(saved.repoSlugs, saved.externalContextUrls ?? [], {
+        projectId: null,
+        projectTitle: saved.projectTitle,
         prompt: saved.productBrief?.productGoal,
         presetId: saved.designPresetId,
       });
       if (saved.productBrief) {
         set({ productBrief: saved.productBrief });
       }
-      get().appendLog('info', `[storage] Restored browser workspace (${saved.repoSlugs.length} repos)`);
+      // Persist migrated full draft into IndexedDB under the default key
+      await saveWorkspaceDraft(DEFAULT_DRAFT_KEY, buildWorkspaceDraft(get()));
+      get().appendLog('info', `[storage] Migrated legacy workspace snapshot (${saved.repoSlugs.length} repos)`);
       return true;
     }
 
     return false;
   },
 }));
+
+useStitchStore.subscribe((state, prevState) => {
+  if (isRestoringWorkspaceDraft) return;
+  if (!hasTrackedWorkspaceFieldChanged(state, prevState)) return;
+
+  if (
+    prevState.activeProjectId !== state.activeProjectId &&
+    pendingDraftSave &&
+    pendingDraftSave.key === getProjectDraftKey(prevState.activeProjectId)
+  ) {
+    const prevPending = pendingDraftSave;
+    pendingDraftSave = null;
+    if (draftPersistTimer !== null) {
+      clearTimeout(draftPersistTimer);
+      draftPersistTimer = null;
+    }
+    void saveWorkspaceDraft(prevPending.key, prevPending.draft);
+  }
+
+  const key = getProjectDraftKey(state.activeProjectId);
+  pendingDraftSave = { key, draft: buildWorkspaceDraft(state) };
+  if (draftPersistTimer !== null) {
+    clearTimeout(draftPersistTimer);
+  }
+  draftPersistTimer = setTimeout(() => {
+    draftPersistTimer = null;
+    const next = pendingDraftSave;
+    pendingDraftSave = null;
+    if (next) {
+      void saveWorkspaceDraft(next.key, next.draft);
+    }
+  }, DRAFT_PERSIST_DEBOUNCE_MS);
+});

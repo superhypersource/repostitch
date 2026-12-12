@@ -18,8 +18,9 @@ import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
 export function WorkspacePage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isEmbed = searchParams.get('embed') === '1';
+  const projectId = searchParams.get('project')?.trim() || null;
   const user = useAuthStore((s) => s.user);
   const { projects, addProject, updateProject } = useOrgStore();
   const [savedNotice, setSavedNotice] = useState(false);
@@ -29,6 +30,8 @@ export function WorkspacePage() {
   const moreMenuListRef = useRef<HTMLDivElement>(null);
 
   const {
+    activeProjectId,
+    setActiveProjectId,
     projectTitle,
     setProjectTitle,
     workspaceRepos,
@@ -55,6 +58,8 @@ export function WorkspacePage() {
     restoreFromShareHashOrStorage,
   } = useStitchStore(
     useShallow((s) => ({
+      activeProjectId: s.activeProjectId,
+      setActiveProjectId: s.setActiveProjectId,
       projectTitle: s.projectTitle,
       setProjectTitle: s.setProjectTitle,
       workspaceRepos: s.workspaceRepos,
@@ -87,18 +92,20 @@ export function WorkspacePage() {
 
   useEffect(() => {
     void hydrateGitHubSession();
-    void restoreFromShareHashOrStorage().then((restored) => {
-      if (!restored) {
+    void bootWebContainer();
+  }, [hydrateGitHubSession, bootWebContainer]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void restoreFromShareHashOrStorage(projectId).then((restored) => {
+      if (!cancelled && !restored) {
         void ensureWorkspaceInitialized();
       }
     });
-    void bootWebContainer();
-  }, [
-    hydrateGitHubSession,
-    restoreFromShareHashOrStorage,
-    ensureWorkspaceInitialized,
-    bootWebContainer,
-  ]);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, restoreFromShareHashOrStorage, ensureWorkspaceInitialized]);
 
   useEffect(() => {
     if (isEmbed) {
@@ -175,7 +182,9 @@ export function WorkspacePage() {
   const handleSaveToDashboard = () => {
     const slugs = workspaceRepos.map((r) => r.slug);
     const targetSlug = slugify(projectTitle);
-    const existing = projects.find((p) => p.slug === targetSlug);
+    const existing = activeProjectId
+      ? projects.find((p) => p.id === activeProjectId)
+      : projects.find((p) => p.slug === targetSlug);
     if (existing) {
       updateProject(existing.id, {
         name: projectTitle,
@@ -185,14 +194,35 @@ export function WorkspacePage() {
         presetId: designPresetId,
         status: 'live',
       });
+      if (activeProjectId !== existing.id) {
+        setActiveProjectId(existing.id);
+      }
+    } else if (activeProjectId) {
+      updateProject(activeProjectId, {
+        name: projectTitle,
+        description: productBlueprint.tagline,
+        repoSlugs: slugs,
+        repos: slugs.length,
+        presetId: designPresetId,
+        status: 'live',
+      });
     } else {
-      addProject({
+      const created = addProject({
         name: projectTitle,
         description: productBlueprint.tagline,
         repoSlugs: slugs,
         presetId: designPresetId,
         status: 'live',
       });
+      setActiveProjectId(created.id);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('project', created.id);
+          return next;
+        },
+        { replace: true }
+      );
     }
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1800);

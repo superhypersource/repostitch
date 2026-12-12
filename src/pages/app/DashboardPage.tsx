@@ -81,22 +81,17 @@ export function DashboardPage() {
     setDescription('');
     setReposInput('shadcn/ui, open-webui');
     void launchWorkspaceWithRepos(repoSlugs, [], {
+      projectId: project.id,
       projectTitle: project.name,
       prompt: description || project.name,
       presetId,
       autoBuild: true,
     });
-    navigate('/workspace');
+    navigate(`/workspace?project=${encodeURIComponent(project.id)}`);
   };
 
   const openProject = (project: Project) => {
-    void launchWorkspaceWithRepos(project.repoSlugs ?? [], [], {
-      projectTitle: project.name,
-      prompt: project.description || project.name,
-      presetId: project.presetId,
-      autoBuild: true,
-    });
-    navigate('/workspace');
+    navigate(`/workspace?project=${encodeURIComponent(project.id)}`);
   };
 
   return (
