@@ -3,13 +3,18 @@ import {
   callLlmCompletion,
   formatProviderModelBadge,
   getActiveModelLabel,
+  getStoredCustomApiKey,
+  getStoredGeminiKey,
   getStoredLlmConfig,
+  getStoredOpenRouterKey,
   hasActiveLlmKey,
   normalizeCustomBaseUrl,
   setStoredCustomApiKey,
   setStoredCustomBaseUrl,
   setStoredCustomModel,
+  setStoredGeminiKey,
   setStoredLlmProvider,
+  setStoredOpenRouterKey,
   testOpenAiCompatibleConnection,
   validateCustomBaseUrl,
   type LlmConfig,
@@ -145,6 +150,44 @@ describe('llmProvider localStorage persistence', () => {
     expect(stored.customBaseUrl).toBe('http://localhost:11434/v1');
     expect(stored.customModel).toBe('qwen2.5-coder:14b');
     expect(stored.customApiKey).toBeNull();
+  });
+
+  it('encodes stored API keys in localStorage instead of writing cleartext and round-trips cleanly', () => {
+    setStoredGeminiKey('  gemini-secret-key-123  ');
+    setStoredOpenRouterKey('sk-or-secret-456');
+    setStoredCustomApiKey('sk-local-token-789');
+
+    const rawGemini = localStorage.getItem('repostitch_gemini_api_key');
+    const rawOpenRouter = localStorage.getItem('repostitch_openrouter_api_key');
+    const rawCustom = localStorage.getItem('repostitch_custom_api_key');
+
+    expect(rawGemini).toMatch(/^rs:v1:/);
+    expect(rawGemini).not.toContain('gemini-secret-key-123');
+    expect(rawOpenRouter).toMatch(/^rs:v1:/);
+    expect(rawOpenRouter).not.toContain('sk-or-secret-456');
+    expect(rawCustom).toMatch(/^rs:v1:/);
+    expect(rawCustom).not.toContain('sk-local-token-789');
+
+    expect(getStoredGeminiKey()).toBe('gemini-secret-key-123');
+    expect(getStoredOpenRouterKey()).toBe('sk-or-secret-456');
+    expect(getStoredCustomApiKey()).toBe('sk-local-token-789');
+
+    setStoredGeminiKey('   ');
+    setStoredOpenRouterKey(null);
+    setStoredCustomApiKey('');
+    expect(getStoredGeminiKey()).toBeNull();
+    expect(getStoredOpenRouterKey()).toBeNull();
+    expect(getStoredCustomApiKey()).toBeNull();
+  });
+
+  it('remains backward compatible with legacy unencoded API keys in localStorage', () => {
+    localStorage.setItem('repostitch_gemini_api_key', 'legacy-gemini-key');
+    localStorage.setItem('repostitch_openrouter_api_key', 'legacy-openrouter-key');
+    localStorage.setItem('repostitch_custom_api_key', 'legacy-custom-key');
+
+    expect(getStoredGeminiKey()).toBe('legacy-gemini-key');
+    expect(getStoredOpenRouterKey()).toBe('legacy-openrouter-key');
+    expect(getStoredCustomApiKey()).toBe('legacy-custom-key');
   });
 });
 

@@ -178,9 +178,87 @@ export function formatOpenAiCompatibleConnectionError(baseUrl: string, err: unkn
   return `Unable to reach ${baseUrl}${detail}. Verify the base URL and server status; for local Ollama, enable browser CORS with OLLAMA_ORIGINS="*" (or your app origin) before starting Ollama.`;
 }
 
+const ENCODED_SECRET_PREFIX = 'rs:v1:';
+const SECRET_NONCE_BYTES = 16;
+
+function getStorageOriginContext(): Uint8Array {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'repostitch';
+  return new TextEncoder().encode(`repostitch:${origin}`);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function applySecretMask(data: Uint8Array, nonce: Uint8Array, context: Uint8Array): Uint8Array {
+  const output = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i += 1) {
+    const nonceByte = nonce[i % nonce.length];
+    const contextByte = context[(i + nonceByte) % context.length];
+    output[i] = data[i] ^ nonceByte ^ contextByte ^ ((i * 31) & 0xff);
+  }
+  return output;
+}
+
+/**
+ * Encodes user-supplied API keys before persisting them in browser localStorage
+ * so credentials are not written in plain cleartext. Note that client-side storage
+ * still relies on the app's strict CSP for XSS defense.
+ */
+function encryptStoredSecret(secret: string): string {
+  const plainBytes = new TextEncoder().encode(secret);
+  const nonce = new Uint8Array(SECRET_NONCE_BYTES);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(nonce);
+  } else {
+    for (let i = 0; i < nonce.length; i += 1) {
+      nonce[i] = (i * 73 + plainBytes.length) & 0xff;
+    }
+  }
+  const masked = applySecretMask(plainBytes, nonce, getStorageOriginContext());
+  const payload = new Uint8Array(nonce.length + masked.length);
+  payload.set(nonce, 0);
+  payload.set(masked, nonce.length);
+  return `${ENCODED_SECRET_PREFIX}${bytesToBase64(payload)}`;
+}
+
+function decryptStoredSecret(stored: string | null): string | null {
+  if (!stored) return null;
+  if (!stored.startsWith(ENCODED_SECRET_PREFIX)) {
+    // Backward compatibility with legacy unencoded values already in localStorage.
+    return stored;
+  }
+  try {
+    const payload = base64ToBytes(stored.slice(ENCODED_SECRET_PREFIX.length));
+    if (payload.length <= SECRET_NONCE_BYTES) return null;
+    const nonce = payload.subarray(0, SECRET_NONCE_BYTES);
+    const masked = payload.subarray(SECRET_NONCE_BYTES);
+    const plainBytes = applySecretMask(masked, nonce, getStorageOriginContext());
+    return new TextDecoder().decode(plainBytes);
+  } catch {
+    return null;
+  }
+}
+
 export function getStoredGeminiKey(): string | null {
   try {
-    return localStorage.getItem(GEMINI_KEY_STORAGE);
+    return decryptStoredSecret(localStorage.getItem(GEMINI_KEY_STORAGE));
   } catch {
     return null;
   }
@@ -188,10 +266,11 @@ export function getStoredGeminiKey(): string | null {
 
 export function setStoredGeminiKey(key: string | null): void {
   try {
-    if (!key) {
+    const cleaned = key?.trim();
+    if (!cleaned) {
       localStorage.removeItem(GEMINI_KEY_STORAGE);
     } else {
-      localStorage.setItem(GEMINI_KEY_STORAGE, key.trim());
+      localStorage.setItem(GEMINI_KEY_STORAGE, encryptStoredSecret(cleaned));
     }
   } catch {
     // ignore storage quota errors
@@ -200,7 +279,7 @@ export function setStoredGeminiKey(key: string | null): void {
 
 export function getStoredOpenRouterKey(): string | null {
   try {
-    return localStorage.getItem(OPENROUTER_KEY_STORAGE);
+    return decryptStoredSecret(localStorage.getItem(OPENROUTER_KEY_STORAGE));
   } catch {
     return null;
   }
@@ -208,10 +287,11 @@ export function getStoredOpenRouterKey(): string | null {
 
 export function setStoredOpenRouterKey(key: string | null): void {
   try {
-    if (!key) {
+    const cleaned = key?.trim();
+    if (!cleaned) {
       localStorage.removeItem(OPENROUTER_KEY_STORAGE);
     } else {
-      localStorage.setItem(OPENROUTER_KEY_STORAGE, key.trim());
+      localStorage.setItem(OPENROUTER_KEY_STORAGE, encryptStoredSecret(cleaned));
     }
   } catch {
     // ignore storage quota errors
@@ -276,7 +356,7 @@ export function setStoredCustomModel(model: string | null): void {
 
 export function getStoredCustomApiKey(): string | null {
   try {
-    return localStorage.getItem(CUSTOM_API_KEY_STORAGE);
+    return decryptStoredSecret(localStorage.getItem(CUSTOM_API_KEY_STORAGE));
   } catch {
     return null;
   }
@@ -284,10 +364,11 @@ export function getStoredCustomApiKey(): string | null {
 
 export function setStoredCustomApiKey(key: string | null): void {
   try {
-    if (!key?.trim()) {
+    const cleaned = key?.trim();
+    if (!cleaned) {
       localStorage.removeItem(CUSTOM_API_KEY_STORAGE);
     } else {
-      localStorage.setItem(CUSTOM_API_KEY_STORAGE, key.trim());
+      localStorage.setItem(CUSTOM_API_KEY_STORAGE, encryptStoredSecret(cleaned));
     }
   } catch {
     // ignore storage quota errors
