@@ -10,6 +10,14 @@ import {
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || '0.0.0.0';
 const db = new RepoStitchDb();
+const sessionSweepIntervalMs = resolvePositiveTimeoutMs(
+  process.env.REPOSTITCH_SESSION_SWEEP_INTERVAL_MS,
+  15 * 60 * 1000
+);
+const sessionSweepTimer = setInterval(() => {
+  db.pruneExpiredSessions();
+}, sessionSweepIntervalMs);
+sessionSweepTimer.unref();
 
 let lifecycle = null;
 const listener = createRequestListener({
@@ -43,6 +51,9 @@ const headersTimeout = Math.min(
 );
 server.headersTimeout = headersTimeout;
 server.requestTimeout = requestTimeout;
+server.on('close', () => {
+  clearInterval(sessionSweepTimer);
+});
 
 lifecycle = createHttpLifecycle(server, {
   serviceName: 'repostitch',

@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {
+  DEFAULT_SESSION_TTL_MS,
   RepoStitchDb,
   TEMPLATE_LIST,
   hashPasswordScrypt,
@@ -229,6 +230,11 @@ async function resolveAuth(headers, db) {
 
   const session = db.data.sessions[token];
   if (!session) return null;
+  if (db.isSessionExpired(session)) {
+    delete db.data.sessions[token];
+    db.save();
+    return null;
+  }
   const user = db.data.users.find((u) => u.id === session.userId);
   if (!user) return null;
   const normalizedEmail = String(user.email || '').trim().toLowerCase();
@@ -687,7 +693,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       return apiError(422, 'validation_error', 'Name, valid email, and message are required.');
     }
     const refId = `RS-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-    db.data.contacts.unshift({
+    db.appendContact({
       id: uid('cnt'),
       reference: refId,
       name,
@@ -744,7 +750,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
 
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const user = {
       id: uid('acct'),
       name,
@@ -773,7 +780,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     }
 
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: now };
+    db.data.sessions[token] = {
+      userId: user.id,
+      createdAt: now,
+      expiresAt: new Date(nowMs + (db.sessionTtlMs || DEFAULT_SESSION_TTL_MS)).toISOString(),
+    };
     db.appendAudit({
       actor: email,
       action: isBootstrap ? 'owner.bootstrapped' : 'user.signed_up',
@@ -796,9 +807,15 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (!member || member.status !== 'active') {
       return apiError(403, 'account_suspended', 'This workspace membership is not active.');
     }
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
-    member.lastActiveAt = new Date().toISOString();
+    db.data.sessions[token] = {
+      userId: user.id,
+      createdAt: now,
+      expiresAt: new Date(nowMs + (db.sessionTtlMs || DEFAULT_SESSION_TTL_MS)).toISOString(),
+    };
+    member.lastActiveAt = now;
     db.appendAudit({ actor: email, action: 'user.signed_in', target: email, severity: 'info' });
     return apiJson(200, { token, user: publicUser(user) });
   }
@@ -935,7 +952,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       ? jsonBody.repos.map(String)
       : project.repoSlugs || ['shadcn/ui'];
     const preset = String(jsonBody.preset || project.presetId || 'framer');
-    const build = {
+    const build = db.appendBuild({
       id: uid('bld'),
       project_id: project.id,
       status: 'ready',
@@ -944,8 +961,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       preview_url: `/workspace?project=${encodeURIComponent(project.id)}`,
       duration_ms: 420 + repos.length * 140,
       created_at: new Date().toISOString(),
-    };
-    db.data.builds.unshift(build);
+    });
     project.status = 'live';
     project.repoSlugs = repos;
     project.repos = repos.length;

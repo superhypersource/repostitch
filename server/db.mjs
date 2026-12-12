@@ -303,6 +303,21 @@ export function createSeedState(options = {}) {
   return state;
 }
 
+export const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const DEFAULT_MAX_BUILDS = 500;
+export const DEFAULT_MAX_CONTACTS = 500;
+
+function resolvePositiveInt(optionValue, envValue, fallback) {
+  const candidate = optionValue ?? envValue;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && Math.floor(parsed) > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return fallback;
+}
+
 const DEFAULT_KEY_FLUSH_MS = 60_000;
 
 function resolveFlushIntervalMs(optionValue) {
@@ -337,6 +352,21 @@ export class RepoStitchDb {
       options.filePath ||
       env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
+    this.sessionTtlMs = resolvePositiveInt(
+      options.sessionTtlMs,
+      env.REPOSTITCH_SESSION_TTL_MS,
+      DEFAULT_SESSION_TTL_MS
+    );
+    this.maxBuilds = resolvePositiveInt(
+      options.maxBuilds,
+      env.REPOSTITCH_MAX_BUILDS,
+      DEFAULT_MAX_BUILDS
+    );
+    this.maxContacts = resolvePositiveInt(
+      options.maxContacts,
+      env.REPOSTITCH_MAX_CONTACTS,
+      DEFAULT_MAX_CONTACTS
+    );
     this.flushIntervalMs = resolveFlushIntervalMs(options.flushIntervalMs);
     this.saveDebounceMs = Number.isFinite(options.saveDebounceMs)
       ? Math.max(0, options.saveDebounceMs)
@@ -352,6 +382,7 @@ export class RepoStitchDb {
         : this.flushIntervalMs;
     this._flushTimer = null;
     this.data = this.#load();
+    this.pruneExpiredSessions();
   }
 
   get dirty() {
@@ -512,6 +543,77 @@ export class RepoStitchDb {
     } else {
       this.#lastPersistedApiKeyUse.set(apiKey.id, lastPersistedMs);
     }
+  }
+
+  isSessionExpired(session, nowMs = Date.now()) {
+    if (!session || typeof session !== 'object') {
+      return true;
+    }
+    if (session.expiresAt !== undefined && session.expiresAt !== null && session.expiresAt !== '') {
+      const expiresAtMs =
+        typeof session.expiresAt === 'number' ? session.expiresAt : Date.parse(session.expiresAt);
+      if (!Number.isFinite(expiresAtMs)) {
+        return true;
+      }
+      return expiresAtMs <= nowMs;
+    }
+    const createdAtMs =
+      typeof session.createdAt === 'number' ? session.createdAt : Date.parse(session.createdAt);
+    if (!Number.isFinite(createdAtMs)) {
+      return true;
+    }
+    return createdAtMs + this.sessionTtlMs <= nowMs;
+  }
+
+  pruneExpiredSessions(nowMs = Date.now()) {
+    if (!this.data?.sessions || typeof this.data.sessions !== 'object') {
+      return 0;
+    }
+    let pruned = 0;
+    for (const [token, session] of Object.entries(this.data.sessions)) {
+      if (this.isSessionExpired(session, nowMs)) {
+        delete this.data.sessions[token];
+        pruned += 1;
+      }
+    }
+    if (pruned > 0) {
+      this.save();
+    }
+    return pruned;
+  }
+
+  appendBuild(build) {
+    if (!Array.isArray(this.data.builds)) {
+      this.data.builds = [];
+    }
+    const entry = {
+      id: uid('bld'),
+      created_at: nowIso(),
+      ...build,
+    };
+    this.data.builds.unshift(entry);
+    if (this.data.builds.length > this.maxBuilds) {
+      this.data.builds.length = this.maxBuilds;
+    }
+    this.save();
+    return entry;
+  }
+
+  appendContact(contact) {
+    if (!Array.isArray(this.data.contacts)) {
+      this.data.contacts = [];
+    }
+    const entry = {
+      id: uid('cnt'),
+      createdAt: nowIso(),
+      ...contact,
+    };
+    this.data.contacts.unshift(entry);
+    if (this.data.contacts.length > this.maxContacts) {
+      this.data.contacts.length = this.maxContacts;
+    }
+    this.save();
+    return entry;
   }
 
   checkWritable() {
