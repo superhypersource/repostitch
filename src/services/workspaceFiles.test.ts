@@ -25,7 +25,7 @@ describe('workspaceFiles helpers', () => {
       expect(() => normalizeWorkspacePath('src/../../etc/passwd')).toThrow(/traversal/i);
       expect(() => normalizeWorkspacePath('/etc/passwd')).toThrow(/relative/i);
       expect(() => normalizeWorkspacePath('\\windows\\system32')).toThrow(/relative/i);
-      expect(() => normalizeWorkspacePath('C:/Users/dev/app.tsx')).toThrow(/relative/i);
+      expect(() => normalizeWorkspacePath('C:/Workspace/app.tsx')).toThrow(/relative/i);
       expect(() => normalizeWorkspacePath('src/file\0.ts')).toThrow(/null/i);
     });
   });
