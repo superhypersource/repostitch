@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { CheckoutModal } from '../components/billing/CheckoutModal';
 import { checkBackendHealth } from '../services/apiClient';

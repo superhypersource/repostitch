@@ -526,6 +526,19 @@ export function createSeedState() {
   };
 }
 
+const DEFAULT_KEY_FLUSH_MS = 60_000;
+
+function resolveFlushIntervalMs(optionValue) {
+  const candidate = optionValue ?? process.env.REPOSTITCH_KEY_FLUSH_MS;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_KEY_FLUSH_MS;
+}
+
 /**
  * File-backed (or in-memory) database store with atomic disk writes.
  */
@@ -536,6 +549,9 @@ export class RepoStitchDb {
       options.filePath ||
       process.env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
+    this.flushIntervalMs = resolveFlushIntervalMs(options.flushIntervalMs);
+    this.dirty = false;
+    this._flushTimer = null;
     this.data = this.#load();
   }
 
@@ -584,13 +600,43 @@ export class RepoStitchDb {
     return data;
   }
 
-  save() {
+  markDirty() {
     if (this.inMemory) return;
+    this.dirty = true;
+    if (this._flushTimer) return;
+    this._flushTimer = setTimeout(() => {
+      this._flushTimer = null;
+      this.flush();
+    }, this.flushIntervalMs);
+    if (typeof this._flushTimer.unref === 'function') {
+      this._flushTimer.unref();
+    }
+  }
+
+  flush() {
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this.inMemory || !this.dirty) return;
+    this.save();
+  }
+
+  save() {
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this.inMemory) {
+      this.dirty = false;
+      return;
+    }
     const dir = path.dirname(this.filePath);
     fs.mkdirSync(dir, { recursive: true });
     const tmpPath = `${this.filePath}.${process.pid}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
     fs.renameSync(tmpPath, this.filePath);
+    this.dirty = false;
   }
 
   appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { AppShell } from '../../components/layout/AppShell';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
@@ -24,17 +24,7 @@ import {
   StatusDot,
   Title,
 } from '../../design-system';
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.round(diff / 60000);
-  if (mins < 60) return `${Math.max(1, mins)}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString();
-}
+import { relativeTime } from '../../lib/format';
 
 function statusTone(status: Project['status']): 'success' | 'warning' | 'neutral' {
   if (status === 'live') return 'success';
@@ -77,6 +67,7 @@ export function DashboardPage() {
   const [presetId, setPresetId] = useState<DesignPresetId>('framer');
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [limitError, setLimitError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
     void checkBackendHealth().then((health) => {
@@ -222,9 +213,35 @@ export function DashboardPage() {
                   <div className="flex items-center justify-between">
                     <Mono className="tabular-nums">{relativeTime(project.updatedAt)}</Mono>
                     <div className="flex items-center gap-1.5">
-                      <Button variant="ghost" size="sm" onClick={() => deleteProject(project.id)}>
-                        Delete
-                      </Button>
+                      {confirmDeleteId === project.id ? (
+                        <>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => {
+                              deleteProject(project.id);
+                              setConfirmDeleteId(null);
+                            }}
+                          >
+                            Confirm
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setConfirmDeleteId(project.id)}
+                        >
+                          Delete
+                        </Button>
+                      )}
                       <Button variant="outline" size="sm" onClick={() => openProject(project)}>
                         Open
                       </Button>
