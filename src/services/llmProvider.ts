@@ -1,3 +1,5 @@
+import { fetchWithResilience } from './httpResilience';
+
 export type LlmProviderId = 'gemini' | 'openrouter';
 
 export interface OpenRouterPresetModel {
@@ -198,21 +200,9 @@ export async function callLlmCompletion(
       bodyPayload.response_format = { type: 'json_object' };
     }
 
-    let res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': referer,
-        'X-Title': 'RepoStitch',
-      },
-      body: JSON.stringify(bodyPayload),
-    });
-
-    // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
-    if (res.status === 400 && jsonMode) {
-      const retryPayload = { model, messages, temperature };
-      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    let res = await fetchWithResilience(
+      'https://openrouter.ai/api/v1/chat/completions',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -220,8 +210,28 @@ export async function callLlmCompletion(
           'HTTP-Referer': referer,
           'X-Title': 'RepoStitch',
         },
-        body: JSON.stringify(retryPayload),
-      });
+        body: JSON.stringify(bodyPayload),
+      },
+      { timeoutMs: 45_000, retryNonIdempotent: true }
+    );
+
+    // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
+    if (res.status === 400 && jsonMode) {
+      const retryPayload = { model, messages, temperature };
+      res = await fetchWithResilience(
+        'https://openrouter.ai/api/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+            'HTTP-Referer': referer,
+            'X-Title': 'RepoStitch',
+          },
+          body: JSON.stringify(retryPayload),
+        },
+        { timeoutMs: 45_000, retryNonIdempotent: true }
+      );
     }
 
     if (!res.ok) {
@@ -267,7 +277,7 @@ export async function callLlmCompletion(
       generationConfig.responseMimeType = 'application/json';
     }
 
-    const res = await fetch(
+    const res = await fetchWithResilience(
       `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent?key=${encodeURIComponent(
         geminiKey
       )}`,
@@ -278,7 +288,8 @@ export async function callLlmCompletion(
           contents: [{ parts: [{ text: combinedPrompt }] }],
           generationConfig,
         }),
-      }
+      },
+      { timeoutMs: 45_000, retryNonIdempotent: true }
     );
 
     if (!res.ok) {
