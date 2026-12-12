@@ -1,6 +1,6 @@
 /**
  * Dialog / Modal Primitive
- * Accessible modal built on the native <dialog> element pattern:
+ * Accessible modal built with a WAI-ARIA role="dialog" panel:
  * focus management, Escape-to-close, scroll lock, and backdrop.
  * Open Design Principle: WAI-ARIA compliant, keyboard first.
  */
@@ -8,6 +8,7 @@
 import {
   forwardRef,
   useEffect,
+  useId,
   useRef,
   type HTMLAttributes,
   type ReactNode,
@@ -53,6 +54,9 @@ export function Dialog({
   showClose = true,
   className = '',
 }: DialogProps) {
+  const baseId = useId();
+  const titleId = `${baseId}-title`;
+  const descriptionId = `${baseId}-description`;
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   // Updated during render so the focus tracker knows not to record elements
@@ -157,8 +161,8 @@ export function Dialog({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title ? 'dialog-title' : undefined}
-        aria-describedby={description ? 'dialog-description' : undefined}
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={description ? descriptionId : undefined}
         className={cn(
           'relative w-full bg-surface border border-outline-strong rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)] flex flex-col max-h-[90vh] animate-[modalIn_250ms_cubic-bezier(0.2,0,0,1)]',
           sizeStyles[size],
@@ -169,12 +173,12 @@ export function Dialog({
           <div className="flex items-start justify-between gap-4 p-5 border-b border-outline">
             <div className="flex flex-col gap-1 min-w-0">
               {title && (
-                <h2 id="dialog-title" className="font-headline text-headline-md text-on-surface">
+                <h2 id={titleId} className="font-headline text-headline-md text-on-surface">
                   {title}
                 </h2>
               )}
               {description && (
-                <p id="dialog-description" className="text-body-md text-on-surface-muted">
+                <p id={descriptionId} className="text-body-md text-on-surface-muted">
                   {description}
                 </p>
               )}

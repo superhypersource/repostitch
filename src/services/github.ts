@@ -1137,3 +1137,283 @@ export async function pushProjectToNewGitHubRepo(params: {
 
   return { htmlUrl: created.html_url, fullName: created.full_name };
 }
+
+export interface UserGitHubRepoOption {
+  fullName: string;
+  owner: string;
+  repo: string;
+  defaultBranch: string;
+  isPrivate: boolean;
+  htmlUrl: string;
+}
+
+/**
+ * Fetches repositories accessible to the authenticated GitHub user (owner or collaborator)
+ * so they can select an existing repository when opening a pull request.
+ */
+export async function fetchUserRepos(token?: string | null): Promise<UserGitHubRepoOption[]> {
+  const activeToken = token !== undefined ? token : getStoredGitHubToken();
+  if (!activeToken) return [];
+
+  const res = await fetch(
+    'https://api.github.com/user/repos?affiliation=owner,collaborator&sort=updated&per_page=30',
+    {
+      headers: buildGitHubHeaders(activeToken),
+    }
+  );
+  if (!res.ok) {
+    throw formatGitHubPrError(res, await res.json().catch(() => ({})), 'load repositories');
+  }
+
+  const list = (await res.json()) as GitHubRepoApiResponse[];
+  return list.map((item) => {
+    const [fallbackOwner, fallbackRepo] = item.full_name.split('/');
+    return {
+      fullName: item.full_name,
+      owner: item.owner?.login ?? fallbackOwner ?? '',
+      repo: item.name ?? fallbackRepo ?? '',
+      defaultBranch: item.default_branch || 'main',
+      isPrivate: Boolean(item.private),
+      htmlUrl: item.html_url,
+    };
+  });
+}
+
+function sanitizeGitBranchName(branch: string): string {
+  return branch
+    .trim()
+    .replace(/^refs\/heads\//i, '')
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9._/-]+/g, '-')
+    .replace(/\/+/g, '/')
+    .replace(/\.{2,}/g, '-')
+    .replace(/^[/.-]+|[/.-]+$/g, '');
+}
+
+function encodeBranchPath(branch: string): string {
+  return branch
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
+function formatGitHubPrError(
+  res: Response,
+  body: { message?: string; errors?: Array<{ message?: string }> },
+  action: string
+): Error {
+  const detail = body.errors?.[0]?.message || body.message || '';
+  const remaining = res.headers.get('X-RateLimit-Remaining');
+  if (
+    res.status === 429 ||
+    (res.status === 403 && (remaining === '0' || /rate limit/i.test(detail)))
+  ) {
+    const resetHeader = res.headers.get('X-RateLimit-Reset');
+    const resetNote = resetHeader
+      ? ` Resets at ${new Date(Number(resetHeader) * 1000).toLocaleTimeString()}.`
+      : '';
+    return new Error(`GitHub API rate limit exceeded while trying to ${action}.${resetNote}`);
+  }
+  if (res.status === 401) {
+    return new Error(
+      'GitHub token is invalid or expired (401 Unauthorized). Reconnect your PAT in Connect GitHub.'
+    );
+  }
+  if (res.status === 403) {
+    return new Error(
+      `GitHub token lacks permission to ${action} (403 Forbidden). Ensure your PAT has "repo" scope (or "contents:write" and "pull_requests:write" for fine-grained tokens).`
+    );
+  }
+  return new Error(detail || `GitHub API error (${res.status}) while trying to ${action}.`);
+}
+
+export interface PushPullRequestParams {
+  token: string;
+  owner: string;
+  repo: string;
+  baseBranch: string;
+  branchName: string;
+  title: string;
+  body?: string;
+  commitMessage?: string;
+  files: Array<{ path: string; content: string }>;
+}
+
+export interface PushPullRequestResult {
+  prUrl: string;
+  prNumber: number;
+  branchName: string;
+  commitSha: string;
+  fullName: string;
+}
+
+/**
+ * Non-destructively creates a new feature branch from `baseBranch`, commits all
+ * generated files in one atomic commit via the GitHub Git Data API, and opens
+ * a Pull Request via the Pulls API.
+ */
+export async function pushProjectAsPullRequest(
+  params: PushPullRequestParams
+): Promise<PushPullRequestResult> {
+  const { token, owner, repo, baseBranch, branchName, title, body, commitMessage, files } = params;
+
+  const cleanOwner = owner.trim();
+  const cleanRepo = repo.trim();
+  const cleanBase = baseBranch.trim() || 'main';
+  const cleanBranch = sanitizeGitBranchName(branchName);
+  const cleanTitle = title.trim();
+
+  if (!token.trim()) {
+    throw new Error('Connect a GitHub Personal Access Token before creating a pull request.');
+  }
+  if (!cleanOwner || !cleanRepo) {
+    throw new Error('Select or enter a valid target repository in "owner/repo" format.');
+  }
+  if (!cleanBranch) {
+    throw new Error('Enter a valid feature branch name (e.g. repostitch/my-app).');
+  }
+  if (cleanBranch === cleanBase) {
+    throw new Error(
+      `Feature branch name cannot match base branch "${cleanBase}". Choose a new branch name to keep the base branch untouched.`
+    );
+  }
+  if (!cleanTitle) {
+    throw new Error('Enter a title for the pull request.');
+  }
+  if (files.length === 0) {
+    throw new Error('No project files were generated to include in the pull request.');
+  }
+
+  const fullName = `${cleanOwner}/${cleanRepo}`;
+  const repoApiBase = `https://api.github.com/repos/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}`;
+  const jsonHeaders = {
+    ...buildGitHubHeaders(token),
+    'Content-Type': 'application/json',
+  };
+
+  // 1. Read the base branch ref SHA
+  const refRes = await fetch(`${repoApiBase}/git/ref/heads/${encodeBranchPath(cleanBase)}`, {
+    headers: buildGitHubHeaders(token),
+  });
+  const refBody = (await refRes.json().catch(() => ({}))) as {
+    object?: { sha?: string };
+    message?: string;
+  };
+  if (!refRes.ok || !refBody.object?.sha) {
+    if (refRes.status === 404) {
+      throw new Error(
+        `Could not find branch "${cleanBase}" on ${fullName}. Verify the repository name and base branch.`
+      );
+    }
+    throw formatGitHubPrError(refRes, refBody, `read base branch "${cleanBase}"`);
+  }
+  const baseCommitSha = refBody.object.sha;
+
+  // 2. Read the base commit to obtain its tree SHA
+  const baseCommitRes = await fetch(`${repoApiBase}/git/commits/${baseCommitSha}`, {
+    headers: buildGitHubHeaders(token),
+  });
+  const baseCommitBody = (await baseCommitRes.json().catch(() => ({}))) as {
+    tree?: { sha?: string };
+    message?: string;
+  };
+  if (!baseCommitRes.ok || !baseCommitBody.tree?.sha) {
+    throw formatGitHubPrError(baseCommitRes, baseCommitBody, 'read base commit tree');
+  }
+  const baseTreeSha = baseCommitBody.tree.sha;
+
+  // 3. Create a single Git tree containing all generated files
+  const treeRes = await fetch(`${repoApiBase}/git/trees`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      base_tree: baseTreeSha,
+      tree: files.map((file) => ({
+        path: file.path.replace(/^\/+/, ''),
+        mode: '100644',
+        type: 'blob',
+        content: file.content,
+      })),
+    }),
+  });
+  const treeBody = (await treeRes.json().catch(() => ({}))) as {
+    sha?: string;
+    message?: string;
+  };
+  if (!treeRes.ok || !treeBody.sha) {
+    throw formatGitHubPrError(treeRes, treeBody, 'create git tree');
+  }
+
+  // 4. Create one atomic commit on top of the base commit
+  const commitRes = await fetch(`${repoApiBase}/git/commits`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      message: commitMessage?.trim() || `feat: ${cleanTitle}`,
+      tree: treeBody.sha,
+      parents: [baseCommitSha],
+    }),
+  });
+  const commitBody = (await commitRes.json().catch(() => ({}))) as {
+    sha?: string;
+    message?: string;
+  };
+  if (!commitRes.ok || !commitBody.sha) {
+    throw formatGitHubPrError(commitRes, commitBody, 'create commit');
+  }
+  const newCommitSha = commitBody.sha;
+
+  // 5. Create the new feature branch ref pointing to the atomic commit
+  const createRefRes = await fetch(`${repoApiBase}/git/refs`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      ref: `refs/heads/${cleanBranch}`,
+      sha: newCommitSha,
+    }),
+  });
+  const createRefBody = (await createRefRes.json().catch(() => ({}))) as {
+    ref?: string;
+    message?: string;
+  };
+  if (!createRefRes.ok) {
+    if (createRefRes.status === 422 && /reference already exists/i.test(createRefBody.message || '')) {
+      throw new Error(
+        `Branch "${cleanBranch}" already exists on ${fullName}. Choose a different branch name.`
+      );
+    }
+    throw formatGitHubPrError(createRefRes, createRefBody, `create branch "${cleanBranch}"`);
+  }
+
+  // 6. Open the Pull Request
+  const prRes = await fetch(`${repoApiBase}/pulls`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      title: cleanTitle,
+      head: cleanBranch,
+      base: cleanBase,
+      body:
+        body?.trim() ||
+        `Created from RepoStitch with ${files.length} stitched project files on branch \`${cleanBranch}\`.`,
+    }),
+  });
+  const prBody = (await prRes.json().catch(() => ({}))) as {
+    html_url?: string;
+    number?: number;
+    message?: string;
+    errors?: Array<{ message?: string }>;
+  };
+  if (!prRes.ok || !prBody.html_url || !prBody.number) {
+    throw formatGitHubPrError(prRes, prBody, 'open pull request');
+  }
+
+  return {
+    prUrl: prBody.html_url,
+    prNumber: prBody.number,
+    branchName: cleanBranch,
+    commitSha: newCommitSha,
+    fullName,
+  };
+}
+
