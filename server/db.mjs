@@ -42,6 +42,256 @@ export function signWebhookPayload(secret, rawBody) {
   return 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
 }
 
+/**
+ * Generate a Stripe-compatible `Stripe-Signature` header (`t=<ts>,v1=<hmac>`).
+ * Uses HMAC-SHA256 as required by Stripe's webhook MAC specification (not password hashing;
+ * user passwords use scryptSync in hashPasswordScrypt).
+ */
+export function signStripeWebhookPayload(signingKey, rawBody, timestamp = Math.floor(Date.now() / 1000)) {
+  const payloadToSign = `${timestamp}.${rawBody}`;
+  const sig = crypto.createHmac('sha256', signingKey).update(payloadToSign).digest('hex');
+  return `t=${timestamp},v1=${sig}`;
+}
+
+/**
+ * Verify a Stripe-compatible `Stripe-Signature` header using HMAC-SHA256 and timingSafeEqual.
+ * Uses HMAC-SHA256 as required by Stripe's webhook MAC specification (not password hashing).
+ */
+export function verifyStripeWebhookSignature(
+  signingKey,
+  rawBody,
+  signatureHeader,
+  toleranceSeconds = 300
+) {
+  if (!signingKey || typeof signingKey !== 'string') {
+    return { ok: false, reason: 'Webhook signing secret is not configured.' };
+  }
+  if (!signatureHeader || typeof signatureHeader !== 'string') {
+    return { ok: false, reason: 'Missing Stripe-Signature header.' };
+  }
+
+  let timestamp = null;
+  const signatures = [];
+  for (const part of signatureHeader.split(',')) {
+    const [k, v] = part.trim().split('=');
+    if (k === 't') timestamp = Number(v);
+    if (k === 'v1' && v) signatures.push(v);
+  }
+
+  if (!Number.isFinite(timestamp) || signatures.length === 0) {
+    return { ok: false, reason: 'Malformed Stripe-Signature header.' };
+  }
+
+  if (toleranceSeconds > 0) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (Math.abs(nowSec - timestamp) > toleranceSeconds) {
+      return { ok: false, reason: 'Stripe-Signature timestamp is outside the allowed tolerance.' };
+    }
+  }
+
+  const expectedHex = crypto
+    .createHmac('sha256', signingKey)
+    .update(`${timestamp}.${rawBody}`)
+    .digest('hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+
+  for (const candidate of signatures) {
+    if (!/^[0-9a-f]+$/i.test(candidate)) continue;
+    const candidateBuf = Buffer.from(candidate, 'hex');
+    if (
+      candidateBuf.length === expectedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, candidateBuf)
+    ) {
+      return { ok: true, timestamp };
+    }
+  }
+
+  return { ok: false, reason: 'Invalid Stripe webhook signature.' };
+}
+
+export const PLAN_ORDER = ['free', 'pro', 'team', 'enterprise'];
+
+export const PLAN_LIMITS = {
+  free: {
+    name: 'Free',
+    projects: 3,
+    seats: 1,
+    reposPerProject: 3,
+    aiGenerationsPerMonth: 25,
+    priceMonthly: 0,
+    priceAnnual: 0,
+  },
+  pro: {
+    name: 'Pro',
+    projects: Infinity,
+    seats: 1,
+    reposPerProject: 10,
+    aiGenerationsPerMonth: 500,
+    priceMonthly: 19,
+    priceAnnual: 190,
+  },
+  team: {
+    name: 'Team',
+    projects: Infinity,
+    seats: 25,
+    reposPerProject: 25,
+    aiGenerationsPerMonth: 2000,
+    priceMonthly: 39,
+    priceAnnual: 390,
+  },
+  enterprise: {
+    name: 'Enterprise',
+    projects: Infinity,
+    seats: Infinity,
+    reposPerProject: 50,
+    aiGenerationsPerMonth: Infinity,
+    priceMonthly: null,
+    priceAnnual: null,
+  },
+};
+
+export function getPlanConfig(planId) {
+  return PLAN_LIMITS[planId] || PLAN_LIMITS.free;
+}
+
+export function checkPlanLimit(planId, feature, currentCount, adding = 1) {
+  const cfg = getPlanConfig(planId);
+  const limit = cfg[feature];
+  if (!Number.isFinite(limit)) return null;
+
+  if (feature === 'projects' && currentCount >= limit) {
+    return {
+      feature,
+      limit,
+      current: currentCount,
+      message: `Your ${cfg.name} plan allows ${limit} projects. Upgrade to add more.`,
+    };
+  }
+  if (feature === 'seats' && currentCount + adding > limit) {
+    return {
+      feature,
+      limit,
+      current: currentCount,
+      message: `Your ${cfg.name} plan allows ${limit} seats. Upgrade to add more.`,
+    };
+  }
+  if (feature === 'reposPerProject' && currentCount > limit) {
+    return {
+      feature,
+      limit,
+      current: currentCount,
+      message: `Your ${cfg.name} plan allows up to ${limit} repos per stitch. Upgrade to add more.`,
+    };
+  }
+  if (feature === 'aiGenerationsPerMonth' && currentCount + adding > limit) {
+    return {
+      feature,
+      limit,
+      current: currentCount,
+      message: `Your ${cfg.name} plan allows ${limit} AI generations per month. Upgrade for more.`,
+    };
+  }
+  return null;
+}
+
+export function computeProratedUpgradeCents(currentPlan, targetPlan, billingCycle) {
+  const target = getPlanConfig(targetPlan);
+  const current = getPlanConfig(currentPlan);
+  const targetPrice = billingCycle === 'annual' ? target.priceAnnual : target.priceMonthly;
+  const currentPrice = billingCycle === 'annual' ? current.priceAnnual : current.priceMonthly;
+  const baseCents = Math.max(0, Math.round((targetPrice ?? 0) * 100));
+  const currentCents = Math.max(0, Math.round((currentPrice ?? 0) * 100));
+  const proratedCreditCents =
+    currentPlan !== targetPlan && currentCents > 0 && baseCents > currentCents
+      ? Math.round(currentCents * 0.5)
+      : 0;
+  const dueTodayCents = Math.max(0, baseCents - proratedCreditCents);
+  return { baseCents, proratedCreditCents, dueTodayCents };
+}
+
+export function currentYearMonth() {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function escapePdfText(text) {
+  return String(text)
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+function formatCents(cents, currency = 'usd') {
+  const amount = (Number(cents || 0) / 100).toFixed(2);
+  return String(currency).toLowerCase() === 'usd'
+    ? `$${amount}`
+    : `${amount} ${String(currency).toUpperCase()}`;
+}
+
+/**
+ * Generate a valid, self-contained PDF-1.4 receipt buffer for a billing invoice.
+ */
+export function buildReceiptPdfBuffer(invoice) {
+  const invoiceNo = invoice.number || invoice.id;
+  const amount = formatCents(invoice.amountCents, invoice.currency || 'usd');
+  const spendCap =
+    typeof invoice.spendLimitCents === 'number'
+      ? `${formatCents(invoice.spendLimitCents, invoice.currency || 'usd')}/month`
+      : 'Not configured';
+
+  const lines = [
+    'REPOSTITCH BILLING RECEIPT',
+    '------------------------------------------------------------',
+    `Invoice ID:      ${invoiceNo}`,
+    `Date:            ${invoice.date}`,
+    `Status:          ${String(invoice.status || 'paid').toUpperCase()}`,
+    `Organization:    ${invoice.orgName || 'Acme Labs'}`,
+    ...(invoice.customerEmail ? [`Customer Email:  ${invoice.customerEmail}`] : []),
+    `Plan:            ${String(invoice.plan || 'pro').toUpperCase()} (${invoice.billingCycle || 'monthly'})`,
+    `Monthly Cap:     ${spendCap}`,
+    '------------------------------------------------------------',
+    `Amount Paid:     ${amount}`,
+    '------------------------------------------------------------',
+    'Thank you for building with RepoStitch.',
+    'Support: billing@repostitch.dev',
+  ];
+
+  const streamCommands = [
+    'BT',
+    '/F1 12 Tf',
+    '54 740 Td',
+    '18 TL',
+    ...lines.map((line, index) => `${index === 0 ? '' : 'T* '}(${escapePdfText(line)}) Tj`),
+    'ET',
+  ].join('\n');
+
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n',
+    `5 0 obj\n<< /Length ${streamCommands.length} >>\nstream\n${streamCommands}\nendstream\nendobj\n`,
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+
+  return Buffer.from(pdf, 'utf8');
+}
+
 export function slugify(text) {
   return (
     String(text || '')
@@ -160,6 +410,7 @@ export function createSeedState(options = {}) {
       slug: 'acme-labs',
       plan: 'team',
       billingCycle: 'annual',
+      spendLimitCents: 10000,
       seats: 25,
       region: env.REPOSTITCH_REGION || 'us-east-1',
       createdAt: daysAgo(210),
@@ -297,6 +548,54 @@ export function createSeedState(options = {}) {
       : [],
     contacts: [],
     webhooks: [],
+    usage: {
+      period: currentYearMonth(),
+      aiGenerations: 0,
+      peakReposPerStitch: 3,
+    },
+    invoices: [
+      {
+        id: 'INV-2026-012',
+        number: 'INV-2026-012',
+        date: '2026-12-01',
+        amountCents: 39000,
+        currency: 'usd',
+        status: 'paid',
+        plan: 'team',
+        billingCycle: 'annual',
+        spendLimitCents: 10000,
+        orgName: 'Acme Labs',
+        customerEmail: 'demo@repostitch.dev',
+      },
+      {
+        id: 'INV-2026-011',
+        number: 'INV-2026-011',
+        date: '2026-11-01',
+        amountCents: 3900,
+        currency: 'usd',
+        status: 'paid',
+        plan: 'team',
+        billingCycle: 'monthly',
+        spendLimitCents: 10000,
+        orgName: 'Acme Labs',
+        customerEmail: 'demo@repostitch.dev',
+      },
+      {
+        id: 'INV-2026-010',
+        number: 'INV-2026-010',
+        date: '2026-10-01',
+        amountCents: 3900,
+        currency: 'usd',
+        status: 'paid',
+        plan: 'team',
+        billingCycle: 'monthly',
+        spendLimitCents: 10000,
+        orgName: 'Acme Labs',
+        customerEmail: 'demo@repostitch.dev',
+      },
+    ],
+    checkoutSessions: [],
+    processedWebhookEvents: [],
   };
 
   applyEnvAdminBootstrap(state, env);
@@ -388,11 +687,12 @@ export class RepoStitchDb {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1) {
-          if (applyEnvAdminBootstrap(parsed, env)) {
-            this.data = parsed;
+          const normalized = this.#ensureSchema(parsed);
+          if (applyEnvAdminBootstrap(normalized, env)) {
+            this.data = normalized;
             this.#writeSync();
           }
-          return parsed;
+          return normalized;
         }
       }
     } catch {
@@ -402,6 +702,30 @@ export class RepoStitchDb {
     this.data = seed;
     this.#writeSync();
     return seed;
+  }
+
+  #ensureSchema(data) {
+    if (data.org && data.org.spendLimitCents === undefined) {
+      data.org.spendLimitCents = data.org.plan === 'free' ? null : 10000;
+    }
+    if (!data.usage) {
+      const peak = Math.max(0, ...(data.projects || []).map((p) => Number(p.repos) || 0));
+      data.usage = {
+        period: currentYearMonth(),
+        aiGenerations: (data.builds || []).length,
+        peakReposPerStitch: peak,
+      };
+    }
+    if (!Array.isArray(data.invoices)) {
+      data.invoices = createSeedState().invoices;
+    }
+    if (!Array.isArray(data.checkoutSessions)) {
+      data.checkoutSessions = [];
+    }
+    if (!Array.isArray(data.processedWebhookEvents)) {
+      data.processedWebhookEvents = [];
+    }
+    return data;
   }
 
   markDirty() {

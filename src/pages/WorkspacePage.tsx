@@ -21,8 +21,9 @@ export function WorkspacePage() {
   const [searchParams] = useSearchParams();
   const isEmbed = searchParams.get('embed') === '1';
   const user = useAuthStore((s) => s.user);
-  const { projects, addProject, updateProject } = useOrgStore();
+  const { projects, createProject, updateProject } = useOrgStore();
   const [savedNotice, setSavedNotice] = useState(false);
+  const [limitError, setLimitError] = useState<string | null>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -185,14 +186,20 @@ export function WorkspacePage() {
         presetId: designPresetId,
         status: 'live',
       });
+      setLimitError(null);
     } else {
-      addProject({
+      const result = createProject({
         name: projectTitle,
         description: productBlueprint.tagline,
         repoSlugs: slugs,
         presetId: designPresetId,
         status: 'live',
       });
+      if (!result.ok) {
+        setLimitError(result.error);
+        return;
+      }
+      setLimitError(null);
     }
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1800);
@@ -490,6 +497,30 @@ export function WorkspacePage() {
           })}
         </div>
       </header>
+
+      {limitError && (
+        <div
+          role="alert"
+          className="shrink-0 border-b border-warning/40 bg-warning/10 px-gutter-md py-2 flex flex-wrap items-center justify-between gap-2 text-body-md text-warning"
+        >
+          <span>{limitError}</span>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/settings?tab=billing"
+              className="font-label text-label-md underline hover:opacity-80"
+            >
+              Upgrade plan
+            </Link>
+            <button
+              type="button"
+              onClick={() => setLimitError(null)}
+              className="font-mono text-[11px] opacity-80 hover:opacity-100"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main 3-Pane Workspace */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">

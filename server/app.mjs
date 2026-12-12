@@ -5,13 +5,20 @@ import net from 'node:net';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {
+  PLAN_ORDER,
   RepoStitchDb,
   TEMPLATE_LIST,
+  buildReceiptPdfBuffer,
+  checkPlanLimit,
+  computeProratedUpgradeCents,
+  currentYearMonth,
+  getPlanConfig,
   hashPasswordScrypt,
   signWebhookPayload,
   slugify,
   uid,
   verifyPasswordScrypt,
+  verifyStripeWebhookSignature,
 } from './db.mjs';
 
 const startedAt = Date.now();
@@ -118,7 +125,7 @@ const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-function apiError(status, code, message) {
+function apiError(status, code, message, extra = {}) {
   return {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -126,9 +133,67 @@ function apiError(status, code, message) {
       error: {
         code,
         message,
+        ...extra,
         request_id: uid('req'),
       },
     }),
+  };
+}
+
+function planLimitError(violation) {
+  return apiError(402, 'plan_limit_exceeded', violation.message, {
+    feature: violation.feature,
+    limit: violation.limit,
+    current: violation.current,
+    upgrade_url: '/pricing',
+  });
+}
+
+function ensureUsagePeriod(db) {
+  const period = currentYearMonth();
+  if (!db.data.usage) {
+    db.data.usage = { period, aiGenerations: 0, peakReposPerStitch: 0 };
+  }
+  if (db.data.usage.period !== period) {
+    db.data.usage.period = period;
+    db.data.usage.aiGenerations = 0;
+  }
+  return db.data.usage;
+}
+
+function computeUsageSnapshot(db) {
+  const usage = ensureUsagePeriod(db);
+  const cfg = getPlanConfig(db.data.org.plan);
+  const projectMaxRepos = Math.max(
+    0,
+    ...db.data.projects.map((p) => Number(p.repos) || (Array.isArray(p.repoSlugs) ? p.repoSlugs.length : 0))
+  );
+  const peakRepos = Math.max(Number(usage.peakReposPerStitch) || 0, projectMaxRepos);
+  usage.peakReposPerStitch = peakRepos;
+
+  const serializeLimit = (val) => (Number.isFinite(val) ? val : null);
+
+  return {
+    period: usage.period,
+    plan: db.data.org.plan,
+    billingCycle: db.data.org.billingCycle,
+    spendLimitCents: db.data.org.spendLimitCents ?? null,
+    projects: {
+      used: db.data.projects.length,
+      limit: serializeLimit(cfg.projects),
+    },
+    seats: {
+      used: db.data.members.length,
+      limit: serializeLimit(cfg.seats),
+    },
+    aiGenerations: {
+      used: Number(usage.aiGenerations) || 0,
+      limit: serializeLimit(cfg.aiGenerationsPerMonth),
+    },
+    reposPerProject: {
+      used: peakRepos,
+      limit: serializeLimit(cfg.reposPerProject),
+    },
   };
 }
 
@@ -625,10 +690,11 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
 /**
  * Pure request dispatcher for the RepoStitch HTTP API (/api/v1/*).
  */
-export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db, context = {}) {
+export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db, options = {}) {
   const parsedUrl = new URL(url, 'http://localhost');
   const pathname = parsedUrl.pathname.replace(/^\/api(?=\/v1)/, '');
   const upperMethod = String(method || 'GET').toUpperCase();
+  const rawBody = typeof body === 'string' ? body : body ? JSON.stringify(body) : '';
 
   let jsonBody = {};
   if (body && typeof body === 'string') {
@@ -641,12 +707,135 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     jsonBody = body;
   }
 
+  // Stripe billing webhook (public endpoint, authenticated strictly via HMAC signature)
+  if (upperMethod === 'POST' && pathname === '/v1/billing/webhook') {
+    const webhookSecret = options.stripeWebhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET ?? '';
+    if (!webhookSecret) {
+      return apiError(
+        503,
+        'webhook_not_configured',
+        'Stripe webhook signing secret is not configured on the server.'
+      );
+    }
+    const sigHeader =
+      headers?.['stripe-signature'] || headers?.['Stripe-Signature'] || '';
+    const verified = verifyStripeWebhookSignature(
+      webhookSecret,
+      rawBody,
+      sigHeader,
+      options.webhookToleranceSeconds ?? 300
+    );
+    if (!verified.ok) {
+      return apiError(400, 'invalid_signature', verified.reason);
+    }
+
+    const eventId = String(jsonBody.id || '').trim();
+    const eventType = String(jsonBody.type || '').trim();
+    if (!eventId || !eventType) {
+      return apiError(400, 'invalid_event', 'Webhook payload must include id and type.');
+    }
+
+    if (!Array.isArray(db.data.processedWebhookEvents)) {
+      db.data.processedWebhookEvents = [];
+    }
+    if (db.data.processedWebhookEvents.includes(eventId)) {
+      return apiJson(200, { received: true, duplicate: true, event_id: eventId });
+    }
+
+    if (eventType === 'checkout.session.completed' || eventType === 'invoice.paid') {
+      const obj = jsonBody.data?.object || {};
+      const metadata = obj.metadata || {};
+      const sessionId = obj.id || metadata.sessionId || null;
+      const existingSession = sessionId
+        ? (db.data.checkoutSessions || []).find((s) => s.id === sessionId)
+        : null;
+
+      const targetPlan = String(metadata.plan || existingSession?.plan || '').trim();
+      const targetCycle = ['monthly', 'annual'].includes(
+        metadata.billingCycle || existingSession?.billingCycle
+      )
+        ? metadata.billingCycle || existingSession?.billingCycle
+        : db.data.org.billingCycle;
+      const spendLimitCents = Number.isFinite(Number(metadata.spendLimitCents))
+        ? Math.round(Number(metadata.spendLimitCents))
+        : (existingSession?.spendLimitCents ?? db.data.org.spendLimitCents ?? null);
+
+      if (!['pro', 'team'].includes(targetPlan)) {
+        return apiError(422, 'invalid_plan', 'Webhook event does not specify a valid self-serve paid plan.');
+      }
+
+      db.data.org.plan = targetPlan;
+      db.data.org.billingCycle = targetCycle;
+      if (spendLimitCents !== null) {
+        db.data.org.spendLimitCents = spendLimitCents;
+      }
+
+      if (existingSession) {
+        existingSession.status = 'completed';
+        existingSession.completedAt = new Date().toISOString();
+      }
+
+      if (!Array.isArray(db.data.invoices)) {
+        db.data.invoices = [];
+      }
+      const alreadyInvoiced =
+        (sessionId && db.data.invoices.some((inv) => inv.sessionId === sessionId)) ||
+        db.data.invoices.some((inv) => inv.eventId === eventId);
+
+      let createdInvoice = null;
+      if (!alreadyInvoiced) {
+        const amountCents = Number.isFinite(Number(obj.amount_total))
+          ? Math.round(Number(obj.amount_total))
+          : Number.isFinite(Number(obj.amount_paid))
+            ? Math.round(Number(obj.amount_paid))
+            : (existingSession?.amountCents ??
+              computeProratedUpgradeCents('free', targetPlan, targetCycle).dueTodayCents);
+        const now = new Date();
+        const invoiceNumber = `INV-${now.getUTCFullYear()}-${String(db.data.invoices.length + 100).padStart(3, '0')}`;
+        createdInvoice = {
+          id: invoiceNumber,
+          number: invoiceNumber,
+          date: now.toISOString().slice(0, 10),
+          amountCents,
+          currency: String(obj.currency || existingSession?.currency || 'usd').toLowerCase(),
+          status: 'paid',
+          plan: targetPlan,
+          billingCycle: targetCycle,
+          spendLimitCents,
+          orgName: db.data.org.name,
+          customerEmail: obj.customer_email || db.data.users[0]?.email || 'billing@repostitch.dev',
+          ...(sessionId ? { sessionId } : {}),
+          eventId,
+        };
+        db.data.invoices.unshift(createdInvoice);
+      }
+
+      db.data.processedWebhookEvents.push(eventId);
+      db.appendAudit({
+        actor: 'stripe:webhook',
+        action: 'billing.checkout_completed',
+        target: `${targetPlan} (${targetCycle})`,
+        severity: 'warning',
+      });
+      return apiJson(200, {
+        received: true,
+        duplicate: false,
+        plan: db.data.org.plan,
+        invoice: createdInvoice,
+      });
+    }
+
+    db.data.processedWebhookEvents.push(eventId);
+    db.save();
+    return apiJson(200, { received: true, ignored: true, event_id: eventId });
+  }
+
   // Health (public)
   if (upperMethod === 'GET' && pathname === '/v1/health') {
     const draining =
-      typeof context?.isDraining === 'function'
-        ? Boolean(context.isDraining())
-        : Boolean(context?.draining);
+      typeof options?.isDraining === 'function'
+        ? Boolean(options.isDraining())
+        : Boolean(options?.draining);
     const dbHealth =
       typeof db?.checkWritable === 'function'
         ? db.checkWritable()
@@ -834,12 +1023,20 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (denied) return denied;
     const name = String(jsonBody.name || '').trim();
     if (!name) return apiError(422, 'validation_error', 'Project name is required.');
+    const projectViolation = checkPlanLimit(db.data.org.plan, 'projects', db.data.projects.length);
+    if (projectViolation) return planLimitError(projectViolation);
     const rawRepos = Array.isArray(jsonBody.repos)
       ? jsonBody.repos
       : Array.isArray(jsonBody.repoSlugs)
         ? jsonBody.repoSlugs
         : [];
     const repoSlugs = rawRepos.map((s) => String(s).trim()).filter(Boolean);
+    const repoViolation = checkPlanLimit(db.data.org.plan, 'reposPerProject', repoSlugs.length);
+    if (repoViolation) return planLimitError(repoViolation);
+    const usage = ensureUsagePeriod(db);
+    if (repoSlugs.length > usage.peakReposPerStitch) {
+      usage.peakReposPerStitch = repoSlugs.length;
+    }
     const project = {
       id: uid('proj'),
       name,
@@ -887,6 +1084,14 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       const nextSlugs = Array.isArray(jsonBody.repoSlugs)
         ? jsonBody.repoSlugs.map(String)
         : existing.repoSlugs;
+      if (Array.isArray(jsonBody.repoSlugs)) {
+        const repoViolation = checkPlanLimit(db.data.org.plan, 'reposPerProject', nextSlugs.length);
+        if (repoViolation) return planLimitError(repoViolation);
+        const usage = ensureUsagePeriod(db);
+        if (nextSlugs.length > usage.peakReposPerStitch) {
+          usage.peakReposPerStitch = nextSlugs.length;
+        }
+      }
       db.data.projects[idx] = {
         ...existing,
         ...(jsonBody.name ? { name: String(jsonBody.name).trim() } : {}),
@@ -934,6 +1139,16 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const repos = Array.isArray(jsonBody.repos) && jsonBody.repos.length > 0
       ? jsonBody.repos.map(String)
       : project.repoSlugs || ['shadcn/ui'];
+    const repoViolation = checkPlanLimit(db.data.org.plan, 'reposPerProject', repos.length);
+    if (repoViolation) return planLimitError(repoViolation);
+    const usage = ensureUsagePeriod(db);
+    const aiViolation = checkPlanLimit(
+      db.data.org.plan,
+      'aiGenerationsPerMonth',
+      usage.aiGenerations,
+      1
+    );
+    if (aiViolation) return planLimitError(aiViolation);
     const preset = String(jsonBody.preset || project.presetId || 'framer');
     const build = {
       id: uid('bld'),
@@ -946,6 +1161,10 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       created_at: new Date().toISOString(),
     };
     db.data.builds.unshift(build);
+    usage.aiGenerations += 1;
+    if (repos.length > usage.peakReposPerStitch) {
+      usage.peakReposPerStitch = repos.length;
+    }
     project.status = 'live';
     project.repoSlugs = repos;
     project.repos = repos.length;
@@ -1011,13 +1230,39 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'PATCH' && pathname === '/v1/org') {
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
+    if (jsonBody.plan !== undefined && jsonBody.plan !== db.data.org.plan) {
+      return apiError(
+        403,
+        'plan_change_requires_checkout',
+        'Direct plan changes are not permitted. Use POST /v1/billing/checkout for paid upgrades or POST /v1/billing/downgrade for downgrades.'
+      );
+    }
+    let nextSpendLimitCents = db.data.org.spendLimitCents;
+    if (jsonBody.spendLimitCents !== undefined) {
+      if (jsonBody.spendLimitCents === null) {
+        nextSpendLimitCents = null;
+      } else {
+        const parsedCap = Number(jsonBody.spendLimitCents);
+        const minCapCents = (getPlanConfig(db.data.org.plan).priceMonthly ?? 0) * 100;
+        if (!Number.isFinite(parsedCap) || parsedCap < minCapCents) {
+          return apiError(
+            422,
+            'validation_error',
+            `Monthly spend limit must be at least $${(minCapCents / 100).toFixed(0)} for your current plan.`
+          );
+        }
+        nextSpendLimitCents = Math.round(parsedCap);
+      }
+    }
     db.data.org = {
       ...db.data.org,
       ...(jsonBody.name ? { name: String(jsonBody.name) } : {}),
       ...(jsonBody.slug ? { slug: slugify(jsonBody.slug) } : {}),
       ...(jsonBody.region ? { region: String(jsonBody.region) } : {}),
-      ...(jsonBody.plan ? { plan: jsonBody.plan } : {}),
-      ...(jsonBody.billingCycle ? { billingCycle: jsonBody.billingCycle } : {}),
+      ...(jsonBody.billingCycle && ['monthly', 'annual'].includes(jsonBody.billingCycle)
+        ? { billingCycle: jsonBody.billingCycle }
+        : {}),
+      spendLimitCents: nextSpendLimitCents,
     };
     db.appendAudit({
       actor: auth.actor,
@@ -1026,6 +1271,235 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       severity: 'info',
     });
     return apiJson(200, { data: db.data.org });
+  }
+
+  // Billing: live usage, checkout, downgrade, invoices & receipt download
+  if (upperMethod === 'GET' && pathname === '/v1/billing/usage') {
+    const denied = requireScope(auth, 'org:read');
+    if (denied) return denied;
+    return apiJson(200, { data: computeUsageSnapshot(db) });
+  }
+
+  if (upperMethod === 'POST' && pathname === '/v1/billing/checkout') {
+    const denied = requireScope(auth, 'org:write');
+    if (denied) return denied;
+
+    const targetPlan = String(jsonBody.plan || '').trim();
+    if (targetPlan === 'enterprise') {
+      return apiError(
+        422,
+        'enterprise_requires_sales',
+        'Enterprise plans require custom contract negotiation. Contact sales at /contact?intent=enterprise.',
+        { contact_url: '/contact?intent=enterprise' }
+      );
+    }
+    if (!['pro', 'team'].includes(targetPlan)) {
+      return apiError(
+        422,
+        'validation_error',
+        'Self-serve checkout supports pro or team plans. Use /v1/billing/downgrade to move to free.'
+      );
+    }
+
+    const billingCycle = ['monthly', 'annual'].includes(jsonBody.billingCycle)
+      ? jsonBody.billingCycle
+      : db.data.org.billingCycle || 'monthly';
+
+    const minSpendDollars = getPlanConfig(targetPlan).priceMonthly ?? 0;
+    const spendLimitDollars = Number(jsonBody.spendLimitDollars);
+    if (!Number.isFinite(spendLimitDollars) || spendLimitDollars < minSpendDollars) {
+      return apiError(
+        422,
+        'validation_error',
+        `A monthly spending limit of at least $${minSpendDollars} is required before checkout.`
+      );
+    }
+    if (spendLimitDollars > 100_000) {
+      return apiError(
+        422,
+        'validation_error',
+        'Monthly spending limit cannot exceed $100,000.'
+      );
+    }
+
+    const idempotencyKey =
+      String(
+        headers?.['idempotency-key'] ||
+          headers?.['Idempotency-Key'] ||
+          jsonBody.idempotencyKey ||
+          ''
+      ).trim() || null;
+
+    if (!Array.isArray(db.data.checkoutSessions)) {
+      db.data.checkoutSessions = [];
+    }
+
+    if (idempotencyKey) {
+      const existing = db.data.checkoutSessions.find(
+        (s) => s.idempotencyKey === idempotencyKey
+      );
+      if (existing) {
+        return apiJson(200, { data: existing, idempotent: true });
+      }
+    }
+
+    const pricing = computeProratedUpgradeCents(db.data.org.plan, targetPlan, billingCycle);
+    const spendLimitCents = Math.round(spendLimitDollars * 100);
+    const sessionId = uid('cs');
+    const siteBase = String(jsonBody.origin || process.env.VITE_SITE_URL || 'http://localhost:5173').replace(
+      /\/+$/,
+      ''
+    );
+    const successUrl =
+      String(jsonBody.successUrl || '').trim() ||
+      `${siteBase}/settings?tab=billing&checkout=pending&session_id=${encodeURIComponent(sessionId)}`;
+    const cancelUrl =
+      String(jsonBody.cancelUrl || '').trim() ||
+      `${siteBase}/settings?tab=billing&checkout=canceled`;
+
+    const stripeSecretKey = options.stripeSecretKey ?? process.env.STRIPE_SECRET_KEY ?? '';
+    let checkoutUrl = successUrl;
+    let provider = 'stripe_self_hosted';
+
+    if (stripeSecretKey) {
+      if (typeof options.stripeCreateSession === 'function') {
+        const created = await options.stripeCreateSession({
+          sessionId,
+          plan: targetPlan,
+          billingCycle,
+          amountCents: pricing.dueTodayCents,
+          spendLimitCents,
+          successUrl,
+          cancelUrl,
+        });
+        if (created?.url) {
+          checkoutUrl = created.url;
+          provider = 'stripe';
+        }
+      } else if (typeof fetch === 'function') {
+        try {
+          const form = new URLSearchParams({
+            mode: 'subscription',
+            success_url: successUrl,
+            cancel_url: cancelUrl,
+            'metadata[sessionId]': sessionId,
+            'metadata[plan]': targetPlan,
+            'metadata[billingCycle]': billingCycle,
+            'metadata[spendLimitCents]': String(spendLimitCents),
+            'line_items[0][quantity]': '1',
+            'line_items[0][price_data][currency]': 'usd',
+            'line_items[0][price_data][unit_amount]': String(pricing.dueTodayCents),
+            'line_items[0][price_data][recurring][interval]':
+              billingCycle === 'annual' ? 'year' : 'month',
+            'line_items[0][price_data][product_data][name]': `RepoStitch ${getPlanConfig(targetPlan).name} (${billingCycle})`,
+          });
+          const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${stripeSecretKey}`,
+              'Content-Type': 'application/x-www-form-urlencoded',
+              ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+            },
+            body: form.toString(),
+          });
+          if (stripeRes.ok) {
+            const stripeJson = await stripeRes.json();
+            if (stripeJson?.url) {
+              checkoutUrl = stripeJson.url;
+              provider = 'stripe';
+            }
+          }
+        } catch {
+          // Fall back to self-hosted checkout URL if Stripe API is unreachable.
+        }
+      }
+    }
+
+    const session = {
+      id: sessionId,
+      sessionId,
+      idempotencyKey,
+      provider,
+      plan: targetPlan,
+      billingCycle,
+      spendLimitCents,
+      baseCents: pricing.baseCents,
+      proratedCreditCents: pricing.proratedCreditCents,
+      amountCents: pricing.dueTodayCents,
+      currency: 'usd',
+      status: 'open',
+      checkoutUrl,
+      cancelUrl,
+      createdAt: new Date().toISOString(),
+    };
+    db.data.checkoutSessions.unshift(session);
+    db.appendAudit({
+      actor: auth.actor,
+      action: 'billing.checkout_created',
+      target: `${targetPlan} (${billingCycle}, cap $${spendLimitDollars}/mo)`,
+      severity: 'info',
+    });
+    return apiJson(201, { data: session });
+  }
+
+  if (upperMethod === 'POST' && pathname === '/v1/billing/downgrade') {
+    const denied = requireScope(auth, 'org:write');
+    if (denied) return denied;
+    const targetPlan = String(jsonBody.plan || '').trim();
+    if (!['free', 'pro', 'team'].includes(targetPlan)) {
+      return apiError(422, 'validation_error', 'Invalid downgrade target plan.');
+    }
+    const currentIdx = PLAN_ORDER.indexOf(db.data.org.plan);
+    const targetIdx = PLAN_ORDER.indexOf(targetPlan);
+    if (targetIdx >= currentIdx) {
+      return apiError(
+        403,
+        'plan_change_requires_checkout',
+        'Upgrades must be completed via POST /v1/billing/checkout.'
+      );
+    }
+    db.data.org.plan = targetPlan;
+    if (targetPlan === 'free') {
+      db.data.org.spendLimitCents = null;
+    }
+    db.appendAudit({
+      actor: auth.actor,
+      action: 'billing.plan_downgraded',
+      target: targetPlan,
+      severity: 'warning',
+    });
+    return apiJson(200, { data: db.data.org });
+  }
+
+  if (upperMethod === 'GET' && pathname === '/v1/billing/invoices') {
+    const denied = requireScope(auth, 'org:read');
+    if (denied) return denied;
+    return apiJson(200, { data: db.data.invoices || [] });
+  }
+
+  const invoiceReceiptMatch = pathname.match(/^\/v1\/billing\/invoices\/([^/]+)\/receipt$/);
+  if (upperMethod === 'GET' && invoiceReceiptMatch) {
+    const denied = requireScope(auth, 'org:read');
+    if (denied) return denied;
+    const decoded = decodePathParam(invoiceReceiptMatch[1]);
+    if (decoded.error) return decoded.error;
+    const invoiceId = decoded.value;
+    const invoice = (db.data.invoices || []).find(
+      (inv) => inv.id === invoiceId || inv.number === invoiceId
+    );
+    if (!invoice) {
+      return apiError(404, 'not_found', 'Invoice not found.');
+    }
+    const pdfBuf = buildReceiptPdfBuffer(invoice);
+    return {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `attachment; filename="${slugify(invoice.number || invoice.id)}.pdf"`,
+        'Content-Length': String(pdfBuf.length),
+      },
+      body: pdfBuf,
+    };
   }
 
   if (upperMethod === 'GET' && pathname === '/v1/org/members') {
@@ -1046,6 +1520,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (db.data.members.some((m) => m.email === email)) {
       return apiError(409, 'conflict', 'That person is already a member.');
     }
+    const seatViolation = checkPlanLimit(db.data.org.plan, 'seats', db.data.members.length, 1);
+    if (seatViolation) return planLimitError(seatViolation);
     const member = {
       id: uid('mem'),
       name,
@@ -1223,7 +1699,10 @@ export function createRequestListener(options = {}) {
       res.setHeader('Vary', 'Origin');
       if (origin && allowedOrigins.has(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Authorization, Content-Type, Stripe-Signature, Idempotency-Key'
+        );
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       }
       res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1255,7 +1734,13 @@ export function createRequestListener(options = {}) {
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
           db,
-          { isDraining }
+          {
+            isDraining,
+            stripeWebhookSecret: options.stripeWebhookSecret,
+            stripeSecretKey: options.stripeSecretKey,
+            stripeCreateSession: options.stripeCreateSession,
+            webhookToleranceSeconds: options.webhookToleranceSeconds,
+          }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);

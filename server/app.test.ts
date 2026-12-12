@@ -18,6 +18,7 @@ import {
 import {
   RepoStitchDb,
   hashPasswordScrypt,
+  signStripeWebhookPayload,
   signWebhookPayload,
   verifyPasswordScrypt,
 } from './db.mjs';
@@ -1499,6 +1500,370 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Billing checkout, webhooks, receipts, and server-enforced plan limits', () => {
+  async function loginDemo(db: RepoStitchDb) {
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    return { Authorization: `Bearer ${token}` };
+  }
+
+  it('enforces Free-tier project, repo-per-stitch, AI generation, and seat limits with HTTP 402', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    // Downgrade to Free via authorized downgrade endpoint
+    const downgrade = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/downgrade',
+        headers: authHeaders,
+        body: JSON.stringify({ plan: 'free' }),
+      },
+      db
+    );
+    expect(downgrade.status).toBe(200);
+    expect(db.data.org.plan).toBe('free');
+
+    // 1. Seeded DB already has 3 projects -> creating a 4th project on Free must return 402
+    const fourthProject = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Fourth Project', repos: ['shadcn/ui'] }),
+      },
+      db
+    );
+    expect(fourthProject.status).toBe(402);
+    const fourthJson = JSON.parse(fourthProject.body as string);
+    expect(fourthJson.error.code).toBe('plan_limit_exceeded');
+    expect(fourthJson.error.feature).toBe('projects');
+
+    // 2. Delete one project, then try creating one with 4 repos (>3 allowed on Free)
+    const delRes = await dispatchApiRequest(
+      {
+        method: 'DELETE',
+        url: `/api/v1/projects/${db.data.projects[0].id}`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(delRes.status).toBe(200);
+
+    const tooManyRepos = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Four Repos',
+          repos: ['a/1', 'b/2', 'c/3', 'd/4'],
+        }),
+      },
+      db
+    );
+    expect(tooManyRepos.status).toBe(402);
+    expect(JSON.parse(tooManyRepos.body as string).error.feature).toBe('reposPerProject');
+
+    // 3. Stitch with >3 repos is blocked on Free
+    const existingProjectId = db.data.projects[0].id;
+    const stitchTooManyRepos = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${existingProjectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({ repos: ['a/1', 'b/2', 'c/3', 'd/4'] }),
+      },
+      db
+    );
+    expect(stitchTooManyRepos.status).toBe(402);
+    expect(JSON.parse(stitchTooManyRepos.body as string).error.feature).toBe('reposPerProject');
+
+    // 4. Exhaust Free monthly AI generations (25) and verify the 26th stitch returns 402
+    db.data.usage.aiGenerations = 25;
+    const stitchOverAi = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${existingProjectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({ repos: ['shadcn/ui'] }),
+      },
+      db
+    );
+    expect(stitchOverAi.status).toBe(402);
+    expect(JSON.parse(stitchOverAi.body as string).error.feature).toBe('aiGenerationsPerMonth');
+
+    // 5. Inviting a member when already at/over 1 seat on Free returns 402
+    const inviteBlocked = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Extra', email: 'extra@acme.dev', role: 'member' }),
+      },
+      db
+    );
+    expect(inviteBlocked.status).toBe(402);
+    expect(JSON.parse(inviteBlocked.body as string).error.feature).toBe('seats');
+  });
+
+  it('rejects direct plan changes on PATCH /v1/org while allowing safe org updates', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+    db.data.org.plan = 'free';
+
+    const directUpgrade = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers: authHeaders,
+        body: JSON.stringify({ plan: 'pro' }),
+      },
+      db
+    );
+    expect(directUpgrade.status).toBe(403);
+    expect(JSON.parse(directUpgrade.body as string).error.code).toBe('plan_change_requires_checkout');
+    expect(db.data.org.plan).toBe('free');
+
+    const safeUpdate = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Acme Studio', region: 'eu-west-1' }),
+      },
+      db
+    );
+    expect(safeUpdate.status).toBe(200);
+    expect(db.data.org.name).toBe('Acme Studio');
+    expect(db.data.org.region).toBe('eu-west-1');
+  });
+
+  it('returns live metered usage on GET /v1/billing/usage and updates on project/stitch activity', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    const beforeRes = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/billing/usage', headers: authHeaders },
+      db
+    );
+    expect(beforeRes.status).toBe(200);
+    const before = JSON.parse(beforeRes.body as string).data;
+    expect(before.projects.used).toBe(3);
+    expect(before.aiGenerations.used).toBe(0);
+
+    // Create a 4-repo project on Team plan and run a stitch build
+    const created = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Metered App',
+          repos: ['shadcn/ui', 'open-webui', 'excalidraw', 'better-auth'],
+        }),
+      },
+      db
+    );
+    expect(created.status).toBe(201);
+    const projectId = JSON.parse(created.body as string).data.id;
+
+    const stitch = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    expect(stitch.status).toBe(201);
+
+    const afterRes = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/billing/usage', headers: authHeaders },
+      db
+    );
+    expect(afterRes.status).toBe(200);
+    const after = JSON.parse(afterRes.body as string).data;
+    expect(after.projects.used).toBe(4);
+    expect(after.aiGenerations.used).toBe(1);
+    expect(after.reposPerProject.used).toBe(4);
+  });
+
+  it('requires spend limit on checkout, keeps org plan unchanged until HMAC-verified webhook, and is idempotent', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+    db.data.org.plan = 'free';
+    db.data.org.spendLimitCents = null;
+    const webhookSecret = 'whsec_test_stripe_signing_secret';
+
+    // Enterprise is rejected from self-serve checkout
+    const entRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/checkout',
+        headers: authHeaders,
+        body: JSON.stringify({ plan: 'enterprise', billingCycle: 'annual', spendLimitDollars: 500 }),
+      },
+      db
+    );
+    expect(entRes.status).toBe(422);
+    expect(JSON.parse(entRes.body as string).error.code).toBe('enterprise_requires_sales');
+
+    // Missing or too-low monthly spend cap is rejected
+    const lowCap = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/checkout',
+        headers: authHeaders,
+        body: JSON.stringify({ plan: 'pro', billingCycle: 'monthly', spendLimitDollars: 10 }),
+      },
+      db
+    );
+    expect(lowCap.status).toBe(422);
+
+    // Valid checkout creates session idempotently without mutating org.plan
+    const checkoutPayload = JSON.stringify({
+      plan: 'pro',
+      billingCycle: 'monthly',
+      spendLimitDollars: 75,
+    });
+    const session1 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/checkout',
+        headers: { ...authHeaders, 'Idempotency-Key': 'idem_pro_001' },
+        body: checkoutPayload,
+      },
+      db
+    );
+    expect(session1.status).toBe(201);
+    const s1Data = JSON.parse(session1.body as string).data;
+    expect(s1Data.plan).toBe('pro');
+    expect(s1Data.spendLimitCents).toBe(7500);
+    expect(db.data.org.plan).toBe('free'); // Still free until webhook confirms payment!
+
+    const session2 = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/checkout',
+        headers: { ...authHeaders, 'Idempotency-Key': 'idem_pro_001' },
+        body: checkoutPayload,
+      },
+      db
+    );
+    expect(session2.status).toBe(200);
+    expect(JSON.parse(session2.body as string).data.sessionId).toBe(s1Data.sessionId);
+
+    const createdSession = db.data.checkoutSessions[0];
+    expect(createdSession).toBeDefined();
+    expect(s1Data.sessionId).toBe(createdSession.id);
+    expect(s1Data.amountCents).toBe(createdSession.amountCents);
+    expect(s1Data.spendLimitCents).toBe(createdSession.spendLimitCents);
+
+    // Webhook with invalid signature is rejected
+    const webhookBody = JSON.stringify({
+      id: 'evt_checkout_001',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: createdSession.id,
+          amount_total: createdSession.amountCents,
+          currency: 'usd',
+          customer_email: 'demo@repostitch.dev',
+          metadata: {
+            plan: 'pro',
+            billingCycle: 'monthly',
+            spendLimitCents: String(createdSession.spendLimitCents),
+          },
+        },
+      },
+    });
+
+    const badSig = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/webhook',
+        headers: { 'Stripe-Signature': 't=123,v1=deadbeef' },
+        body: webhookBody,
+      },
+      db,
+      { stripeWebhookSecret: webhookSecret }
+    );
+    expect(badSig.status).toBe(400);
+    expect(db.data.org.plan).toBe('free');
+
+    // Webhook with valid HMAC signature activates Pro plan and creates persisted invoice
+    const invoicesBefore = db.data.invoices.length;
+    const validSig = signStripeWebhookPayload(webhookSecret, webhookBody);
+    const goodWebhook = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/webhook',
+        headers: { 'Stripe-Signature': validSig },
+        body: webhookBody,
+      },
+      db,
+      { stripeWebhookSecret: webhookSecret }
+    );
+    expect(goodWebhook.status).toBe(200);
+    const whJson = JSON.parse(goodWebhook.body as string);
+    expect(whJson.received).toBe(true);
+    expect(whJson.duplicate).toBe(false);
+    expect(db.data.org.plan).toBe('pro');
+    expect(db.data.org.spendLimitCents).toBe(7500);
+    expect(db.data.invoices.length).toBe(invoicesBefore + 1);
+
+    // Retried webhook delivery is idempotent and does not create a duplicate invoice
+    const retryWebhook = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/billing/webhook',
+        headers: { 'Stripe-Signature': validSig },
+        body: webhookBody,
+      },
+      db,
+      { stripeWebhookSecret: webhookSecret }
+    );
+    expect(retryWebhook.status).toBe(200);
+    expect(JSON.parse(retryWebhook.body as string).duplicate).toBe(true);
+    expect(db.data.invoices.length).toBe(invoicesBefore + 1);
+
+    // List invoices and download a valid PDF receipt for the newly created invoice
+    const invList = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/billing/invoices', headers: authHeaders },
+      db
+    );
+    expect(invList.status).toBe(200);
+    const invoices = JSON.parse(invList.body as string).data;
+    expect(invoices.length).toBe(invoicesBefore + 1);
+    const latestId = invoices[0].id;
+
+    const receipt = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: `/api/v1/billing/invoices/${encodeURIComponent(latestId)}/receipt`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(receipt.status).toBe(200);
+    expect(receipt.headers['Content-Type']).toBe('application/pdf');
+    expect(receipt.headers['Content-Disposition']).toContain('.pdf');
+    const pdfText = (receipt.body as Buffer).toString('utf8');
+    expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
+    expect(pdfText).toContain(latestId);
+    expect(pdfText.trim().endsWith('%%EOF')).toBe(true);
   });
 });
 
