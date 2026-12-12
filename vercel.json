@@ -20,7 +20,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://*.webcontainer-api.io https://*.stackblitz.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.githubusercontent.com https://generativelanguage.googleapis.com https://openrouter.ai https://*.webcontainer-api.io wss://*.webcontainer-api.io https://*.stackblitz.io wss://*.stackblitz.io; frame-src 'self' blob: https://*.webcontainer-api.io https://*.stackblitz.io; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://*.webcontainer-api.io https://*.stackblitz.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://*.githubusercontent.com https://api.vercel.com https://api.netlify.com https://generativelanguage.googleapis.com https://openrouter.ai https://*.webcontainer-api.io wss://*.webcontainer-api.io https://*.stackblitz.io wss://*.stackblitz.io; frame-src 'self' blob: https://*.webcontainer-api.io https://*.stackblitz.io; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
         }
       ]
     },

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
-import { extractZipBuffer, writeConfig } from './repostitch.mjs';
+import { apiRequest, extractZipBuffer, writeConfig } from './repostitch.mjs';
 
 const tempDirs: string[] = [];
 
@@ -82,6 +82,67 @@ describe('repostitch CLI security helpers', () => {
       const nullBuf = await nullZip.generateAsync({ type: 'nodebuffer' });
       await expect(extractZipBuffer(nullBuf, outDir)).rejects.toThrow(/unsafe archive entry path/i);
     });
+
+    it('rejects sibling-prefix absolute entries (<outDir>-sibling/canary.txt)', async () => {
+      const baseDir = createTempDir('repostitch-zip-abs-sibling-');
+      const outDir = path.join(baseDir, 'out');
+      const siblingEntry = `${outDir}-sibling/canary.txt`;
+
+      const zip = new JSZip();
+      zip.file('safe.txt', 'safe-marker\n');
+      zip.file(siblingEntry, 'zip-slip-marker\n');
+      const buf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      expect(fs.existsSync(siblingEntry)).toBe(false);
+      expect(fs.existsSync(path.join(outDir, 'safe.txt'))).toBe(false);
+    });
+
+    it('rejects absolute entry paths even when prefixed with outDir', async () => {
+      const baseDir = createTempDir('repostitch-zip-abs-inside-');
+      const outDir = path.join(baseDir, 'out');
+      const absInsideEntry = path.posix.join(
+        path.resolve(outDir).replace(/\\/g, '/'),
+        'injected.txt',
+      );
+
+      const zip = new JSZip();
+      zip.file(absInsideEntry, 'injected');
+      const buf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      expect(fs.existsSync(path.join(outDir, 'injected.txt'))).toBe(false);
+    });
+
+    it('rejects backslash absolute and traversal paths while normalizing safe relative backslash paths', async () => {
+      const baseDir = createTempDir('repostitch-zip-backslash-');
+      const outDir = path.join(baseDir, 'out');
+
+      for (const unsafeEntry of [
+        '\\evil.txt',
+        '\\\\server\\share\\evil.txt',
+        'C:\\Windows\\evil.txt',
+        '..\\out-sibling\\canary.txt',
+        'nested\\..\\..\\out-sibling\\canary.txt',
+      ]) {
+        const unsafeZip = new JSZip();
+        unsafeZip.file(unsafeEntry, 'escaped');
+        const unsafeBuf = await unsafeZip.generateAsync({ type: 'nodebuffer' });
+        await expect(extractZipBuffer(unsafeBuf, outDir)).rejects.toThrow(
+          /escapes output directory/i,
+        );
+      }
+
+      expect(fs.existsSync(path.join(baseDir, 'out-sibling', 'canary.txt'))).toBe(false);
+
+      const safeZip = new JSZip();
+      safeZip.file('sub\\nested\\file.txt', 'nested-ok\n');
+      const safeBuf = await safeZip.generateAsync({ type: 'nodebuffer' });
+      await extractZipBuffer(safeBuf, outDir);
+      expect(fs.readFileSync(path.join(outDir, 'sub', 'nested', 'file.txt'), 'utf8')).toBe(
+        'nested-ok\n',
+      );
+    });
   });
 
   describe('writeConfig', () => {
@@ -108,6 +169,60 @@ describe('repostitch CLI security helpers', () => {
         writeConfig({ api_url: 'http://127.0.0.1:8787', token: 'rotated-token' }, configPath);
         expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
       }
+    });
+  });
+
+  describe('apiRequest resilience', () => {
+    it('retries GET requests on transient 503 and recovers', async () => {
+      let attempts = 0;
+      const mockFetch = async (_url: string, init?: RequestInit) => {
+        attempts += 1;
+        expect(init?.signal).toBeDefined();
+        if (attempts === 1) {
+          return new Response(JSON.stringify({ error: { message: 'busy' } }), { status: 503 });
+        }
+        return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+      };
+
+      const data = await apiRequest('http://127.0.0.1:8787', 'tok', '/api/v1/health', {
+        fetchImpl: mockFetch,
+        sleep: async () => {},
+        random: () => 0.5,
+      });
+      expect(data).toEqual({ status: 'ok' });
+      expect(attempts).toBe(2);
+    });
+
+    it('does not retry non-idempotent POST requests and fails fast on 404', async () => {
+      let postAttempts = 0;
+      const postFetch = async () => {
+        postAttempts += 1;
+        return new Response(JSON.stringify({ error: { message: 'server error' } }), {
+          status: 503,
+        });
+      };
+      await expect(
+        apiRequest('http://127.0.0.1:8787', 'tok', '/api/v1/projects', {
+          method: 'POST',
+          body: { name: 'demo' },
+          fetchImpl: postFetch,
+          sleep: async () => {},
+        }),
+      ).rejects.toThrow(/server error/i);
+      expect(postAttempts).toBe(1);
+
+      let getAttempts = 0;
+      const notFoundFetch = async () => {
+        getAttempts += 1;
+        return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 });
+      };
+      await expect(
+        apiRequest('http://127.0.0.1:8787', 'tok', '/api/v1/projects/missing', {
+          fetchImpl: notFoundFetch,
+          sleep: async () => {},
+        }),
+      ).rejects.toThrow(/not found/i);
+      expect(getAttempts).toBe(1);
     });
   });
 });

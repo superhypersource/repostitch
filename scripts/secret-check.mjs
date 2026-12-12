@@ -92,6 +92,8 @@ function isIgnoredCandidate(candidate) {
     candidate.includes('****') ||
     candidate.includes('EXAMPLE') ||
     candidate.includes('PLACEHOLDER') ||
+    /test[_-]?token/i.test(candidate) ||
+    /^[a-z]+-password-\d+$/i.test(candidate) ||
     /(.)\1{11,}/.test(candidate)
   );
 }

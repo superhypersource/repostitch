@@ -500,7 +500,7 @@ export function LivePreviewPane() {
         </div>
 
         {/* Design System Preset Selector */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <select
             aria-label="Select Design System Preset"
             value={designPresetId}
@@ -651,11 +651,24 @@ export function LivePreviewPane() {
               type="button"
               disabled={activeIdx <= 0}
               onClick={() => selectHtmlVersion(activeIdx - 1)}
+              aria-label="Undo to previous version"
               title="Undo to previous version"
               className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 undo
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={activeIdx >= currentVersions.length - 1}
+              onClick={() => selectHtmlVersion(activeIdx + 1)}
+              aria-label="Redo to next version"
+              title="Redo to next version"
+              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                redo
               </span>
             </button>
             <div className="flex items-center gap-0.5 bg-surface-muted border border-outline rounded p-0.5">

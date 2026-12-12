@@ -1,3 +1,4 @@
+import { escapeHtml } from '../lib/format';
 import type {
   DesignPresetId,
   ExternalContextUrl,
@@ -57,14 +58,6 @@ export function resolveEffectivePreset(
   if (/docs|notion|cms|blog|stripe|commerce|saas/.test(combined)) return DESIGN_PRESETS.webflow;
   if (/rust|go|telemetry|osint|security|mcp|cli/.test(combined)) return DESIGN_PRESETS['dark-ops'];
   return DESIGN_PRESETS.obsidian;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 /**

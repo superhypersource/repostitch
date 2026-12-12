@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { escapeHtml, nowTime } from '../lib/format';
 import {
   createPlaceholderRepo,
   fetchGitHubRepo,
@@ -34,6 +35,7 @@ import {
   buildCombinedArchitectureDossierSummary,
   buildFourZoneArchitecture,
 } from '../services/slashGraphDossier';
+import { loadWebContainerModule } from '../services/webcontainerLoader';
 import type {
   ConsoleLogEntry,
   DesignPresetId,
@@ -53,25 +55,13 @@ import type {
   WebContainerPhase,
 } from '../types/repostitch';
 
-type WebContainerModule = typeof import('../services/webcontainer');
 type ProductSynthesizerModule = typeof import('../services/productSynthesizer');
 type GenerativeUiEngineModule = typeof import('../services/generativeUiEngine');
 
-let webContainerModulePromise: Promise<WebContainerModule> | null = null;
 let productSynthesizerModule: ProductSynthesizerModule | null = null;
 let productSynthesizerPromise: Promise<ProductSynthesizerModule> | null = null;
 let generativeUiEngineModule: GenerativeUiEngineModule | null = null;
 let generativeUiEnginePromise: Promise<GenerativeUiEngineModule> | null = null;
-
-function loadWebContainerModule(): Promise<WebContainerModule> {
-  if (!webContainerModulePromise) {
-    webContainerModulePromise = import('../services/webcontainer').catch((err) => {
-      webContainerModulePromise = null;
-      throw err;
-    });
-  }
-  return webContainerModulePromise;
-}
 
 function loadProductSynthesizer(): Promise<ProductSynthesizerModule> {
   if (!productSynthesizerPromise) {
@@ -114,6 +104,33 @@ export interface CanvasConnection {
   accent: RepoAccent;
 }
 
+export interface CanvasSnapshot {
+  workspaceRepos: RepoItem[];
+  connections: CanvasConnection[];
+  nodePositions: Record<string, { x: number; y: number }>;
+  label: string;
+}
+
+const MAX_CANVAS_HISTORY = 20;
+
+function createCanvasSnapshot(state: StitchState, label: string): CanvasSnapshot {
+  return {
+    workspaceRepos: state.workspaceRepos,
+    connections: state.connections,
+    nodePositions: { ...state.nodePositions },
+    label,
+  };
+}
+
+function pushCanvasHistory(state: StitchState, label: string) {
+  const snapshot = createCanvasSnapshot(state, label);
+  return {
+    canvasUndoStack: [...state.canvasUndoStack, snapshot].slice(-MAX_CANVAS_HISTORY),
+    canvasRedoStack: [] as CanvasSnapshot[],
+    canvasUndoToast: { id: Date.now(), message: label },
+  };
+}
+
 interface StitchState {
   projectTitle: string;
   landingRepos: string[];
@@ -122,6 +139,9 @@ interface StitchState {
   privateRepos: RepoItem[];
   connections: CanvasConnection[];
   nodePositions: Record<string, { x: number; y: number }>;
+  canvasUndoStack: CanvasSnapshot[];
+  canvasRedoStack: CanvasSnapshot[];
+  canvasUndoToast: { id: number; message: string } | null;
   inspectedRepoId: string | null;
   isExportModalOpen: boolean;
   isGitHubModalOpen: boolean;
@@ -158,7 +178,6 @@ interface StitchState {
   allowRemix: boolean;
   previewRefreshKey: number;
   hmrLatencyMs: number;
-  lastStitchActionAt: number;
 
   // Actions
   setProjectTitle: (title: string) => void;
@@ -176,9 +195,13 @@ interface StitchState {
     },
   ) => Promise<void>;
   addRepoToCanvas: (input: string) => Promise<void>;
+  retryRepoFetch: (repoId: string) => Promise<void>;
   removeRepoFromCanvas: (repoId: string) => void;
   clearCanvasRepos: () => void;
   removeInvalidCanvasRepos: () => void;
+  undoCanvas: () => void;
+  redoCanvas: () => void;
+  dismissCanvasUndoToast: () => void;
   toggleComponentSelection: (repoId: string, componentId: string) => void;
   setRepoBranch: (repoId: string, branch: string) => Promise<void>;
   refreshRepoFromGitHub: (repoId: string) => Promise<void>;
@@ -202,7 +225,6 @@ interface StitchState {
   selectHtmlVersion: (index: number) => void;
   importReposFromSheet: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
   addExternalContextUrls: (urls: ExternalContextUrl[]) => void;
-  clearExternalContextUrls: () => void;
   openInspector: (repoId: string) => void;
   closeInspector: () => void;
   openExportModal: () => void;
@@ -217,7 +239,6 @@ interface StitchState {
   closeBriefModal: () => void;
   updateProductBrief: (updates: Partial<ProductScreenBrief>) => void;
   proposeBriefFromRepos: () => ProductScreenBrief;
-  saveGeminiApiKey: (key: string | null) => void;
   saveLlmSettings: (settings: {
     provider: LlmProviderId;
     geminiApiKey: string | null;
@@ -277,11 +298,6 @@ function computeDefaultPositions(repos: RepoItem[]): Record<string, { x: number;
   return positions;
 }
 
-function nowTime(): string {
-  const d = new Date();
-  return d.toTimeString().slice(0, 8);
-}
-
 function createEmptyBlueprint(projectTitle: string): ProductBlueprint {
   return {
     productName: projectTitle,
@@ -322,14 +338,6 @@ function createEmptyHtmlVersions(): Record<SurfaceMode, StitchHtmlVersion[]> {
     onboarding: [],
     pricing: [],
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function buildImmediatePreviewHtml(
@@ -576,6 +584,27 @@ function buildSyncOrDeferredGraphPatch(
   };
 }
 
+const SHEET_IMPORT_MAX_CONCURRENCY = 4;
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const currentIndex = nextIndex++;
+        await worker(items[currentIndex]);
+      }
+    }),
+  );
+}
+
 function persistWorkspaceState(get: () => StitchState) {
   const s = get();
   saveLocalWorkspaceSnapshot({
@@ -602,6 +631,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     accent: repo.accent,
   })),
   nodePositions: computeDefaultPositions(DEFAULT_WORKSPACE_REPOS),
+  canvasUndoStack: [],
+  canvasRedoStack: [],
+  canvasUndoToast: null,
   inspectedRepoId: null,
   isExportModalOpen: false,
   isGitHubModalOpen: false,
@@ -651,7 +683,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   allowRemix: true,
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
-  lastStitchActionAt: Date.now(),
 
   setProjectTitle: (title) => {
     set({ projectTitle: title });
@@ -772,6 +803,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ],
         connections,
         nodePositions: computeDefaultPositions(initialRepos),
+        canvasRedoStack: [],
+        canvasUndoToast: null,
         inspectedRepoId: null,
         isExportModalOpen: false,
         externalContextUrls: webUrls,
@@ -873,9 +906,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                     fetchError: message,
                     description: message,
                     isRateLimited: rateLimited,
-                    statusNotice: rateLimited
-                      ? 'Rate limited — Connect GitHub'
-                      : 'No UI components found',
+                    statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
                     components: [],
                   }
                 : r,
@@ -887,9 +918,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                     fetchStatus: 'error',
                     fetchError: message,
                     isRateLimited: rateLimited,
-                    statusNotice: rateLimited
-                      ? 'Rate limited — Connect GitHub'
-                      : 'No UI components found',
+                    statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
                     components: [],
                   }
                 : r,
@@ -955,6 +984,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           },
         ],
         nodePositions: nextPos,
+        canvasRedoStack: [],
         hmrLatencyMs: 32 + Math.floor(Math.random() * 18),
       };
     });
@@ -1007,9 +1037,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   fetchError: message,
                   description: message,
                   isRateLimited: rateLimited,
-                  statusNotice: rateLimited
-                    ? 'Rate limited — Connect GitHub'
-                    : 'No UI components found',
+                  statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
                   components: [],
                 }
               : r,
@@ -1021,9 +1049,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   fetchStatus: 'error',
                   fetchError: message,
                   isRateLimited: rateLimited,
-                  statusNotice: rateLimited
-                    ? 'Rate limited — Connect GitHub'
-                    : 'No UI components found',
+                  statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
                   components: [],
                 }
               : r,
@@ -1040,12 +1066,117 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }
   },
 
+  retryRepoFetch: async (repoId) => {
+    const target =
+      get().workspaceRepos.find((r) => r.id === repoId) ??
+      get().libraryRepos.find((r) => r.id === repoId);
+    if (!target) return;
+
+    set((state) => ({
+      workspaceRepos: state.workspaceRepos.map((r) =>
+        r.id === repoId
+          ? {
+              ...r,
+              fetchStatus: 'loading',
+              fetchError: undefined,
+              statusNotice: undefined,
+              isRateLimited: false,
+            }
+          : r,
+      ),
+      libraryRepos: state.libraryRepos.map((r) =>
+        r.id === repoId
+          ? {
+              ...r,
+              fetchStatus: 'loading',
+              fetchError: undefined,
+              statusNotice: undefined,
+              isRateLimited: false,
+            }
+          : r,
+      ),
+    }));
+
+    get().appendLog('info', `[github] Retrying ${target.owner}/${target.repo}...`);
+
+    try {
+      const liveRepo = await fetchGitHubRepo(target.slug, {
+        branchOverride: target.selectedBranch,
+        accent: target.accent,
+        existing: target,
+        token: get().githubToken,
+      });
+
+      const [synth, ui] = await loadWorkspaceEngines();
+      workspaceInitialized = true;
+      graphSyncSeq += 1;
+      set((state) => {
+        const nextRepos = state.workspaceRepos.map((r) =>
+          r.id === repoId ? { ...liveRepo, id: repoId } : r,
+        );
+        const nextState = {
+          ...state,
+          workspaceRepos: nextRepos,
+          libraryRepos: state.libraryRepos.map((r) =>
+            r.id === repoId ? { ...liveRepo, id: repoId } : r,
+          ),
+        };
+        return {
+          workspaceRepos: nextState.workspaceRepos,
+          libraryRepos: nextState.libraryRepos,
+          ...buildGraphSyncedPatch(nextState, synth, ui),
+        };
+      });
+      persistWorkspaceState(get);
+
+      get().appendLog(
+        'success',
+        `✓ Retried ${liveRepo.slug} · ${liveRepo.components.length} components from ${liveRepo.selectedBranch}`,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'GitHub fetch failed';
+      const rateLimited = /rate limit|403|429/i.test(message);
+      set((state) => ({
+        workspaceRepos: state.workspaceRepos.map((r) =>
+          r.id === repoId
+            ? {
+                ...r,
+                fetchStatus: 'error',
+                fetchError: message,
+                description: message,
+                isRateLimited: rateLimited,
+                statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
+                components: [],
+              }
+            : r,
+        ),
+        libraryRepos: state.libraryRepos.map((r) =>
+          r.id === repoId
+            ? {
+                ...r,
+                fetchStatus: 'error',
+                fetchError: message,
+                isRateLimited: rateLimited,
+                statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : message,
+                components: [],
+              }
+            : r,
+        ),
+      }));
+      get().appendLog('warning', `! ${message}`);
+    }
+  },
+
   removeRepoFromCanvas: (repoId) => {
     set((state) => {
+      const target = state.workspaceRepos.find((r) => r.id === repoId);
+      if (!target) return state;
+      const historyPatch = pushCanvasHistory(state, `Removed ${target.slug}`);
       const nextRepos = state.workspaceRepos.filter((r) => r.id !== repoId);
       const nextConnections = state.connections.filter((c) => c.source !== repoId);
       const nextState = { ...state, workspaceRepos: nextRepos, connections: nextConnections };
       return {
+        ...historyPatch,
         workspaceRepos: nextRepos,
         connections: nextConnections,
         inspectedRepoId: state.inspectedRepoId === repoId ? null : state.inspectedRepoId,
@@ -1066,8 +1197,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   clearCanvasRepos: () => {
     set((state) => {
+      if (state.workspaceRepos.length === 0) return state;
+      const count = state.workspaceRepos.length;
+      const historyPatch = pushCanvasHistory(
+        state,
+        `Cleared ${count} ${count === 1 ? 'repo' : 'repos'} from canvas`,
+      );
       const nextState = { ...state, workspaceRepos: [], connections: [] };
       return {
+        ...historyPatch,
         workspaceRepos: [],
         connections: [],
         inspectedRepoId: null,
@@ -1088,12 +1226,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     const state = get();
     const invalidIds = new Set(state.workspaceRepos.filter(isInvalid).map((r) => r.id));
+    if (invalidIds.size === 0) {
+      get().appendLog('info', '[canvas] No invalid or empty nodes found');
+      return;
+    }
     const remaining = state.workspaceRepos.filter((r) => !invalidIds.has(r.id));
 
     set((prev) => {
+      const historyPatch = pushCanvasHistory(
+        prev,
+        `Removed ${invalidIds.size} invalid ${invalidIds.size === 1 ? 'node' : 'nodes'}`,
+      );
       const nextConnections = prev.connections.filter((c) => !invalidIds.has(c.source));
       const nextState = { ...prev, workspaceRepos: remaining, connections: nextConnections };
       return {
+        ...historyPatch,
         workspaceRepos: remaining,
         libraryRepos: prev.libraryRepos.filter((r) => !invalidIds.has(r.id) && !isInvalid(r)),
         connections: nextConnections,
@@ -1109,11 +1256,81 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     get().appendLog(
       'info',
-      invalidIds.size > 0
-        ? `✓ Removed ${invalidIds.size} invalid/empty ${invalidIds.size === 1 ? 'node' : 'nodes'} from canvas`
-        : '[canvas] No invalid or empty nodes found',
+      `✓ Removed ${invalidIds.size} invalid/empty ${invalidIds.size === 1 ? 'node' : 'nodes'} from canvas`,
     );
   },
+
+  undoCanvas: () => {
+    const current = get();
+    if (current.canvasUndoStack.length === 0) return;
+    const snapshot = current.canvasUndoStack[current.canvasUndoStack.length - 1];
+
+    set((state) => {
+      if (state.canvasUndoStack.length === 0) return state;
+      const last = state.canvasUndoStack[state.canvasUndoStack.length - 1];
+      const nextUndo = state.canvasUndoStack.slice(0, -1);
+      const redoSnapshot = createCanvasSnapshot(state, last.label);
+      const nextRedo = [...state.canvasRedoStack, redoSnapshot].slice(-MAX_CANVAS_HISTORY);
+      const nextState = {
+        ...state,
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+      };
+      return {
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+        canvasUndoStack: nextUndo,
+        canvasRedoStack: nextRedo,
+        canvasUndoToast: null,
+        inspectedRepoId:
+          state.inspectedRepoId && last.workspaceRepos.some((r) => r.id === state.inspectedRepoId)
+            ? state.inspectedRepoId
+            : null,
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
+      };
+    });
+    persistWorkspaceState(get);
+    get().appendLog('info', `[canvas] Undid: ${snapshot.label}`);
+  },
+
+  redoCanvas: () => {
+    const current = get();
+    if (current.canvasRedoStack.length === 0) return;
+    const snapshot = current.canvasRedoStack[current.canvasRedoStack.length - 1];
+
+    set((state) => {
+      if (state.canvasRedoStack.length === 0) return state;
+      const last = state.canvasRedoStack[state.canvasRedoStack.length - 1];
+      const nextRedo = state.canvasRedoStack.slice(0, -1);
+      const undoSnapshot = createCanvasSnapshot(state, last.label);
+      const nextUndo = [...state.canvasUndoStack, undoSnapshot].slice(-MAX_CANVAS_HISTORY);
+      const nextState = {
+        ...state,
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+      };
+      return {
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+        canvasUndoStack: nextUndo,
+        canvasRedoStack: nextRedo,
+        canvasUndoToast: null,
+        inspectedRepoId:
+          state.inspectedRepoId && last.workspaceRepos.some((r) => r.id === state.inspectedRepoId)
+            ? state.inspectedRepoId
+            : null,
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
+      };
+    });
+    persistWorkspaceState(get);
+    get().appendLog('info', `[canvas] Redid: ${snapshot.label}`);
+  },
+
+  dismissCanvasUndoToast: () => set({ canvasUndoToast: null }),
 
   toggleComponentSelection: (repoId, componentId) => {
     let toggledName = '';
@@ -1212,11 +1429,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   fetchStatus: 'error',
                   fetchError: msg,
                   isRateLimited: rateLimited,
-                  statusNotice: rateLimited
-                    ? 'Rate limited — Connect GitHub'
-                    : r.components.length === 0
-                      ? 'No UI components found'
-                      : undefined,
+                  statusNotice: rateLimited ? 'Rate limited — Connect GitHub' : msg,
                 }
               : r,
           ),
@@ -1258,6 +1471,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       ];
       return {
         connections: nextConnections,
+        canvasRedoStack: [],
         ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
@@ -1267,6 +1481,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       const nextConnections = state.connections.filter((c) => c.id !== connectionId);
       return {
         connections: nextConnections,
+        canvasRedoStack: [],
         ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
@@ -1290,7 +1505,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       previewMode: 'webcontainer',
       webContainerError: null,
       webContainerStatus: 'booting',
-      lastStitchActionAt: Date.now(),
       previewRefreshKey: state.previewRefreshKey + 1,
     });
 
@@ -1682,10 +1896,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       return { externalContextUrls: merged };
     }),
 
-  clearExternalContextUrls: () => set({ externalContextUrls: [] }),
-
   importReposFromSheet: async (slugs, webUrls = []) => {
-    const cleanSlugs = slugs.slice(0, 12);
+    const cleanSlugs = slugs
+      .slice(0, 12)
+      .map((slug) => slug.trim())
+      .filter(Boolean);
     if (webUrls.length > 0) {
       get().addExternalContextUrls(webUrls);
       get().appendLog(
@@ -1693,11 +1908,157 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         `[url-bridge] Bridged ${webUrls.length} external web/OpenAPI/spec URL(s) into product context.`,
       );
     }
+
+    let didSeedRepos = false;
     if (cleanSlugs.length > 0) {
       get().appendLog('info', `[sheet] Importing ${cleanSlugs.length} repositories into canvas...`);
-      for (const slug of cleanSlugs) {
-        await get().addRepoToCanvas(slug);
+
+      const initialState = get();
+      const seenIds = new Set(initialState.workspaceRepos.map((r) => r.id));
+      const baseCount = initialState.workspaceRepos.length;
+
+      interface SeededSheetEntry {
+        input: string;
+        seedRepo: RepoItem;
+        isPresetOrPrivate: boolean;
+        repoIndex: number;
       }
+
+      const seededEntries: SeededSheetEntry[] = [];
+
+      for (const trimmed of cleanSlugs) {
+        const existingPrivate = initialState.privateRepos.find(
+          (r) => r.id === trimmed || r.slug === trimmed,
+        );
+        const existingPreset = PRESET_REPOS[trimmed];
+        const parsed = parseGitHubRepoUrl(trimmed);
+        const id = existingPrivate?.id ?? existingPreset?.id ?? parsed?.displaySlug ?? trimmed;
+
+        if (seenIds.has(id)) {
+          get().appendLog('info', `[canvas] ${id} is already linked on the canvas`);
+          continue;
+        }
+        seenIds.add(id);
+
+        const repoIndex = baseCount + seededEntries.length;
+        const nextAccent: RepoAccent = repoIndex % 2 === 0 ? 'primary' : 'secondary';
+        const seedRepo: RepoItem = existingPrivate
+          ? { ...existingPrivate, accent: nextAccent }
+          : existingPreset
+            ? { ...existingPreset, accent: nextAccent }
+            : createPlaceholderRepo(trimmed, nextAccent);
+
+        seededEntries.push({
+          input: trimmed,
+          seedRepo,
+          isPresetOrPrivate: Boolean(existingPreset || existingPrivate),
+          repoIndex,
+        });
+      }
+
+      if (seededEntries.length > 0) {
+        didSeedRepos = true;
+        graphSyncSeq += 1;
+        set((state) => {
+          const seedRepos = seededEntries.map((entry) => entry.seedRepo);
+          const existingLibraryIds = new Set(state.libraryRepos.map((r) => r.id));
+          const newLibraryRepos = seedRepos.filter((r) => !existingLibraryIds.has(r.id)).reverse();
+          const nextPositions = { ...state.nodePositions };
+          const newConnections: CanvasConnection[] = [];
+
+          for (const entry of seededEntries) {
+            nextPositions[entry.seedRepo.id] = {
+              x: 24,
+              y: 40 + entry.repoIndex * 128,
+            };
+            newConnections.push({
+              id: `edge-${entry.seedRepo.id}-to-master`,
+              source: entry.seedRepo.id,
+              target: 'stitched-frontend',
+              accent: entry.seedRepo.accent,
+            });
+          }
+
+          return {
+            workspaceRepos: [...state.workspaceRepos, ...seedRepos],
+            libraryRepos:
+              newLibraryRepos.length > 0
+                ? [...newLibraryRepos, ...state.libraryRepos]
+                : state.libraryRepos,
+            connections: [...state.connections, ...newConnections],
+            nodePositions: nextPositions,
+            hmrLatencyMs: 32 + Math.floor(Math.random() * 18),
+          };
+        });
+
+        await runWithConcurrency(seededEntries, SHEET_IMPORT_MAX_CONCURRENCY, async (entry) => {
+          const { input, seedRepo, isPresetOrPrivate } = entry;
+          get().appendLog('info', `[github] Inspecting ${seedRepo.owner}/${seedRepo.repo}...`);
+
+          try {
+            const liveRepo = await fetchGitHubRepo(input, {
+              accent: seedRepo.accent,
+              existing: seedRepo,
+              token: get().githubToken,
+            });
+
+            set((state) => ({
+              workspaceRepos: state.workspaceRepos.map((r) =>
+                r.id === seedRepo.id ? { ...liveRepo, id: seedRepo.id } : r,
+              ),
+              libraryRepos: state.libraryRepos.map((r) =>
+                r.id === seedRepo.id ? { ...liveRepo, id: seedRepo.id } : r,
+              ),
+            }));
+
+            get().appendLog(
+              'success',
+              `✓ Linked ${liveRepo.slug} · ${liveRepo.components.length} components from ${liveRepo.selectedBranch}`,
+            );
+          } catch (err) {
+            const message = err instanceof Error ? err.message : 'GitHub fetch failed';
+            const rateLimited = /rate limit|403|429/i.test(message);
+            if (!isPresetOrPrivate) {
+              set((state) => ({
+                workspaceRepos: state.workspaceRepos.map((r) =>
+                  r.id === seedRepo.id
+                    ? {
+                        ...r,
+                        fetchStatus: 'error',
+                        fetchError: message,
+                        description: message,
+                        isRateLimited: rateLimited,
+                        statusNotice: rateLimited
+                          ? 'Rate limited — Connect GitHub'
+                          : 'No UI components found',
+                        components: [],
+                      }
+                    : r,
+                ),
+                libraryRepos: state.libraryRepos.map((r) =>
+                  r.id === seedRepo.id
+                    ? {
+                        ...r,
+                        fetchStatus: 'error',
+                        fetchError: message,
+                        isRateLimited: rateLimited,
+                        statusNotice: rateLimited
+                          ? 'Rate limited — Connect GitHub'
+                          : 'No UI components found',
+                        components: [],
+                      }
+                    : r,
+                ),
+              }));
+            }
+            get().appendLog('warning', `! ${message}`);
+          }
+        });
+      }
+    }
+
+    if (didSeedRepos || webUrls.length > 0) {
+      persistWorkspaceState(get);
     }
     await get().inventProduct();
   },
@@ -1752,14 +2113,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     set({ productBrief: proposed });
     return proposed;
   },
-  saveGeminiApiKey: (key) => {
-    setStoredGeminiKey(key);
-    set({ geminiApiKey: key });
-    get().appendLog(
-      'info',
-      key ? '[ai] Saved Gemini 2.5 Flash API key' : '[ai] Cleared Gemini API key',
-    );
-  },
   saveLlmSettings: ({ provider, geminiApiKey, openRouterApiKey, openRouterModel }) => {
     setStoredLlmProvider(provider);
     setStoredGeminiKey(geminiApiKey);
@@ -1804,6 +2157,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       get().appendLog('info', `[github] Indexed ${privates.length} private repositories`);
     } catch {
       // Token may only have public_repo scope; keep connected cleanly
+    }
+
+    const erroredRepos = get().workspaceRepos.filter(
+      (r) => r.fetchStatus === 'error' || r.isRateLimited,
+    );
+    if (erroredRepos.length > 0) {
+      await Promise.all(erroredRepos.map((r) => get().retryRepoFetch(r.id)));
     }
   },
 

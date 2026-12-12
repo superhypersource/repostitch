@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { cardFocusRingStyles, InteractiveCard } from '../../design-system';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { fetchRepoComponentSource } from '../../services/github';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -144,19 +145,20 @@ export function InspectorModal() {
   const possibilities = analyzeStitchPossibilities([repo]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="inspector-repo-title"
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeInspector();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') closeInspector();
-      }}
-    >
-      <section className="w-full max-w-[960px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg">
+      <button
+        type="button"
+        aria-label="Close inspector modal"
+        tabIndex={-1}
+        onClick={closeInspector}
+        className="absolute inset-0 w-full h-full cursor-default"
+      />
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="inspector-repo-title"
+        className="relative z-10 w-full max-w-[960px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] flex flex-col overflow-hidden"
+      >
         {/* Modal Header */}
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
@@ -261,52 +263,43 @@ export function InspectorModal() {
                 </span>
               </div>
 
-              <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+              <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto p-1 -m-1">
                 {filteredComponents.map((comp) => {
                   const isPreviewing = activePreviewComponent?.id === comp.id;
                   return (
-                    <div
+                    <InteractiveCard
                       key={comp.id}
-                      role="option"
-                      aria-selected={isPreviewing}
-                      tabIndex={0}
-                      onClick={() => setPreviewComponentId(comp.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setPreviewComponentId(comp.id);
-                        }
-                      }}
-                      className={`flex items-center justify-between gap-3 px-3 py-2 rounded cursor-pointer transition-colors duration-state-change ease-state-change border ${
+                      onActivate={() => setPreviewComponentId(comp.id)}
+                      pressed={isPreviewing}
+                      ariaLabel={`Preview ${comp.name} (${comp.filePath})`}
+                      className={`flex items-center gap-2.5 px-3 py-2 ${
                         isPreviewing
                           ? 'bg-surface-elevated border-primary/60'
                           : 'bg-surface border-outline hover:border-outline-strong'
                       }`}
-                    >
-                      <label
-                        className="flex items-center gap-2.5 min-w-0 cursor-pointer flex-1"
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
-                      >
+                      triggerClassName="flex items-center justify-between gap-3 py-0.5"
+                      leading={
                         <input
                           type="checkbox"
                           checked={comp.selected}
                           onChange={() => toggleComponentSelection(repo.id, comp.id)}
-                          className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary focus:ring-primary"
+                          aria-label={`Select ${comp.name} for stitching`}
+                          className={`w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary cursor-pointer ${cardFocusRingStyles}`}
                         />
-                        <div className="flex flex-col min-w-0">
-                          <span
-                            className={`font-label text-label-md truncate ${
-                              isPreviewing ? 'text-on-background' : 'text-on-surface'
-                            }`}
-                          >
-                            {comp.name}
-                          </span>
-                          <span className="font-mono text-[11px] text-on-surface-muted truncate">
-                            {comp.filePath}
-                          </span>
-                        </div>
-                      </label>
+                      }
+                    >
+                      <span className="flex flex-col min-w-0">
+                        <span
+                          className={`font-label text-label-md truncate ${
+                            isPreviewing ? 'text-on-background' : 'text-on-surface'
+                          }`}
+                        >
+                          {comp.name}
+                        </span>
+                        <span className="font-mono text-[11px] text-on-surface-muted truncate">
+                          {comp.filePath}
+                        </span>
+                      </span>
                       <span
                         className={`font-mono text-mono-sm shrink-0 ${
                           isPreviewing ? 'text-on-primary-soft' : 'text-on-surface-muted'
@@ -316,7 +309,7 @@ export function InspectorModal() {
                           ? 'Previewing'
                           : `${comp.category.toUpperCase()} · ${comp.sizeKb}kb`}
                       </span>
-                    </div>
+                    </InteractiveCard>
                   );
                 })}
                 {filteredComponents.length === 0 && (

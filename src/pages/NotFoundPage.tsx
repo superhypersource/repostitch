@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { Icon } from '../components/ui/Icon';
 import { Badge, Body, Container, Mono } from '../design-system';

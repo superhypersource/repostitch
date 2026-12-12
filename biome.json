@@ -7,16 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": [
-      "**",
-      "!**/package-lock.json",
-      "!dist",
-      "!public",
-      "!repostitch_3_pane_workspace",
-      "!repostitch_export_share_modal",
-      "!repostitch_landing_page",
-      "!repostitch_repo_component_inspector"
-    ]
+    "includes": ["**", "!**/package-lock.json", "!THIRD_PARTY_NOTICES.md", "!dist", "!public"]
   },
   "formatter": {
     "enabled": true,

@@ -403,27 +403,71 @@ export function getTokenValue<T extends DesignToken<any>>(token: T): T['value'] 
   return token.value;
 }
 
-// CSS custom property names
+// Canonical --shs-* CSS custom property references mapped from @superhypersource/tokens
+export const shsColorVarMap = {
+  background: 'var(--shs-color-surface-void)',
+  onBackground: 'var(--shs-color-text-primary)',
+  surface: 'var(--shs-color-surface-card)',
+  onSurface: 'var(--shs-color-text-on-surface)',
+  surfaceElevated: 'var(--shs-color-surface-elevated)',
+  onSurfaceElevated: 'var(--shs-color-text-primary)',
+  surfaceMuted: 'var(--shs-color-surface-muted)',
+  onSurfaceMuted: 'var(--shs-color-text-secondary)',
+  primary: 'var(--shs-color-accent-primary)',
+  onPrimary: 'var(--shs-color-accent-on-primary)',
+  primarySoft: 'var(--shs-color-accent-primary-soft)',
+  onPrimarySoft: 'var(--shs-color-accent-on-primary-soft)',
+  secondary: 'var(--shs-color-accent-secondary)',
+  onSecondary: 'var(--shs-color-accent-on-secondary)',
+  secondarySoft: 'var(--shs-color-accent-secondary-soft)',
+  onSecondarySoft: 'var(--shs-color-accent-on-secondary-soft)',
+  electricViolet: 'var(--shs-color-accent-primary)',
+  cyanGlow: 'var(--shs-color-accent-secondary)',
+  outline: 'var(--shs-color-border-default)',
+  outlineStrong: 'var(--shs-color-border-strong)',
+  success: 'var(--shs-color-status-success)',
+  onSuccess: 'var(--shs-color-status-on-success)',
+  warning: 'var(--shs-color-status-warning)',
+  onWarning: 'var(--shs-color-status-on-warning)',
+  error: 'var(--shs-color-status-error)',
+  onError: 'var(--shs-color-status-on-error)',
+} as const satisfies Record<ColorKey, string>;
+
+// CSS custom property names (backward-compatible aliases backed by --shs-* tokens)
 export const cssVars = {
   colors: Object.fromEntries(
-    Object.entries(colors).map(([key, token]) => [`--color-${key}`, token.value]),
+    Object.entries(shsColorVarMap).map(([key, shsVar]) => [`--color-${key}`, shsVar]),
   ),
   borderRadius: Object.fromEntries(
-    Object.entries(borderRadius).map(([key, token]) => [`--radius-${key}`, token.value]),
+    Object.entries(borderRadius).map(([key]) => [
+      `--radius-${key}`,
+      `var(--shs-radius-${key === 'DEFAULT' ? 'default' : key})`,
+    ]),
   ),
-  spacing: Object.fromEntries(
-    Object.entries(spacing).map(([key, token]) => [`--spacing-${key}`, token.value]),
-  ),
-  fontFamily: Object.fromEntries(
-    Object.entries(fontFamily).map(([key, token]) => [`--font-${key}`, token.value.join(', ')]),
-  ),
+  spacing: {
+    '--spacing-gutterXs': 'var(--shs-spacing-xs)',
+    '--spacing-gutterSm': 'var(--shs-spacing-sm)',
+    '--spacing-gutterMd': 'var(--shs-spacing-md)',
+    '--spacing-gutterLg': 'var(--shs-spacing-lg)',
+    '--spacing-gutterXl': 'var(--shs-spacing-xl)',
+    '--spacing-section': 'var(--shs-spacing-section)',
+    '--spacing-pageMargin': 'var(--shs-spacing-page-margin)',
+  },
+  fontFamily: {
+    '--font-display': 'var(--shs-typography-font-family-sans)',
+    '--font-headline': 'var(--shs-typography-font-family-sans)',
+    '--font-title': 'var(--shs-typography-font-family-sans)',
+    '--font-body': 'var(--shs-typography-font-family-sans)',
+    '--font-label': 'var(--shs-typography-font-family-sans)',
+    '--font-mono': 'var(--shs-typography-font-family-mono)',
+  },
   shadows: Object.fromEntries(
     Object.entries(shadows).map(([key, token]) => [`--shadow-${key}`, token.value]),
   ),
   zIndex: Object.fromEntries(
-    Object.entries(zIndex).map(([key, token]) => [`--z-${key}`, String(token.value)]),
+    Object.entries(zIndex).map(([key]) => [`--z-${key}`, `var(--shs-z-index-${key})`]),
   ),
   opacity: Object.fromEntries(
-    Object.entries(opacity).map(([key, token]) => [`--opacity-${key}`, String(token.value)]),
+    Object.entries(opacity).map(([key]) => [`--opacity-${key}`, `var(--shs-opacity-${key})`]),
   ),
 } as const;

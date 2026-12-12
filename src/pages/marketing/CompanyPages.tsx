@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router';
 import { BLOG_POSTS, CAREERS, getBlogPost, STATS, TEAM, VALUES } from '../../business/content';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { CtaSection, LogoCloud, PageHero, StatGrid } from '../../components/marketing/Marketing';

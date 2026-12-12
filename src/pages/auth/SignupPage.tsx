@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuthStore } from '../../auth/authStore';
 import type { PlanId } from '../../business/plans';
 import { Badge, Button, Input, Mono } from '../../design-system';

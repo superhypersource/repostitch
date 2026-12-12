@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router';
 import { getDoc } from '../business/docs';
 
 const STATIC_META: Record<string, { title: string; description: string }> = {

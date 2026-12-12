@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { PageHero } from '../../components/marketing/Marketing';
 import { Badge, Body, Card, Container, Mono, Title } from '../../design-system';

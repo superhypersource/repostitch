@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { FAQS, STATS, TESTIMONIALS } from '../business/content';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import {

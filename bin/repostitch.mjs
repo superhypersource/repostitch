@@ -66,17 +66,138 @@ function exitWithCode(err, json) {
   process.exit(code);
 }
 
-async function apiRequest(apiUrl, token, reqPath, options = {}) {
+const DEFAULT_CLI_HTTP_TIMEOUT_MS = 15_000;
+const DEFAULT_CLI_MAX_RETRIES = 2;
+const DEFAULT_CLI_BASE_DELAY_MS = 200;
+const DEFAULT_CLI_MAX_DELAY_MS = 5_000;
+const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function resolveCliTimeoutMs(explicit) {
+  if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit > 0) {
+    return Math.floor(explicit);
+  }
+  const envVal = process.env.REPOSTITCH_HTTP_TIMEOUT_MS;
+  if (envVal) {
+    const parsed = Number(envVal);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_CLI_HTTP_TIMEOUT_MS;
+}
+
+function parseRetryAfterMs(headerValue, maxDelayMs) {
+  if (!headerValue) return null;
+  const trimmed = String(headerValue).trim();
+  if (!trimmed) return null;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(Math.round(seconds * 1000), maxDelayMs);
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (!Number.isNaN(parsedDate)) {
+    return Math.min(Math.max(0, parsedDate - Date.now()), maxDelayMs);
+  }
+  return null;
+}
+
+function combineSignals(callerSignal, timeoutMs) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!callerSignal) return timeoutSignal;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([callerSignal, timeoutSignal]);
+  }
+  return timeoutSignal;
+}
+
+function sleepWithSignal(ms, signal) {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function fetchWithResilience(url, init = {}, options = {}) {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = resolveCliTimeoutMs(options.timeoutMs);
+  const method = (init.method || 'GET').toUpperCase();
+  const canRetry = options.retryNonIdempotent === true || IDEMPOTENT_METHODS.has(method);
+  const maxRetries = canRetry ? Math.max(0, options.maxRetries ?? DEFAULT_CLI_MAX_RETRIES) : 0;
+  const baseDelayMs = options.baseDelayMs ?? DEFAULT_CLI_BASE_DELAY_MS;
+  const maxDelayMs = options.maxDelayMs ?? DEFAULT_CLI_MAX_DELAY_MS;
+  const sleepFn = options.sleep ?? sleepWithSignal;
+  const randomFn = options.random ?? Math.random;
+
+  let lastError;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    if (init.signal?.aborted) {
+      throw init.signal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+    const signal = combineSignals(init.signal, timeoutMs);
+    try {
+      const res = await fetchImpl(url, { ...init, signal });
+      const status = typeof res.status === 'number' ? res.status : res.ok ? 200 : 0;
+      const isTransient = status === 429 || (status >= 500 && status <= 599);
+      if (attempt < maxRetries && isTransient) {
+        const retryAfter = parseRetryAfterMs(res.headers?.get?.('retry-after'), maxDelayMs);
+        void res.body?.cancel?.().catch(() => {});
+        const delayMs =
+          retryAfter !== null
+            ? retryAfter
+            : Math.floor(randomFn() * Math.min(maxDelayMs, baseDelayMs * 2 ** attempt));
+        await sleepFn(delayMs, init.signal);
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastError = err;
+      const isAbort = err && (err.name === 'AbortError' || err.name === 'TimeoutError');
+      if (init.signal?.aborted || isAbort || attempt >= maxRetries) {
+        throw err;
+      }
+      const delayMs = Math.floor(randomFn() * Math.min(maxDelayMs, baseDelayMs * 2 ** attempt));
+      await sleepFn(delayMs, init.signal);
+    }
+  }
+  throw lastError;
+}
+
+export async function apiRequest(apiUrl, token, reqPath, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.body && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
-  const res = await fetch(`${apiUrl.replace(/\/+$/, '')}${reqPath}`, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  const res = await fetchWithResilience(
+    `${apiUrl.replace(/\/+$/, '')}${reqPath}`,
+    {
+      method: options.method || 'GET',
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
+    },
+    {
+      timeoutMs: options.timeoutMs,
+      maxRetries: options.maxRetries,
+      baseDelayMs: options.baseDelayMs,
+      maxDelayMs: options.maxDelayMs,
+      fetchImpl: options.fetchImpl,
+      sleep: options.sleep,
+      random: options.random,
+    },
+  );
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
     const msg = payload?.error?.message || `HTTP ${res.status}`;
@@ -99,7 +220,16 @@ export async function extractZipBuffer(buffer, outDir) {
     if (relPath.includes('\0')) {
       throw new Error(`Unsafe archive entry path: ${relPath}`);
     }
-    const dest = path.resolve(resolvedRoot, relPath);
+    if (
+      path.isAbsolute(relPath) ||
+      relPath.startsWith('/') ||
+      relPath.startsWith('\\') ||
+      /^[a-zA-Z]:/.test(relPath)
+    ) {
+      throw new Error(`Archive entry escapes output directory: ${relPath}`);
+    }
+    const normalizedRelPath = relPath.replace(/\\/g, '/');
+    const dest = path.resolve(resolvedRoot, normalizedRelPath);
     const relative = path.relative(resolvedRoot, dest);
     if (
       relative === '..' ||

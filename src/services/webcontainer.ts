@@ -41,7 +41,7 @@ function getWcState(): WebContainerGlobalState {
   return globalThis.__REPOSTITCH_WC_STATE__;
 }
 
-const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
+const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*[A-Za-z]`, 'g');
 
 function stripAnsi(str: string): string {
   return str.replace(ANSI_ESCAPE_RE, '').replace(/\r/g, '');
@@ -617,13 +617,36 @@ export async function bootWebContainerSingleton(
   return globalThis.__REPOSTITCH_WC_PROMISE__;
 }
 
-async function ensureBaseAndServer(
+export const DEFAULT_INSTALL_TIMEOUT_MS = 120_000;
+export const DEFAULT_DEV_SERVER_TIMEOUT_MS = 60_000;
+
+export interface WebContainerTimeoutOptions {
+  installTimeoutMs?: number;
+  devServerTimeoutMs?: number;
+}
+
+export interface SpawnedWebContainerProcess {
+  output: ReadableStream<string>;
+  exit: Promise<number>;
+  kill: () => void;
+}
+
+export interface WebContainerLike {
+  mount: WebContainer['mount'];
+  spawn: (command: string, args: string[]) => Promise<SpawnedWebContainerProcess>;
+  on: (event: 'server-ready', listener: (port: number, url: string) => void) => () => void;
+}
+
+export async function ensureBaseAndServerWithInstance(
+  wc: WebContainerLike,
   onLog: LogCallback,
   onPhase: PhaseCallback,
   onServerReady: (url: string) => void,
-): Promise<{ wc: WebContainer; url: string }> {
-  const wc = await bootWebContainerSingleton(onLog, onPhase);
+  options: WebContainerTimeoutOptions = {},
+): Promise<{ wc: WebContainerLike; url: string }> {
   const state = getWcState();
+  const installTimeoutMs = options.installTimeoutMs ?? DEFAULT_INSTALL_TIMEOUT_MS;
+  const devServerTimeoutMs = options.devServerTimeoutMs ?? DEFAULT_DEV_SERVER_TIMEOUT_MS;
 
   if (!state.baseMounted) {
     await wc.mount(createBaseFiles());
@@ -633,18 +656,65 @@ async function ensureBaseAndServer(
 
   if (!state.depsInstalled) {
     if (!state.installPromise) {
-      state.installPromise = (async () => {
+      state.installPromise = new Promise<void>((resolve, reject) => {
+        let settled = false;
+        let installProc: SpawnedWebContainerProcess | null = null;
+
+        const finishResolve = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+
+        const finishReject = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        };
+
+        const timer = setTimeout(() => {
+          try {
+            installProc?.kill();
+          } catch {
+            // ignore kill errors
+          }
+          onLog('error', `[npm] npm install timed out after ${installTimeoutMs}ms`);
+          finishReject(new Error(`npm install timed out after ${installTimeoutMs}ms`));
+        }, installTimeoutMs);
+
         onPhase('installing');
         onLog('info', '[npm] Running npm install inside WebContainer...');
-        const installProc = await wc.spawn('npm', ['install', '--no-audit', '--no-fund']);
-        void streamReadableToLogs(installProc.output, 'info', onLog);
-        const exitCode = await installProc.exit;
-        if (exitCode !== 0) {
-          throw new Error(`npm install exited with code ${exitCode}`);
-        }
-        state.depsInstalled = true;
-        onLog('success', '✓ Dependencies installed (react, vite, tailwindcss, lucide-react)');
-      })().catch((err) => {
+
+        void wc
+          .spawn('npm', ['install', '--no-audit', '--no-fund'])
+          .then((proc) => {
+            installProc = proc;
+            if (settled) {
+              try {
+                proc.kill();
+              } catch {
+                // ignore kill errors
+              }
+              return;
+            }
+            void streamReadableToLogs(proc.output, 'info', onLog);
+            return proc.exit.then((exitCode) => {
+              if (settled) return;
+              if (exitCode !== 0) {
+                finishReject(new Error(`npm install exited with code ${exitCode}`));
+                return;
+              }
+              state.depsInstalled = true;
+              onLog('success', '✓ Dependencies installed (react, vite, tailwindcss, lucide-react)');
+              finishResolve();
+            });
+          })
+          .catch((err) => {
+            finishReject(err instanceof Error ? err : new Error(String(err)));
+          });
+      }).catch((err) => {
         state.installPromise = null;
         throw err;
       });
@@ -660,35 +730,58 @@ async function ensureBaseAndServer(
   if (!state.devServerPromise) {
     state.devServerPromise = new Promise<string>((resolve, reject) => {
       let settled = false;
+      let devProc: SpawnedWebContainerProcess | null = null;
 
       const unsubscribe = wc.on('server-ready', (_port, url) => {
+        if (settled) return;
         state.devServerUrl = url;
         onLog('success', `✓ Vite dev server ready at ${url}`);
         onServerReady(url);
-        if (!settled) {
-          settled = true;
-          unsubscribe();
-          resolve(url);
-        }
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(url);
       });
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        reject(err);
+      };
+
+      const timer = setTimeout(() => {
+        try {
+          devProc?.kill();
+        } catch {
+          // ignore kill errors
+        }
+        onLog('error', `[vite] Vite dev server timed out after ${devServerTimeoutMs}ms`);
+        fail(new Error(`Vite dev server timed out after ${devServerTimeoutMs}ms`));
+      }, devServerTimeoutMs);
 
       void wc
         .spawn('npm', ['run', 'dev'])
-        .then((devProc) => {
-          void streamReadableToLogs(devProc.output, 'info', onLog);
-          return devProc.exit;
-        })
-        .then((code) => {
-          if (!settled) {
-            settled = true;
-            reject(new Error(`Vite dev server exited unexpectedly (code ${code})`));
+        .then((proc) => {
+          devProc = proc;
+          if (settled) {
+            try {
+              proc.kill();
+            } catch {
+              // ignore kill errors
+            }
+            return;
           }
+          void streamReadableToLogs(proc.output, 'info', onLog);
+          return proc.exit.then((code) => {
+            if (!settled) {
+              fail(new Error(`Vite dev server exited unexpectedly (code ${code})`));
+            }
+          });
         })
         .catch((err) => {
-          if (!settled) {
-            settled = true;
-            reject(err);
-          }
+          fail(err instanceof Error ? err : new Error(String(err)));
         });
     }).catch((err) => {
       state.devServerPromise = null;
@@ -698,6 +791,17 @@ async function ensureBaseAndServer(
 
   const url = await state.devServerPromise;
   return { wc, url };
+}
+
+async function ensureBaseAndServer(
+  onLog: LogCallback,
+  onPhase: PhaseCallback,
+  onServerReady: (url: string) => void,
+  options: WebContainerTimeoutOptions = {},
+): Promise<{ wc: WebContainer; url: string }> {
+  const wc = await bootWebContainerSingleton(onLog, onPhase);
+  const res = await ensureBaseAndServerWithInstance(wc, onLog, onPhase, onServerReady, options);
+  return { wc, url: res.url };
 }
 
 interface StubFileEntry {
@@ -1023,7 +1127,7 @@ export default function ${exportName}() {
 
   const runMockApiCheck = async () => {
     try {
-      const res = await fetch('/api/stitch/ping');
+      const res = await fetch('/api/stitch/ping', { signal: AbortSignal.timeout(10_000) });
       const data = await res.json();
       const msg = typeof data?.messages?.[0]?.content === 'string'
         ? data.messages[0].content

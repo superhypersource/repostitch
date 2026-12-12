@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router';
 import { DOCS, DOCS_BY_CATEGORY, getDoc } from '../../business/docs';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { Icon } from '../../components/ui/Icon';

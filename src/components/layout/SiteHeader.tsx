@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuthStore } from '../../auth/authStore';
 import { Button, Container } from '../../design-system';
@@ -80,10 +80,9 @@ export function SiteHeader() {
   }, [hydrateGitHubSession]);
 
   useEffect(() => {
-    if (location.pathname) {
-      setMobileOpen(false);
-      setMenuOpen(false);
-    }
+    void location.pathname;
+    setMobileOpen(false);
+    setMenuOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {

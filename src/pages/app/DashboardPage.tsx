@@ -1,24 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { useAuthStore } from '../../auth/authStore';
 import { getLimit, isUnlimited, PLANS } from '../../business/plans';
 import { AppShell } from '../../components/layout/AppShell';
 import { Badge, Button, Card, Dialog, Input, Mono, StatusDot, Title } from '../../design-system';
+import { relativeTime } from '../../lib/format';
 import { type Project, useOrgStore } from '../../org/orgStore';
 import { checkBackendHealth } from '../../services/apiClient';
 import { useStitchStore } from '../../store/useStitchStore';
 import type { DesignPresetId } from '../../types/repostitch';
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.round(diff / 60000);
-  if (mins < 60) return `${Math.max(1, mins)}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString();
-}
 
 function statusTone(status: Project['status']): 'success' | 'warning' | 'neutral' {
   if (status === 'live') return 'success';
@@ -52,8 +42,16 @@ function StatCard({
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, addProject, deleteProject, hydrateProjectsFromServer } =
-    useOrgStore();
+  const {
+    org,
+    projects,
+    members,
+    audit,
+    aiCreditsUsed,
+    addProject,
+    deleteProject,
+    hydrateProjectsFromServer,
+  } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -61,6 +59,7 @@ export function DashboardPage() {
   const [reposInput, setReposInput] = useState('shadcn/ui, open-webui');
   const [presetId, setPresetId] = useState<DesignPresetId>('framer');
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
     void checkBackendHealth().then((health) => {
@@ -75,7 +74,7 @@ export function DashboardPage() {
   const projectLimit = getLimit(org.plan, 'projects');
   const reposTotal = projects.reduce((sum, p) => sum + p.repos, 0);
   const aiLimit = getLimit(org.plan, 'aiGenerationsPerMonth');
-  const aiUsed = 18;
+  const aiUsed = aiCreditsUsed;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -181,9 +180,35 @@ export function DashboardPage() {
                   <div className="flex items-center justify-between">
                     <Mono className="tabular-nums">{relativeTime(project.updatedAt)}</Mono>
                     <div className="flex items-center gap-1.5">
-                      <Button variant="ghost" size="sm" onClick={() => deleteProject(project.id)}>
-                        Delete
-                      </Button>
+                      {confirmDeleteId === project.id ? (
+                        <>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => {
+                              deleteProject(project.id);
+                              setConfirmDeleteId(null);
+                            }}
+                          >
+                            Confirm
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setConfirmDeleteId(project.id)}
+                        >
+                          Delete
+                        </Button>
+                      )}
                       <Button variant="outline" size="sm" onClick={() => openProject(project)}>
                         Open
                       </Button>
@@ -201,12 +226,12 @@ export function DashboardPage() {
                       aria-hidden="true"
                     >
                       <svg
-                        aria-hidden="true"
                         className="w-4 h-4 text-on-surface"
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
                         strokeWidth="1.6"
+                        aria-hidden="true"
                       >
                         <rect x="3" y="3" width="7" height="7" rx="1.5" />
                         <rect x="14" y="3" width="7" height="7" rx="1.5" />
@@ -256,12 +281,12 @@ export function DashboardPage() {
             >
               <span className="w-9 h-9 rounded-full border border-outline-strong flex items-center justify-center">
                 <svg
-                  aria-hidden="true"
                   className="w-4 h-4"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="2"
+                  aria-hidden="true"
                 >
                   <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                 </svg>

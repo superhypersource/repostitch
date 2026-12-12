@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { CHANGELOG } from '../../business/content';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { CtaSection, PageHero, StatGrid } from '../../components/marketing/Marketing';

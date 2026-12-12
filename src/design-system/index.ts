@@ -40,6 +40,9 @@ export {
   CardTitle,
   type CardTitleProps,
   type CardVariant,
+  cardFocusRingStyles,
+  InteractiveCard,
+  type InteractiveCardProps,
 } from './components/Card';
 // Chip
 export { Chip, type ChipProps, type ChipVariant } from './components/Chip';

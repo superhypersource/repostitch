@@ -1,3 +1,4 @@
+import { nowTime } from '../lib/format';
 import type {
   DesignPresetId,
   ExternalContextUrl,
@@ -36,10 +37,6 @@ interface RepoEnrichedContext {
   selectedComponents: string[];
   framework: string;
   architectureLayer: string;
-}
-
-function nowTime(): string {
-  return new Date().toTimeString().slice(0, 8);
 }
 
 function inferRepoRole(

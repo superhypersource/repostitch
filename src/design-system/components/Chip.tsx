@@ -4,14 +4,7 @@
  * Open Design Principle: Keyboard accessible removal, clear labels.
  */
 
-import {
-  type ButtonHTMLAttributes,
-  forwardRef,
-  type HTMLAttributes,
-  type MouseEventHandler,
-  type ReactNode,
-  type Ref,
-} from 'react';
+import { forwardRef, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 export type ChipVariant = 'repo' | 'filter' | 'action';
@@ -59,7 +52,6 @@ export const Chip = forwardRef<HTMLSpanElement, ChipProps>(
     ref,
   ) => {
     const isFilter = variant === 'filter';
-
     const chipClassName = cn(
       'inline-flex items-center gap-2 font-mono text-mono-sm transition-colors duration-[150ms] ease-out',
       onClick &&
@@ -118,15 +110,24 @@ export const Chip = forwardRef<HTMLSpanElement, ChipProps>(
 
     if (onClick) {
       return (
-        <button
-          type="button"
-          ref={ref as unknown as Ref<HTMLButtonElement>}
-          onClick={onClick as unknown as MouseEventHandler<HTMLButtonElement>}
+        // biome-ignore lint/a11y/useSemanticElements: Chip can contain a nested remove button and preserves role="button" contract
+        <span
+          ref={ref}
+          onClick={onClick}
+          role="button"
+          aria-pressed={isFilter ? Boolean(active) : undefined}
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onClick(e as unknown as MouseEvent<HTMLSpanElement>);
+            }
+          }}
           className={chipClassName}
-          {...(props as ButtonHTMLAttributes<HTMLButtonElement>)}
+          {...props}
         >
           {content}
-        </button>
+        </span>
       );
     }
 
