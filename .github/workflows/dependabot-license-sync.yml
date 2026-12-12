@@ -42,7 +42,7 @@ jobs:
       - name: Mint scoped GitHub App token
         id: app-token
         if: steps.auth-mode.outputs.mode == 'app'
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.LICENSE_SYNC_APP_ID }}
           private-key: ${{ secrets.LICENSE_SYNC_APP_PRIVATE_KEY }}
