@@ -12,6 +12,7 @@ export interface ContainerBundleOptions {
   projectName: string;
   slugifiedTitle: string;
   repos: RepoItem[];
+  enableWebContainerHeaders?: boolean;
 }
 
 export interface GeneratedBundleFile {
@@ -137,7 +138,7 @@ export function analyzeStitchPossibilities(repos: RepoItem[]): PossibilitySugges
 export function buildContainerBundleFiles(
   options: ContainerBundleOptions
 ): GeneratedBundleFile[] {
-  const { projectName, slugifiedTitle, repos } = options;
+  const { projectName, slugifiedTitle, repos, enableWebContainerHeaders = false } = options;
   const signals = collectSignals(repos);
 
   const dockerfile = [
@@ -163,9 +164,18 @@ export function buildContainerBundleFiles(
     '  root /usr/share/nginx/html;',
     '  index index.html;',
     '',
-    '  add_header Cross-Origin-Opener-Policy "same-origin" always;',
-    '  add_header Cross-Origin-Embedder-Policy "credentialless" always;',
-    '',
+    ...(enableWebContainerHeaders
+      ? [
+          '  add_header Cross-Origin-Opener-Policy "same-origin" always;',
+          '  add_header Cross-Origin-Embedder-Policy "credentialless" always;',
+          '',
+        ]
+      : [
+          '  # Optional WebContainer isolation headers (only required if VITE_ENABLE_WEBCONTAINER=true):',
+          '  # add_header Cross-Origin-Opener-Policy "same-origin" always;',
+          '  # add_header Cross-Origin-Embedder-Policy "credentialless" always;',
+          '',
+        ]),
     '  location / {',
     '    try_files $uri $uri/ /index.html;',
     '  }',

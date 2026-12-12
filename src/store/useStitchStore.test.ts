@@ -39,11 +39,55 @@ describe('useStitchStore canvas-to-preview reactivity', () => {
   });
 
   it('handles non-isolated WebContainer boot gracefully without error state', async () => {
+    useStitchStore.getState().setSandboxRunnerKind('webcontainer');
     await useStitchStore.getState().bootWebContainer();
     const s = useStitchStore.getState();
+    expect(s.sandboxRunnerKind).toBe('webcontainer');
     expect(s.webContainerStatus).toBe('ready');
     expect(s.webContainerPhase).toBe('idle');
     expect(s.webContainerError).toBeNull();
+    // Restore default local-server runner
+    useStitchStore.getState().setSandboxRunnerKind('local-server');
+  });
+
+  it('defaults to local-server SandboxRunner and surfaces static fallback prompt when endpoint is missing', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => new Response('Not Found', { status: 404 })) as typeof fetch;
+    try {
+      useStitchStore.getState().setSandboxRunnerKind('local-server');
+      expect(useStitchStore.getState().sandboxRunnerKind).toBe('local-server');
+
+      await useStitchStore.getState().bootWebContainer();
+      const s = useStitchStore.getState();
+      expect(s.webContainerStatus).toBe('ready');
+      expect(s.webContainerPhase).toBe('idle');
+      expect(s.webContainerError).toBeNull();
+      expect(s.sandboxFallbackPrompt).toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('boots local-server SandboxRunner cleanly when /api/v1/sandbox/health is available', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ ok: true, runner: 'local-server', offlineCacheReady: true }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    ) as typeof fetch;
+    try {
+      useStitchStore.getState().setSandboxRunnerKind('local-server');
+      await useStitchStore.getState().bootWebContainer();
+      const s = useStitchStore.getState();
+      expect(s.sandboxRunnerKind).toBe('local-server');
+      expect(s.webContainerStatus).toBe('ready');
+      expect(s.webContainerPhase).toBe('idle');
+      expect(s.webContainerError).toBeNull();
+      expect(s.sandboxFallbackPrompt).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

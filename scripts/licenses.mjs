@@ -19,6 +19,11 @@ function packageName(path, meta) {
   return path.slice(path.lastIndexOf(marker) + marker.length);
 }
 
+const LICENSE_ANNOTATIONS = {
+  '@webcontainer/api':
+    'MIT (JS wrapper); hosted runtime binary is proprietary StackBlitz software (optional opt-in)',
+};
+
 async function main() {
   let lock;
   try {
@@ -30,11 +35,16 @@ async function main() {
 
   const packages = Object.entries(lock.packages ?? {})
     .filter(([path, meta]) => path.startsWith('node_modules/') && meta?.version)
-    .map(([path, meta]) => ({
-      name: packageName(path, meta),
-      version: meta.version,
-      license: typeof meta.license === 'string' && meta.license ? meta.license : 'UNKNOWN',
-    }))
+    .map(([path, meta]) => {
+      const name = packageName(path, meta);
+      const baseLicense =
+        typeof meta.license === 'string' && meta.license ? meta.license : 'UNKNOWN';
+      return {
+        name,
+        version: meta.version,
+        license: LICENSE_ANNOTATIONS[name] ?? baseLicense,
+      };
+    })
     .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 
   const lines = [

@@ -484,7 +484,7 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
     }
   });
 
-  it('preserves static file serving with cross-origin isolation headers', async () => {
+  it('preserves static file serving and omits COOP/COEP headers by default', async () => {
     const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-dist-'));
     tempDirs.push(distDir);
     fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html><h1>RepoStitch</h1>');
@@ -496,8 +496,8 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
     const res = await sendRawHttpRequest(port, { method: 'GET', path: '/' });
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
-    expect(res.headers['cross-origin-opener-policy']).toBe('same-origin');
-    expect(res.headers['cross-origin-embedder-policy']).toBe('credentialless');
+    expect(res.headers['cross-origin-opener-policy']).toBeUndefined();
+    expect(res.headers['cross-origin-embedder-policy']).toBeUndefined();
     expect(res.body).toContain('RepoStitch');
   });
 });
@@ -770,4 +770,162 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+});
+
+describe('LocalServerRunner sandbox endpoints & default security headers', () => {
+  it('omits COOP/COEP headers on static responses by default and enables them on opt-in', async () => {
+    const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-dist-'));
+    fs.writeFileSync(path.join(tmpDist, 'index.html'), '<!doctype html><html><body>ok</body></html>');
+
+    const defaultSrv = await startTestServer({ serveStatic: true, distDir: tmpDist });
+    const optInSrv = await startTestServer({
+      serveStatic: true,
+      distDir: tmpDist,
+      enableWebContainerHeaders: true,
+    });
+
+    try {
+      const defaultRes = await sendRawHttpRequest(defaultSrv.port, { path: '/' });
+      expect(defaultRes.status).toBe(200);
+      expect(defaultRes.headers['cross-origin-opener-policy']).toBeUndefined();
+      expect(defaultRes.headers['cross-origin-embedder-policy']).toBeUndefined();
+
+      const optInRes = await sendRawHttpRequest(optInSrv.port, { path: '/' });
+      expect(optInRes.status).toBe(200);
+      expect(optInRes.headers['cross-origin-opener-policy']).toBe('same-origin');
+      expect(optInRes.headers['cross-origin-embedder-policy']).toBe('credentialless');
+    } finally {
+      await new Promise<void>((resolve) => defaultSrv.server.close(() => resolve()));
+      await new Promise<void>((resolve) => optInSrv.server.close(() => resolve()));
+      fs.rmSync(tmpDist, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects path traversal and strips host secrets from sandbox child environment', async () => {
+    const { LocalSandboxManager } = await import('./sandbox.mjs');
+    const manager = new LocalSandboxManager({ idleTimeoutMs: 60_000 });
+    try {
+      const bad = manager.validateFilesPayload({ '../escape.txt': 'nope' });
+      expect(bad.ok).toBe(false);
+
+      const badNm = manager.validateFilesPayload({ 'node_modules/evil/index.js': 'nope' });
+      expect(badNm.ok).toBe(false);
+
+      process.env.REPOSTITCH_TEST_SECRET_TOKEN = 'super-secret-value';
+      const childEnv = manager.buildSanitizedChildEnv('/tmp/fake-session');
+      expect(childEnv.REPOSTITCH_TEST_SECRET_TOKEN).toBeUndefined();
+      expect(childEnv.NODE_OPTIONS).toContain('--max-old-space-size=');
+      delete process.env.REPOSTITCH_TEST_SECRET_TOKEN;
+    } finally {
+      await manager.disposeAll();
+    }
+  });
+
+  it('boots an isolated offline Vite sandbox, streams SSE logs, proxies same-origin preview, and cleans up temp dir on delete & idle expiry', async () => {
+    const { LocalSandboxManager } = await import('./sandbox.mjs');
+    const manager = new LocalSandboxManager({ idleTimeoutMs: 60_000, maxMemoryMb: 256 });
+    const srv = await startTestServer({ sandboxManager: manager });
+
+    try {
+      const health = await sendRawHttpRequest(srv.port, { path: '/api/v1/sandbox/health' });
+      expect(health.status).toBe(200);
+      const healthJson = JSON.parse(health.body);
+      expect(healthJson.ok).toBe(true);
+      expect(healthJson.runner).toBe('local-server');
+      expect(healthJson.offlineCacheReady).toBe(true);
+
+      const files = {
+        'package.json': JSON.stringify({ name: 'test-sbx', private: true, type: 'module' }),
+        'index.html':
+          '<!doctype html><html><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
+        'src/main.tsx':
+          'import React from "react"; import { createRoot } from "react-dom/client"; createRoot(document.getElementById("root")!).render(React.createElement("h1", null, "Offline Sandbox Works"));',
+      };
+
+      const created = await sendRawHttpRequest(srv.port, {
+        method: 'POST',
+        path: '/api/v1/sandbox/sessions',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectTitle: 'Airgap Test', files }),
+      });
+      expect(created.status).toBe(201);
+      const session = JSON.parse(created.body);
+      expect(session.id).toMatch(/^sbx_/);
+      expect(session.previewUrl).toBe(`/api/v1/sandbox/sessions/${session.id}/preview/`);
+
+      const internalSession = manager.getSession(session.id);
+      expect(internalSession).toBeTruthy();
+      const sessionDir = internalSession.dir;
+      expect(fs.existsSync(sessionDir)).toBe(true);
+
+      // Subscribe to SSE logs until Vite emits ready
+      const sseEvents: string[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for SSE ready event')), 15_000);
+        const req = http.get(
+          { hostname: '127.0.0.1', port: srv.port, path: session.logsUrl },
+          (res) => {
+            expect(res.statusCode).toBe(200);
+            expect(res.headers['content-type']).toContain('text/event-stream');
+            let buf = '';
+            res.on('data', (chunk) => {
+              buf += chunk.toString('utf8');
+              sseEvents.push(chunk.toString('utf8'));
+              if (buf.includes('event: ready')) {
+                clearTimeout(timeout);
+                req.destroy();
+                resolve();
+              } else if (buf.includes('event: sandbox-error')) {
+                clearTimeout(timeout);
+                req.destroy();
+                reject(new Error(`Sandbox error in SSE stream: ${buf}`));
+              }
+            });
+          }
+        );
+        req.on('error', (err) => {
+          if ((err as NodeJS.ErrnoException).code !== 'ECONNRESET') {
+            clearTimeout(timeout);
+            reject(err);
+          }
+        });
+      });
+
+      expect(sseEvents.join('')).toContain('event: log');
+      expect(sseEvents.join('')).toContain('event: ready');
+
+      // Fetch proxied same-origin preview HTML
+      const previewRes = await sendRawHttpRequest(srv.port, { path: session.previewUrl });
+      expect(previewRes.status).toBe(200);
+      expect(previewRes.body).toContain('<div id="root"></div>');
+      expect(previewRes.headers['cross-origin-opener-policy']).toBeUndefined();
+      expect(previewRes.headers['cross-origin-embedder-policy']).toBeUndefined();
+
+      // Delete session and verify temp directory cleanup
+      const delRes = await sendRawHttpRequest(srv.port, {
+        method: 'DELETE',
+        path: `/api/v1/sandbox/sessions/${session.id}`,
+      });
+      expect(delRes.status).toBe(200);
+      expect(fs.existsSync(sessionDir)).toBe(false);
+
+      // Verify idle cleanup removes expired sessions
+      const second = await sendRawHttpRequest(srv.port, {
+        method: 'POST',
+        path: '/api/v1/sandbox/sessions',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectTitle: 'Idle Cleanup Test', files }),
+      });
+      const secondSession = JSON.parse(second.body);
+      const secondDir = manager.getSession(secondSession.id).dir;
+      expect(fs.existsSync(secondDir)).toBe(true);
+      const expired = manager.cleanupIdleSessions(Date.now() + 120_000);
+      expect(expired).toContain(secondSession.id);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(fs.existsSync(secondDir)).toBe(false);
+    } finally {
+      await manager.disposeAll();
+      await new Promise<void>((resolve) => srv.server.close(() => resolve()));
+    }
+  }, 25_000);
 });

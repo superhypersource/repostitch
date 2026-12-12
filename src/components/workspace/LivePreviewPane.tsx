@@ -48,6 +48,9 @@ export function LivePreviewPane() {
     webContainerPhase,
     webContainerUrl,
     webContainerError,
+    sandboxRunnerKind,
+    sandboxFallbackPrompt,
+    setSandboxRunnerKind,
     runStitch,
   } = useStitchStore(
     useShallow((s) => ({
@@ -80,6 +83,9 @@ export function LivePreviewPane() {
       webContainerPhase: s.webContainerPhase,
       webContainerUrl: s.webContainerUrl,
       webContainerError: s.webContainerError,
+      sandboxRunnerKind: s.sandboxRunnerKind,
+      sandboxFallbackPrompt: s.sandboxFallbackPrompt,
+      setSandboxRunnerKind: s.setSandboxRunnerKind,
       runStitch: s.runStitch,
     }))
   );
@@ -308,9 +314,11 @@ export function LivePreviewPane() {
     { key: 'mobile', icon: 'smartphone', label: 'Mobile preview' },
   ];
 
+  const isWebContainerMode = sandboxRunnerKind === 'webcontainer';
+
   const previewModes: { key: PreviewMode; label: string }[] = [
     { key: 'stitch', label: 'AI Stitch Design' },
-    { key: 'webcontainer', label: 'WebContainer Live' },
+    { key: 'webcontainer', label: isWebContainerMode ? 'WebContainer Live' : 'Local Sandbox' },
   ];
 
   const allSurfaces: { key: SurfaceMode; label: string; icon: string }[] = [
@@ -332,11 +340,17 @@ export function LivePreviewPane() {
 
   const phaseLabel: Record<string, string> = {
     idle: 'Waiting for Run Stitch...',
-    booting: 'Booting WebContainer kernel...',
-    installing: 'Running npm install inside browser...',
-    stitching: 'Fetching GitHub modules & generating 3-surface App.tsx...',
-    ready: 'WebContainer Vite server active',
-    error: 'WebContainer unavailable',
+    booting: isWebContainerMode
+      ? 'Booting WebContainer kernel...'
+      : 'Starting isolated local Vite runner...',
+    installing: isWebContainerMode
+      ? 'Running npm install inside browser...'
+      : 'Linking offline dependency cache...',
+    stitching: 'Preparing modules & generating 3-surface App.tsx...',
+    ready: isWebContainerMode
+      ? 'WebContainer Vite server active'
+      : 'Local Vite sandbox active',
+    error: isWebContainerMode ? 'WebContainer unavailable' : 'Local sandbox unavailable',
   };
 
   return (
@@ -1273,9 +1287,9 @@ export function LivePreviewPane() {
               <iframe
                 key={`${webContainerUrl}-${previewRefreshKey}`}
                 src={webContainerUrl}
-                title="WebContainer Live Stitched Preview"
+                title={isWebContainerMode ? 'WebContainer Live Stitched Preview' : 'Local Sandbox Live Stitched Preview'}
                 className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
-                allow="cross-origin-isolated"
+                allow={isWebContainerMode ? 'cross-origin-isolated' : undefined}
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
@@ -1298,12 +1312,16 @@ export function LivePreviewPane() {
 
                 <div className="space-y-1.5 max-w-sm">
                   <div className="font-mono text-mono-md text-on-surface">
-                    {phaseLabel[webContainerPhase] ?? 'Initializing WebContainer...'}
+                    {phaseLabel[webContainerPhase] ?? 'Initializing live sandbox...'}
                   </div>
                   <p className="text-body-md text-on-surface-muted">
                     {webContainerError
                       ? webContainerError
-                      : 'WebContainer installs Vite, React, Tailwind & Lucide directly inside your browser.'}
+                      : sandboxFallbackPrompt
+                        ? 'No local sandbox server detected on this static host. Use AI Stitch Design for instant previews or opt into the browser WebContainer adapter.'
+                        : isWebContainerMode
+                          ? 'WebContainer (opt-in) runs Vite, React, Tailwind & Lucide inside your browser.'
+                          : 'Local Sandbox builds and serves Vite + React + Tailwind from your self-hosted server with zero external runtime calls.'}
                   </p>
                 </div>
 
@@ -1325,6 +1343,27 @@ export function LivePreviewPane() {
                   >
                     <span>AI Stitch Design</span>
                   </button>
+                  {sandboxFallbackPrompt && !isWebContainerMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSandboxRunnerKind('webcontainer');
+                        runStitch();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-elevated text-secondary border border-secondary/50 font-label text-label-md hover:border-secondary transition-colors"
+                    >
+                      <span>Enable WebContainer (Opt-In)</span>
+                    </button>
+                  )}
+                  {isWebContainerMode && (
+                    <button
+                      type="button"
+                      onClick={() => setSandboxRunnerKind('local-server')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-on-surface"
+                    >
+                      <span>Use Local Server Runner</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}

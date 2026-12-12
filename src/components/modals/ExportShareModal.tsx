@@ -20,15 +20,15 @@ function loadJSZip() {
   return jsZipModulePromise;
 }
 
-let webContainerModulePromise: Promise<typeof import('../../services/webcontainer')> | null = null;
-function loadWebContainerModule() {
-  if (!webContainerModulePromise) {
-    webContainerModulePromise = import('../../services/webcontainer').catch((err) => {
-      webContainerModulePromise = null;
+let projectSynthesizerModulePromise: Promise<typeof import('../../services/projectSynthesizer')> | null = null;
+function loadProjectSynthesizerModule() {
+  if (!projectSynthesizerModulePromise) {
+    projectSynthesizerModulePromise = import('../../services/projectSynthesizer').catch((err) => {
+      projectSynthesizerModulePromise = null;
       throw err;
     });
   }
-  return webContainerModulePromise;
+  return projectSynthesizerModulePromise;
 }
 
 let productSynthesizerModulePromise: Promise<typeof import('../../services/productSynthesizer')> | null =
@@ -149,7 +149,7 @@ export function ExportShareModal() {
     };
 
     const [{ generateStandaloneThreeSurfaceAppTsx }, { buildLiveProjectArchitecture }] =
-      await Promise.all([loadWebContainerModule(), loadProductSynthesizerModule()]);
+      await Promise.all([loadProjectSynthesizerModule(), loadProductSynthesizerModule()]);
 
     const appSource = generateStandaloneThreeSurfaceAppTsx(
       projectTitle,

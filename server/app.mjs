@@ -13,6 +13,7 @@ import {
   uid,
   verifyPasswordScrypt,
 } from './db.mjs';
+import { LocalSandboxManager } from './sandbox.mjs';
 
 const startedAt = Date.now();
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
@@ -1051,8 +1052,12 @@ export function createRequestListener(options = {}) {
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
+  const enableWebContainerHeaders =
+    options.enableWebContainerHeaders ??
+    process.env.REPOSTITCH_ENABLE_WEBCONTAINER_HEADERS === 'true';
+  const sandboxManager = options.sandboxManager || new LocalSandboxManager(options.sandboxOptions);
 
-  return async (req, res) => {
+  const listener = async (req, res) => {
     try {
       const reqUrl = req.url || '/';
       const origin = req.headers.origin;
@@ -1068,6 +1073,119 @@ export function createRequestListener(options = {}) {
       if (req.method === 'OPTIONS') {
         res.writeHead(204);
         res.end();
+        return;
+      }
+
+      // ── Local Open-Source Sandbox Runner Endpoints ──────────────────────────
+      const parsedReqUrl = new URL(reqUrl, 'http://localhost');
+      const reqPathname = parsedReqUrl.pathname;
+
+      if (req.method === 'GET' && reqPathname === '/api/v1/sandbox/health') {
+        const health = apiJson(200, sandboxManager.getHealth());
+        res.writeHead(health.status, health.headers);
+        res.end(health.body);
+        return;
+      }
+
+      if (req.method === 'POST' && reqPathname === '/api/v1/sandbox/sessions') {
+        const sandboxMaxBytes = Math.max(maxBodyBytes, 5 * 1024 * 1024);
+        const { tooLarge, body: rawBody } = await readRequestBody(req, sandboxMaxBytes);
+        if (tooLarge) {
+          const payloadTooLarge = apiError(
+            413,
+            'payload_too_large',
+            `Sandbox payload exceeds the ${sandboxMaxBytes}-byte limit.`
+          );
+          res.writeHead(payloadTooLarge.status, {
+            ...payloadTooLarge.headers,
+            Connection: 'close',
+          });
+          res.end(payloadTooLarge.body, () => {
+            req.destroy();
+          });
+          return;
+        }
+        let parsed = {};
+        try {
+          parsed = rawBody ? JSON.parse(rawBody) : {};
+        } catch {
+          const invalid = apiError(400, 'invalid_json', 'Sandbox session body must be valid JSON.');
+          res.writeHead(invalid.status, invalid.headers);
+          res.end(invalid.body);
+          return;
+        }
+        try {
+          const session = await sandboxManager.createOrUpdateSession(parsed);
+          const created = apiJson(201, session);
+          res.writeHead(created.status, created.headers);
+          res.end(created.body);
+        } catch (err) {
+          const status = Number(err?.statusCode) || 500;
+          const failure = apiError(
+            status,
+            status === 422 ? 'validation_error' : 'sandbox_error',
+            err instanceof Error ? err.message : 'Failed to create local sandbox session.'
+          );
+          res.writeHead(failure.status, failure.headers);
+          res.end(failure.body);
+        }
+        return;
+      }
+
+      const sandboxLogsMatch = reqPathname.match(/^\/api\/v1\/sandbox\/sessions\/([^/]+)\/logs$/);
+      if (req.method === 'GET' && sandboxLogsMatch) {
+        const decoded = decodePathParam(sandboxLogsMatch[1]);
+        if (decoded.error) {
+          res.writeHead(decoded.error.status, decoded.error.headers);
+          res.end(decoded.error.body);
+          return;
+        }
+        const attached = sandboxManager.attachLogStream(decoded.value, req, res);
+        if (!attached) {
+          const notFound = apiError(404, 'not_found', 'Sandbox session not found.');
+          res.writeHead(notFound.status, notFound.headers);
+          res.end(notFound.body);
+        }
+        return;
+      }
+
+      const sandboxPreviewMatch = reqPathname.match(
+        /^\/api\/v1\/sandbox\/sessions\/([^/]+)\/preview(?:\/.*)?$/
+      );
+      if (sandboxPreviewMatch) {
+        const decoded = decodePathParam(sandboxPreviewMatch[1]);
+        if (decoded.error) {
+          res.writeHead(decoded.error.status, decoded.error.headers);
+          res.end(decoded.error.body);
+          return;
+        }
+        const proxied = sandboxManager.proxyRequest(decoded.value, req, res);
+        if (!proxied) {
+          const notFound = apiError(404, 'not_found', 'Sandbox session not found.');
+          res.writeHead(notFound.status, notFound.headers);
+          res.end(notFound.body);
+        }
+        return;
+      }
+
+      const sandboxSessionMatch = reqPathname.match(/^\/api\/v1\/sandbox\/sessions\/([^/]+)$/);
+      if (req.method === 'DELETE' && sandboxSessionMatch) {
+        const decoded = decodePathParam(sandboxSessionMatch[1]);
+        if (decoded.error) {
+          res.writeHead(decoded.error.status, decoded.error.headers);
+          res.end(decoded.error.body);
+          return;
+        }
+        const deleted = await sandboxManager.disposeSession(decoded.value);
+        if (!deleted) {
+          const notFound = apiError(404, 'not_found', 'Sandbox session not found.');
+          res.writeHead(notFound.status, notFound.headers);
+          res.end(notFound.body);
+          return;
+        }
+        const ok = apiJson(200, { deleted: true, id: decoded.value });
+        res.writeHead(ok.status, ok.headers);
+        res.end(ok.body);
         return;
       }
 
@@ -1098,8 +1216,10 @@ export function createRequestListener(options = {}) {
       }
 
       if (serveStatic) {
-        res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-        res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+        if (enableWebContainerHeaders) {
+          res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+          res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+        }
         const urlPath = new URL(reqUrl, 'http://localhost').pathname;
         const safeRel = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
         let filePath = path.join(distDir, safeRel === '/' ? 'index.html' : safeRel);
@@ -1137,4 +1257,7 @@ export function createRequestListener(options = {}) {
       }
     }
   };
+
+  listener.sandboxManager = sandboxManager;
+  return listener;
 }

@@ -31,19 +31,32 @@ docker run -d --name repostitch -p 8080:80 --read-only \
   repostitch:1.0.0
 ```
 
-## Required headers
+## Sandbox Runner & Optional Isolation Profile
+
+By default, RepoStitch uses the open-source `LocalServerRunner` served by `server/app.mjs`
+and proxies live Vite previews on the same origin under `/api/v1/sandbox/sessions/<id>/preview/`.
+This default profile works in air-gapped networks and **does not require** COOP/COEP headers,
+`unsafe-eval`, or external StackBlitz CSP allowlists.
+
+### Optional WebContainer Isolation Profile (Static Hosts)
+
+Only if you deploy RepoStitch as a static-only site without `server/app.mjs` and explicitly
+opt into browser-only WebContainer previews (`VITE_ENABLE_WEBCONTAINER=true`), enable
+cross-origin isolation headers and StackBlitz CSP domains at your edge:
 
 ```nginx
 add_header Cross-Origin-Opener-Policy "same-origin" always;
 add_header Cross-Origin-Embedder-Policy "credentialless" always;
 ```
 
-`credentialless` keeps WebContainers working while allowing cross-origin fonts
-and images that do not send credentials. If your policy requires
-`require-corp`, audit every third-party asset for `Cross-Origin-Resource-Policy`.
+For `server/app.mjs`, set `REPOSTITCH_ENABLE_WEBCONTAINER_HEADERS=true`. `credentialless`
+keeps WebContainers working while allowing cross-origin fonts and images that do not send
+credentials. If your policy requires `require-corp`, audit every third-party asset for
+`Cross-Origin-Resource-Policy`.
 
-The bundled `nginx.conf` also sets a CSP, `X-Content-Type-Options`,
-`X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`.
+The bundled `nginx.conf` sets strict baseline headers (`X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and a CSP without `unsafe-eval`
+or StackBlitz hosts) by default.
 
 ## SPA fallback
 

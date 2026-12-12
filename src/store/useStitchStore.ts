@@ -52,26 +52,21 @@ import {
   loadLocalWorkspaceSnapshot,
   saveLocalWorkspaceSnapshot,
 } from '../services/shareState';
+import {
+  getPreferredSandboxRunnerKind,
+  loadSandboxRunner,
+  SandboxEndpointUnavailableError,
+  setPreferredSandboxRunnerKind,
+  type SandboxRunnerKind,
+} from '../services/sandboxRunner';
 
-type WebContainerModule = typeof import('../services/webcontainer');
 type ProductSynthesizerModule = typeof import('../services/productSynthesizer');
 type GenerativeUiEngineModule = typeof import('../services/generativeUiEngine');
 
-let webContainerModulePromise: Promise<WebContainerModule> | null = null;
 let productSynthesizerModule: ProductSynthesizerModule | null = null;
 let productSynthesizerPromise: Promise<ProductSynthesizerModule> | null = null;
 let generativeUiEngineModule: GenerativeUiEngineModule | null = null;
 let generativeUiEnginePromise: Promise<GenerativeUiEngineModule> | null = null;
-
-function loadWebContainerModule(): Promise<WebContainerModule> {
-  if (!webContainerModulePromise) {
-    webContainerModulePromise = import('../services/webcontainer').catch((err) => {
-      webContainerModulePromise = null;
-      throw err;
-    });
-  }
-  return webContainerModulePromise;
-}
 
 function loadProductSynthesizer(): Promise<ProductSynthesizerModule> {
   if (!productSynthesizerPromise) {
@@ -155,6 +150,8 @@ interface StitchState {
   webContainerPhase: WebContainerPhase;
   webContainerUrl: string | null;
   webContainerError: string | null;
+  sandboxRunnerKind: SandboxRunnerKind;
+  sandboxFallbackPrompt: boolean;
   allowRemix: boolean;
   previewRefreshKey: number;
   hmrLatencyMs: number;
@@ -235,6 +232,7 @@ interface StitchState {
   setAllowRemix: (allow: boolean) => void;
   refreshPreview: () => void;
   appendLog: (type: ConsoleLogEntry['type'], message: string) => void;
+  setSandboxRunnerKind: (kind: SandboxRunnerKind) => void;
   bootWebContainer: () => Promise<void>;
   ensureWorkspaceInitialized: () => Promise<void>;
   buildShareableUrl: () => string;
@@ -625,7 +623,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       id: 'init-2',
       timestamp: nowTime(),
       type: 'info',
-      message: '[webcontainer] Ready — click Run Stitch to boot live Vite sandbox',
+      message: '[sandbox] Ready — click Run Stitch to boot live Vite sandbox',
     },
   ],
   isConsoleOpen: false,
@@ -633,6 +631,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   webContainerPhase: 'idle',
   webContainerUrl: null,
   webContainerError: null,
+  sandboxRunnerKind: getPreferredSandboxRunnerKind(),
+  sandboxFallbackPrompt: false,
   allowRemix: true,
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
@@ -1265,19 +1265,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const reposToStitch = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const runnerKind = state.sandboxRunnerKind;
 
     set({
       isConsoleOpen: true,
       previewMode: 'webcontainer',
       webContainerError: null,
+      sandboxFallbackPrompt: false,
       webContainerStatus: 'booting',
       lastStitchActionAt: Date.now(),
       previewRefreshKey: state.previewRefreshKey + 1,
     });
 
-    void Promise.all([loadWebContainerModule(), get().ensureWorkspaceInitialized()])
-      .then(([{ stitchAndRunInWebContainer }]) =>
-        stitchAndRunInWebContainer({
+    void Promise.all([loadSandboxRunner(runnerKind), get().ensureWorkspaceInitialized()])
+      .then(([runner]) =>
+        runner.mountAndRun({
           projectTitle: state.projectTitle,
           repos: reposToStitch,
           blueprint: get().productBlueprint,
@@ -1294,17 +1296,20 @@ export const useStitchStore = create<StitchState>((set, get) => ({
               webContainerUrl: url,
               webContainerStatus: 'ready',
               webContainerPhase: 'ready',
+              sandboxFallbackPrompt: false,
             }),
         })
       )
       .catch((err) => {
-        const msg = err instanceof Error ? err.message : 'WebContainer execution failed';
+        const isStaticFallback = err instanceof SandboxEndpointUnavailableError;
+        const msg = err instanceof Error ? err.message : 'Sandbox execution failed';
         set({
           webContainerPhase: 'error',
           webContainerStatus: 'error',
           webContainerError: msg,
+          sandboxFallbackPrompt: isStaticFallback,
         });
-        get().appendLog('error', `✗ ${msg}`);
+        get().appendLog(isStaticFallback ? 'warning' : 'error', `${isStaticFallback ? '!' : '✗'} ${msg}`);
       });
   },
 
@@ -1919,8 +1924,27 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       ],
     })),
 
+  setSandboxRunnerKind: (kind) => {
+    setPreferredSandboxRunnerKind(kind);
+    set({
+      sandboxRunnerKind: kind,
+      sandboxFallbackPrompt: false,
+      webContainerError: null,
+      webContainerUrl: null,
+      webContainerPhase: 'idle',
+      webContainerStatus: 'ready',
+    });
+    get().appendLog(
+      'info',
+      kind === 'webcontainer'
+        ? '[sandbox] Switched to opt-in WebContainer runner (requires COOP/COEP isolation)'
+        : '[sandbox] Switched to open-source Local Server runner'
+    );
+  },
+
   bootWebContainer: async () => {
-    if (typeof window !== 'undefined' && !window.crossOriginIsolated) {
+    const runnerKind = get().sandboxRunnerKind;
+    if (runnerKind === 'webcontainer' && typeof window !== 'undefined' && !window.crossOriginIsolated) {
       set({
         webContainerStatus: 'ready',
         webContainerPhase: 'idle',
@@ -1933,9 +1957,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       return;
     }
     try {
-      set({ webContainerStatus: 'booting', webContainerPhase: 'booting' });
-      const { bootWebContainerSingleton } = await loadWebContainerModule();
-      await bootWebContainerSingleton(
+      set({ webContainerStatus: 'booting', webContainerPhase: 'booting', sandboxFallbackPrompt: false });
+      const runner = await loadSandboxRunner(runnerKind);
+      await runner.boot(
         (level, msg) => get().appendLog(level, msg),
         (phase) => set({ webContainerPhase: phase })
       );
@@ -1943,9 +1967,23 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         webContainerStatus: 'ready',
         webContainerPhase: get().webContainerUrl ? 'ready' : 'idle',
         webContainerError: null,
+        sandboxFallbackPrompt: false,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'WebContainer failed to boot';
+      if (err instanceof SandboxEndpointUnavailableError) {
+        set({
+          webContainerStatus: 'ready',
+          webContainerPhase: 'idle',
+          webContainerError: null,
+          sandboxFallbackPrompt: true,
+        });
+        get().appendLog(
+          'info',
+          '[sandbox] Instant Preview active (local sandbox endpoint not detected — switch to AI Stitch Design or enable opt-in WebContainer)'
+        );
+        return;
+      }
+      const msg = err instanceof Error ? err.message : 'Sandbox runner failed to boot';
       set({
         webContainerStatus: 'error',
         webContainerPhase: 'error',

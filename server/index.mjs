@@ -48,3 +48,11 @@ server.listen(port, host, () => {
   console.log(`RepoStitch full-stack server listening on http://${host}:${port}`);
   console.log(`Database file: ${db.filePath}`);
 });
+
+const shutdown = () => {
+  void listener.sandboxManager?.disposeAll().finally(() => {
+    server.close(() => process.exit(0));
+  });
+};
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);

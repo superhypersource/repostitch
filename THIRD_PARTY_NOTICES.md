@@ -121,7 +121,7 @@ own licenses. This file is informational; each package ships its full text.
 | @vitejs/plugin-react | 4.7.0 | MIT |
 | @vitest/mocker | 5.1.2 | MIT |
 | @vitest/spy | 5.1.2 | MIT |
-| @webcontainer/api | 1.6.4 | MIT |
+| @webcontainer/api | 1.6.4 | MIT (JS wrapper); hosted runtime binary is proprietary StackBlitz software (optional opt-in) |
 | @xyflow/react | 12.12.1 | MIT |
 | @xyflow/system | 0.0.84 | MIT |
 | any-promise | 1.3.0 | MIT |

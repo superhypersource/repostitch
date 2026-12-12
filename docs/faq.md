@@ -4,9 +4,11 @@
 
 ### Do I need a backend to use RepoStitch?
 
-No. Stitching runs entirely in your browser with WebContainers. There is no
-RepoStitch server in the loop, which is why private repos and AI keys stay on
-your device.
+No backend is required for AI Stitch Design instant previews or static-site deployments.
+For full Vite + React live previews in self-hosted or air-gapped networks, RepoStitch
+defaults to the open-source `LocalServerRunner` backed by `server/app.mjs` with zero
+external runtime dependencies. Static-only hosts can optionally enable the opt-in
+WebContainer adapter (`VITE_ENABLE_WEBCONTAINER=true`).
 
 ### Which repositories work best?
 
@@ -21,9 +23,11 @@ on the canvas for more remixing.
 
 ### Does it work offline?
 
-The app shell can be served offline, but booting a WebContainer and installing
-dependencies needs network access the first time. Air-gapped deployments can
-mirror dependencies.
+Yes. Self-hosted deployments running `server/app.mjs` use the open-source local Vite
+runner backed by a pre-warmed local `node_modules` cache, so live previews boot and
+render completely offline with zero outbound calls to public npm registries or
+StackBlitz hosts. Browser-only WebContainer mode is an explicit opt-in and requires
+network access to `*.webcontainer-api.io` and `*.stackblitz.io`.
 
 ### Which browsers are supported?
 
@@ -120,10 +124,16 @@ isolated. Check the browser console for `SharedArrayBuffer` errors.
 Add the SPA fallback (`try_files $uri $uri/ /index.html`) to your host. See
 [self-hosting.md](./self-hosting.md).
 
-### WebContainer boot fails in a corporate network.
+### Live preview fails in a corporate or air-gapped network.
 
-The runtime needs to reach `*.webcontainer-api.io` and `*.stackblitz.io`. Update
-your CSP and egress rules.
+Use the default open-source `LocalServerRunner` served by `server/app.mjs` (`npm run server`
+or the Docker image). It runs Vite locally from a pre-warmed `node_modules` cache and
+proxies previews on the same origin with **zero outbound calls** to `*.webcontainer-api.io`
+or `*.stackblitz.io`, and does not require COOP/COEP headers or `unsafe-eval`.
+
+Only if you explicitly opt into browser-only WebContainer mode (`VITE_ENABLE_WEBCONTAINER=true`)
+does the browser need COOP/COEP cross-origin isolation headers plus CSP and egress rules
+allowing `*.webcontainer-api.io` and `*.stackblitz.io`.
 
 ### My AI key stopped working.
 

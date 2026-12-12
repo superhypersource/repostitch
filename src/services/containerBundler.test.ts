@@ -74,10 +74,21 @@ describe('containerBundler', () => {
 
     const map = Object.fromEntries(files.map((f) => [f.path, f.content]));
     expect(map['Dockerfile']).toContain('FROM nginx:1.27-alpine');
-    expect(map['nginx.conf']).toContain('Cross-Origin-Opener-Policy');
+    expect(map['nginx.conf']).not.toMatch(/^\s*add_header\s+Cross-Origin-Opener-Policy/m);
+    expect(map['nginx.conf']).not.toMatch(/^\s*add_header\s+Cross-Origin-Embedder-Policy/m);
     expect(map['docker-compose.yml']).toContain('smart-ai-studio-web');
     expect(map['docker-compose.yml']).toContain('ollama/ollama:latest');
     expect(map['docker-compose.yml']).toContain('postgres:16-alpine');
+
+    const optInFiles = buildContainerBundleFiles({
+      projectName: 'Smart AI Studio',
+      slugifiedTitle: 'smart-ai-studio',
+      repos: [uiRepo, aiRepo],
+      enableWebContainerHeaders: true,
+    });
+    const optInMap = Object.fromEntries(optInFiles.map((f) => [f.path, f.content]));
+    expect(optInMap['nginx.conf']).toMatch(/^\s*add_header\s+Cross-Origin-Opener-Policy/m);
+    expect(optInMap['nginx.conf']).toMatch(/^\s*add_header\s+Cross-Origin-Embedder-Policy/m);
 
     const devcontainer = JSON.parse(map['.devcontainer/devcontainer.json']);
     expect(devcontainer.customizations.vscode.extensions).toContain(
