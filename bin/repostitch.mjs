@@ -99,7 +99,16 @@ export async function extractZipBuffer(buffer, outDir) {
     if (relPath.includes('\0')) {
       throw new Error(`Unsafe archive entry path: ${relPath}`);
     }
-    const dest = path.resolve(resolvedRoot, relPath);
+    if (
+      path.isAbsolute(relPath) ||
+      relPath.startsWith('/') ||
+      relPath.startsWith('\\') ||
+      /^[a-zA-Z]:/.test(relPath)
+    ) {
+      throw new Error(`Archive entry escapes output directory: ${relPath}`);
+    }
+    const normalizedRelPath = relPath.replace(/\\/g, '/');
+    const dest = path.resolve(resolvedRoot, normalizedRelPath);
     const relative = path.relative(resolvedRoot, dest);
     if (
       relative === '..' ||
