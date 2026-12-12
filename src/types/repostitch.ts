@@ -122,6 +122,48 @@ export interface RepoRoleMapping {
 
 export type SwarmStage = 'scout' | 'architect' | 'inventor' | 'retaker';
 
+export type ConvergenceReason =
+  | 'passed'
+  | 'converged'
+  | 'max_iterations'
+  | 'timeout'
+  | 'token_budget'
+  | 'aborted'
+  | 'provider_fallback';
+
+export interface RubricFinding {
+  id: string;
+  severity: 'blocking' | 'warning';
+  category:
+    | 'dom-structure'
+    | 'closing-tags'
+    | 'external-cdn'
+    | 'repo-coverage'
+    | 'interactivity'
+    | 'placeholder'
+    | 'contract'
+    | 'budget';
+  message: string;
+}
+
+export interface RefinementTurn {
+  id: string;
+  instruction: string;
+  summary: string;
+  timestamp: string;
+  versionLabel?: string;
+}
+
+export interface RuntimePreviewError {
+  message: string;
+  stack?: string;
+  source: 'iframe' | 'webcontainer';
+  componentTitle?: string;
+  repoSlug?: string;
+  surface?: SurfaceMode;
+  timestamp: string;
+}
+
 export interface SwarmStepEntry {
   id: string;
   stage: SwarmStage;
@@ -129,6 +171,13 @@ export interface SwarmStepEntry {
   status: 'running' | 'done' | 'retake';
   summary: string;
   timestamp: string;
+  iteration?: number;
+  maxIterations?: number;
+  defectScore?: number;
+  blockingDefects?: number;
+  findings?: string[];
+  stopReason?: ConvergenceReason;
+  surface?: SurfaceMode;
 }
 
 export interface DesignContract {
@@ -229,6 +278,9 @@ export interface ProductBlueprint {
   retakeCount?: number;
   retakeImprovements?: string[];
   swarmLog?: SwarmStepEntry[];
+  stopReason?: ConvergenceReason;
+  iterationsRun?: number;
+  defectScore?: number;
   landing: {
     heroHeadline: string;
     heroSubheadline: string;
@@ -310,6 +362,11 @@ export interface StitchHtmlVersion {
   fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
+  stopReason?: ConvergenceReason;
+  iterationsRun?: number;
+  defectScore?: number;
+  swarmLog?: SwarmStepEntry[];
+  budgetWarning?: string;
   timestamp: string;
 }
 
