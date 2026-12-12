@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
+import { MaterialIcon } from '../MaterialIcon';
 
 const TRENDING_REPOS: RepoItem[] = [
   PRESET_REPOS['open-webui'],
@@ -137,7 +138,7 @@ export function RepoLibrarySidebar() {
         {/* Search Bar */}
         <div className="relative flex items-center">
           <span className="absolute left-2.5 text-on-surface-muted pointer-events-none" aria-hidden="true">
-            <span className="material-symbols-outlined text-[16px]">search</span>
+            <MaterialIcon name="search" className="text-[16px]" />
           </span>
           <input
             ref={searchInputRef}
@@ -257,12 +258,7 @@ export function RepoLibrarySidebar() {
                     </span>
                   </div>
                 </div>
-                <span
-                  className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0 mt-0.5"
-                  aria-hidden="true"
-                >
-                  {isLinked ? 'check_circle' : 'drag_indicator'}
-                </span>
+                <MaterialIcon name={isLinked ? 'check_circle' : 'drag_indicator'} className="text-[16px] text-on-surface-muted shrink-0 mt-0.5" />
               </div>
             );
           })}
@@ -294,9 +290,7 @@ export function RepoLibrarySidebar() {
             title="Remove errored or empty repositories from canvas"
             className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-warning hover:border-warning/60 transition-colors disabled:opacity-40"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              cleaning_services
-            </span>
+            <MaterialIcon name="cleaning_services" className="text-[14px]" />
             <span className="truncate">
               Remove Invalid{invalidCount > 0 ? ` (${invalidCount})` : ''}
             </span>
@@ -309,9 +303,7 @@ export function RepoLibrarySidebar() {
             title="Clear all repository nodes from canvas"
             className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              delete_sweep
-            </span>
+            <MaterialIcon name="delete_sweep" className="text-[14px]" />
             <span className="truncate">Clear All</span>
           </button>
         </div>
@@ -321,9 +313,7 @@ export function RepoLibrarySidebar() {
           onClick={openImportSheetModal}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
         >
-          <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">
-            table_view
-          </span>
+          <MaterialIcon name="table_view" className="text-[16px] text-secondary" />
           <span>Import Sheet / CSV</span>
         </button>
 
@@ -333,9 +323,7 @@ export function RepoLibrarySidebar() {
           onClick={() => void handleImportQuery()}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
         >
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-            add_link
-          </span>
+          <MaterialIcon name="add_link" className="text-[16px]" />
           <span>{importing ? 'Importing...' : 'Import from GitHub'}</span>
         </button>
       </div>

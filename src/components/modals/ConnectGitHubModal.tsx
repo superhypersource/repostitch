@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { MaterialIcon } from '../MaterialIcon';
 
 export function ConnectGitHubModal() {
   const {
@@ -99,9 +100,7 @@ export function ConnectGitHubModal() {
             aria-label="Close Connect GitHub modal"
             className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
+            <MaterialIcon name="close" className="text-[18px]" />
           </button>
         </header>
 
@@ -156,9 +155,7 @@ export function ConnectGitHubModal() {
                 aria-label={showToken ? 'Hide token' : 'Show token'}
                 className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
               >
-                <span className="material-symbols-outlined text-[17px]">
-                  {showToken ? 'visibility_off' : 'visibility'}
-                </span>
+                <MaterialIcon name={showToken ? 'visibility_off' : 'visibility'} className="text-[17px]" />
               </button>
             </div>
             <p className="text-body-md text-on-surface-muted">

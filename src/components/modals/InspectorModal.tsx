@@ -3,6 +3,7 @@ import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { MaterialIcon } from '../MaterialIcon';
 
 export function InspectorModal() {
   const {
@@ -158,9 +159,7 @@ export function InspectorModal() {
               className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
-              <span className="material-symbols-outlined text-[18px] text-secondary">
-                folder_code
-              </span>
+              <MaterialIcon name="folder_code" className="text-[18px] text-secondary" />
             </span>
             <h1
               id="inspector-repo-title"
@@ -177,12 +176,7 @@ export function InspectorModal() {
 
             {/* Branch Selector Dropdown */}
             <div className="relative inline-flex items-center">
-              <span
-                className="material-symbols-outlined text-[15px] text-on-surface-muted absolute left-2.5 pointer-events-none"
-                aria-hidden="true"
-              >
-                fork_right
-              </span>
+              <MaterialIcon name="fork_right" className="text-[15px] text-on-surface-muted absolute left-2.5 pointer-events-none" />
               <select
                 aria-label="Select branch"
                 value={repo.selectedBranch}
@@ -205,9 +199,7 @@ export function InspectorModal() {
               title="Sync live file tree from GitHub"
               className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                sync
-              </span>
+              <MaterialIcon name="sync" className="text-[17px]" />
             </button>
             <button
               type="button"
@@ -215,9 +207,7 @@ export function InspectorModal() {
               aria-label="Close inspector"
               className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
+              <MaterialIcon name="close" className="text-[18px]" />
             </button>
           </div>
         </header>
@@ -232,7 +222,7 @@ export function InspectorModal() {
                 className="absolute left-3 text-on-surface-muted pointer-events-none"
                 aria-hidden="true"
               >
-                <span className="material-symbols-outlined text-[17px]">search</span>
+                <MaterialIcon name="search" className="text-[17px]" />
               </span>
               <input
                 type="search"
@@ -460,7 +450,7 @@ export function InspectorModal() {
                       </div>
                       <div className="flex items-start gap-2.5">
                         <span className="w-6 h-6 rounded bg-primary-soft border border-primary/50 flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
-                          <span className="material-symbols-outlined text-[14px] text-on-primary-soft">smart_toy</span>
+                          <MaterialIcon name="smart_toy" className="text-[14px] text-on-primary-soft" />
                         </span>
                         <div className="flex-1 rounded-md bg-surface border border-outline p-3 flex flex-col gap-2">
                           <p className="text-body-md text-on-surface">

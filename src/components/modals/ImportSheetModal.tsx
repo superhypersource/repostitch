@@ -9,6 +9,7 @@ import {
 import type { ExternalContextUrl } from '../../types/repostitch';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { MaterialIcon } from '../MaterialIcon';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
 
@@ -209,9 +210,7 @@ export function ImportSheetModal() {
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
-                dataset
-              </span>
+              <MaterialIcon name="dataset" className="text-[18px] text-secondary" />
             </span>
             <div className="min-w-0">
               <h1 id="import-sheet-title" className="font-headline text-title-md text-on-background truncate">
@@ -229,9 +228,7 @@ export function ImportSheetModal() {
             aria-label="Close import modal"
             className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
+            <MaterialIcon name="close" className="text-[18px]" />
           </button>
         </header>
 
@@ -280,9 +277,7 @@ export function ImportSheetModal() {
                       : 'text-on-surface-muted hover:text-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    {tab.icon}
-                  </span>
+                  <MaterialIcon name={tab.icon} className="text-[16px]" />
                   <span className="truncate">{tab.label}</span>
                 </button>
               );
@@ -325,9 +320,7 @@ export function ImportSheetModal() {
           {/* Tab 2: Upload CSV / TXT */}
           {activeTab === 'csv' && (
             <label className="p-6 rounded-md bg-surface border border-dashed border-outline-strong hover:border-secondary transition-colors cursor-pointer flex flex-col items-center justify-center gap-2 text-center">
-              <span className="material-symbols-outlined text-[28px] text-secondary" aria-hidden="true">
-                upload_file
-              </span>
+              <MaterialIcon name="upload_file" className="text-[28px] text-secondary" />
               <span className="font-label text-label-lg text-on-surface">
                 {uploadedFileName ? `Loaded: ${uploadedFileName}` : 'Choose a .csv or .txt file'}
               </span>

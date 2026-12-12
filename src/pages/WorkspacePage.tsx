@@ -16,6 +16,7 @@ import { slugify, useOrgStore } from '../org/orgStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
+import { MaterialIcon } from '../components/MaterialIcon';
 
 export function WorkspacePage() {
   const [searchParams] = useSearchParams();
@@ -237,9 +238,7 @@ export function WorkspacePage() {
             title="Define Product Goal, Screens & Model Brief"
             className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
           >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              tune
-            </span>
+            <MaterialIcon name="tune" className="text-[15px]" />
             <span className="hidden md:inline">Brief</span>
           </button>
 
@@ -249,9 +248,7 @@ export function WorkspacePage() {
             onClick={() => void autoStitch()}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              auto_awesome
-            </span>
+            <MaterialIcon name="auto_awesome" className="text-[16px]" />
             <span className="hidden sm:inline">
               {isSynthesizing || isGeneratingDesign ? 'Designing...' : 'Auto-Stitch UI'}
             </span>
@@ -264,9 +261,7 @@ export function WorkspacePage() {
               title="Save stitch to your Dashboard projects"
               className="hidden sm:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
             >
-              <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
-                {savedNotice ? 'check' : 'bookmark_add'}
-              </span>
+              <MaterialIcon name={savedNotice ? 'check' : 'bookmark_add'} className="text-[15px] text-secondary" />
               <span className="hidden lg:inline">{savedNotice ? 'Saved' : 'Save'}</span>
             </button>
           )}
@@ -276,9 +271,7 @@ export function WorkspacePage() {
             onClick={openExportModal}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
-              ios_share
-            </span>
+            <MaterialIcon name="ios_share" className="text-[16px] text-on-surface-muted" />
             <span className="hidden sm:inline">Share / Export</span>
           </button>
 

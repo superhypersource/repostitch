@@ -7,6 +7,7 @@ import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
+import { MaterialIcon } from '../MaterialIcon';
 
 const importJSZip = () => import('jszip');
 let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
@@ -402,9 +403,7 @@ export function ExportShareModal() {
             aria-label="Close export modal"
             className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
+            <MaterialIcon name="close" className="text-[18px]" />
           </button>
         </header>
 
@@ -423,9 +422,7 @@ export function ExportShareModal() {
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <div className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 rounded bg-surface border border-outline-strong min-w-0">
-                <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                  link
-                </span>
+                <MaterialIcon name="link" className="text-[16px] text-secondary shrink-0" />
                 <span className="font-mono text-mono-md text-on-surface truncate">{shareUrl}</span>
               </div>
 
@@ -434,9 +431,7 @@ export function ExportShareModal() {
                 onClick={() => void handleCopyLink()}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_20px_rgba(139,92,246,0.4)] shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  content_copy
-                </span>
+                <MaterialIcon name="content_copy" className="text-[16px]" />
                 <span>{copiedLink ? 'Copied!' : 'Generate Shareable Link'}</span>
               </button>
             </div>
@@ -573,9 +568,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-secondary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-secondary">
-                    folder_zip
-                  </span>
+                  <MaterialIcon name="folder_zip" className="text-[18px] text-secondary" />
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="font-label text-label-lg text-on-surface">
@@ -593,9 +586,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-primary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-on-primary-soft">
-                    code
-                  </span>
+                  <MaterialIcon name="code" className="text-[18px] text-on-primary-soft" />
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="font-label text-label-lg text-on-surface">Embed Iframe</h3>

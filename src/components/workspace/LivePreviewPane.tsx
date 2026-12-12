@@ -16,6 +16,7 @@ import type {
   PreviewMode,
   SurfaceMode,
 } from '../../types/repostitch';
+import { MaterialIcon } from '../MaterialIcon';
 
 export function LivePreviewPane() {
   const {
@@ -363,9 +364,7 @@ export function LivePreviewPane() {
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  {dev.icon}
-                </span>
+                <MaterialIcon name={dev.icon} className="text-[15px]" />
               </button>
             );
           })}
@@ -418,9 +417,7 @@ export function LivePreviewPane() {
             onClick={handleDownloadHtml}
             className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              download
-            </span>
+            <MaterialIcon name="download" className="text-[16px]" />
           </button>
           <button
             type="button"
@@ -431,9 +428,7 @@ export function LivePreviewPane() {
             }}
             className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              refresh
-            </span>
+            <MaterialIcon name="refresh" className="text-[16px]" />
           </button>
           {webContainerUrl && (
             <a
@@ -443,9 +438,7 @@ export function LivePreviewPane() {
               aria-label="Open WebContainer preview in New Tab"
               className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                open_in_new
-              </span>
+              <MaterialIcon name="open_in_new" className="text-[16px]" />
             </a>
           )}
         </div>
@@ -473,9 +466,7 @@ export function LivePreviewPane() {
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {s.icon}
-                </span>
+                <MaterialIcon name={s.icon} className="text-[13px]" />
                 <span>{s.label}</span>
               </button>
             );
@@ -520,9 +511,7 @@ export function LivePreviewPane() {
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              palette
-            </span>
+            <MaterialIcon name="palette" className="text-[13px]" />
             <span>Contract</span>
           </button>
 
@@ -541,9 +530,7 @@ export function LivePreviewPane() {
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              account_tree
-            </span>
+            <MaterialIcon name="account_tree" className="text-[13px]" />
             <span>4-Zone</span>
           </button>
 
@@ -562,9 +549,7 @@ export function LivePreviewPane() {
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              folder_code
-            </span>
+            <MaterialIcon name="folder_code" className="text-[13px]" />
             <span>Arch / Ship</span>
           </button>
 
@@ -575,9 +560,7 @@ export function LivePreviewPane() {
             title="Generate bespoke interactive UI for current surface"
             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              auto_fix_high
-            </span>
+            <MaterialIcon name="auto_fix_high" className="text-[13px]" />
             <span>{isGeneratingDesign ? 'Designing...' : 'Generate Design'}</span>
           </button>
 
@@ -628,9 +611,7 @@ export function LivePreviewPane() {
                 {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
               </span>
             )}
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0" aria-hidden="true">
-              {blueprintExpanded ? 'expand_less' : 'expand_more'}
-            </span>
+            <MaterialIcon name={blueprintExpanded ? 'expand_less' : 'expand_more'} className="text-[15px] text-on-surface-muted shrink-0" />
           </button>
 
           {/* Version History Switcher (v1, v2, v3) */}
@@ -642,9 +623,7 @@ export function LivePreviewPane() {
               title="Undo to previous version"
               className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                undo
-              </span>
+              <MaterialIcon name="undo" className="text-[15px]" />
             </button>
             <div className="flex items-center gap-0.5 bg-surface-muted border border-outline rounded p-0.5">
               {currentVersions.slice(-4).map((ver) => {
@@ -684,9 +663,7 @@ export function LivePreviewPane() {
                   : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
               }`}
             >
-              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                {swarmReplayActive ? 'stop_circle' : 'replay'}
-              </span>
+              <MaterialIcon name={swarmReplayActive ? 'stop_circle' : 'replay'} className="text-[12px]" />
               <span>Swarm Replay</span>
             </button>
             <button
@@ -1164,9 +1141,7 @@ export function LivePreviewPane() {
           >
             {isGeneratingDesign && (
               <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-center p-4">
-                <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
-                  progress_activity
-                </span>
+                <MaterialIcon name="progress_activity" className="text-[24px] text-primary animate-spin" />
                 <span className="font-mono text-mono-sm text-on-surface">
                   Synthesizing bespoke {surfaceMode} UI...
                 </span>
@@ -1280,20 +1255,15 @@ export function LivePreviewPane() {
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
                 <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_24px_rgba(6,182,212,0.18)]">
-                  <span
-                    className={`material-symbols-outlined text-[22px] ${
-                      webContainerPhase === 'error'
-                        ? 'text-error'
-                        : 'text-secondary animate-spin'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {webContainerPhase === 'error'
+                  <MaterialIcon name={webContainerPhase === 'error'
                       ? 'error_outline'
                       : webContainerPhase === 'idle'
                         ? 'terminal'
-                        : 'progress_activity'}
-                  </span>
+                        : 'progress_activity'} className={`text-[22px] ${
+                      webContainerPhase === 'error'
+                        ? 'text-error'
+                        : 'text-secondary animate-spin'
+                    }`} />
                 </div>
 
                 <div className="space-y-1.5 max-w-sm">
@@ -1313,9 +1283,7 @@ export function LivePreviewPane() {
                     onClick={runStitch}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
                   >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      play_arrow
-                    </span>
+                    <MaterialIcon name="play_arrow" className="text-[16px]" />
                     <span>{webContainerPhase === 'idle' ? 'Run Stitch Now' : 'Retry Stitch'}</span>
                   </button>
                   <button
@@ -1359,9 +1327,7 @@ export function LivePreviewPane() {
               onSubmit={(e) => void handleRefineSubmit(e)}
               className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
-              <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
-                auto_awesome
-              </span>
+              <MaterialIcon name="auto_awesome" className="text-[16px] text-primary pl-1.5 shrink-0" />
               <input
                 type="text"
                 value={refinePrompt}
@@ -1436,9 +1402,7 @@ export function PreviewConsoleDrawer() {
             </span>
           )}
         </div>
-        <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
-          {isConsoleOpen ? 'expand_more' : 'expand_less'}
-        </span>
+        <MaterialIcon name={isConsoleOpen ? 'expand_more' : 'expand_less'} className="text-[16px] text-on-surface-muted shrink-0" />
       </button>
 
       {isConsoleOpen && (

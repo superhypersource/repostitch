@@ -1,6 +1,7 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { RepoItem } from '../../types/repostitch';
 import { useStitchStore } from '../../store/useStitchStore';
+import { MaterialIcon } from '../MaterialIcon';
 
 export type RepoNodeData = {
   repo: RepoItem;
@@ -59,9 +60,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             }}
             className="nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors"
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              close
-            </span>
+            <MaterialIcon name="close" className="text-[14px]" />
           </button>
         </div>
       </header>
@@ -108,9 +107,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             }}
             className="nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-warning/50 font-mono text-mono-sm text-warning hover:bg-surface-elevated transition-colors"
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              key
-            </span>
+            <MaterialIcon name="key" className="text-[13px]" />
             <span>Rate limited — Connect GitHub</span>
           </button>
         ) : visibleComponents.length === 0 ? (
@@ -134,9 +131,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                     : 'bg-surface-muted border-outline text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {comp.selected ? 'check_box' : 'check_box_outline_blank'}
-                </span>
+                <MaterialIcon name={comp.selected ? 'check_box' : 'check_box_outline_blank'} className="text-[13px]" />
                 <span className="truncate max-w-[110px]">{comp.name}</span>
               </button>
             ))}

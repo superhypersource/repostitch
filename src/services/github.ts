@@ -6,55 +6,46 @@ import type {
 } from '../types/repostitch';
 import { analyzeRepoStack } from './stackAnalyzer';
 import { extractRepoDossierSignals } from './slashGraphDossier';
+import {
+  createGitHostAdapter,
+  getStoredHostToken,
+  GITHUB_ORIGIN,
+  LEGACY_GITHUB_TOKEN_KEY,
+  parseGitRepoUrl,
+  setStoredHostToken,
+  type GitHostProvider,
+  type ParsedGitRepo,
+} from './gitHostAdapter';
 
-export const GITHUB_TOKEN_STORAGE_KEY = 'repostitch_github_token';
+export {
+  createGitHostAdapter,
+  detectGitHostProvider,
+  getStoredHostToken,
+  GITHUB_ORIGIN,
+  HOST_TOKENS_STORAGE_KEY,
+  listStoredHostOrigins,
+  normalizeHostOrigin,
+  parseGitRepoUrl,
+  setStoredHostToken,
+  type GitHostAdapter,
+  type GitHostProvider,
+  type NormalizedCommit,
+  type NormalizedDiffFile,
+  type NormalizedPullRequest,
+  type NormalizedRepoMetadata,
+  type NormalizedTreeEntry,
+  type ParsedGitRepo,
+} from './gitHostAdapter';
+
+export const GITHUB_TOKEN_STORAGE_KEY = LEGACY_GITHUB_TOKEN_KEY;
 
 export function getStoredGitHubToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const token = window.localStorage.getItem(GITHUB_TOKEN_STORAGE_KEY);
-    return token && token.trim().length > 0 ? token.trim() : null;
-  } catch {
-    return null;
-  }
+  return getStoredHostToken(GITHUB_ORIGIN);
 }
 
 export function setStoredGitHubToken(token: string | null): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (token && token.trim().length > 0) {
-      window.localStorage.setItem(GITHUB_TOKEN_STORAGE_KEY, token.trim());
-    } else {
-      window.localStorage.removeItem(GITHUB_TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota or private mode failures
-  }
+  setStoredHostToken(GITHUB_ORIGIN, token);
 }
-
-function buildGitHubHeaders(
-  token?: string | null,
-  accept = 'application/vnd.github+json'
-): HeadersInit {
-  const activeToken = token !== undefined ? token : getStoredGitHubToken();
-  const headers: Record<string, string> = {
-    Accept: accept,
-  };
-  if (activeToken && activeToken.trim()) {
-    headers.Authorization = `Bearer ${activeToken.trim()}`;
-  }
-  return headers;
-}
-
-const KNOWN_ALIASES: Record<string, { owner: string; repo: string; displaySlug: string }> = {
-  'shadcn/ui': { owner: 'shadcn-ui', repo: 'ui', displaySlug: 'shadcn/ui' },
-  'open-webui': { owner: 'open-webui', repo: 'open-webui', displaySlug: 'open-webui' },
-  excalidraw: { owner: 'excalidraw', repo: 'excalidraw', displaySlug: 'excalidraw' },
-  fumadocs: { owner: 'fuma-nama', repo: 'fumadocs', displaySlug: 'fumadocs' },
-  'better-auth': { owner: 'better-auth', repo: 'better-auth', displaySlug: 'better-auth' },
-  'radix-ui': { owner: 'radix-ui', repo: 'primitives', displaySlug: 'radix-ui' },
-  tailwindcss: { owner: 'tailwindlabs', repo: 'tailwindcss', displaySlug: 'tailwindcss' },
-};
 
 const README_CANDIDATES = new Set(['readme.md', 'readme.mdx', 'readme.txt']);
 const ENV_EXAMPLE_CANDIDATES = new Set(['.env.example', '.env.sample', '.env.template']);
@@ -73,36 +64,13 @@ export function parseGitHubRepoUrl(input: string): {
   repo: string;
   displaySlug: string;
 } | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-
-  const normalizedKey = trimmed.toLowerCase();
-  if (KNOWN_ALIASES[normalizedKey]) {
-    return KNOWN_ALIASES[normalizedKey];
-  }
-
-  const cleaned = trimmed
-    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
-    .replace(/^github\.com\//i, '')
-    .replace(/\.git$/i, '')
-    .replace(/\/+$/, '');
-
-  const parts = cleaned.split('/').filter(Boolean);
-  if (parts.length >= 2) {
-    const owner = parts[0];
-    const repo = parts[1];
-    return {
-      owner,
-      repo,
-      displaySlug: `${owner}/${repo}`,
-    };
-  }
-
-  if (parts.length === 1 && KNOWN_ALIASES[parts[0].toLowerCase()]) {
-    return KNOWN_ALIASES[parts[0].toLowerCase()];
-  }
-
-  return null;
+  const parsed = parseGitRepoUrl(input);
+  if (!parsed) return null;
+  return {
+    owner: parsed.owner,
+    repo: parsed.repo,
+    displaySlug: parsed.displaySlug,
+  };
 }
 
 function toHumanComponentName(filePath: string): string {
@@ -126,20 +94,6 @@ function inferFramework(repoName: string, language: string | null, treePaths: st
   return 'TypeScript';
 }
 
-interface GitHubRepoApiResponse {
-  full_name: string;
-  name?: string;
-  owner?: { login: string };
-  description: string | null;
-  stargazers_count: number;
-  default_branch: string;
-  private: boolean;
-  language: string | null;
-  html_url: string;
-  topics?: string[];
-  license?: { spdx_id?: string | null; name?: string | null } | null;
-}
-
 function classifyLicensePolicy(
   spdxRaw?: string | null
 ): { licenseSpdx: string | null; licensePolicy: 'permissive' | 'copyleft' | 'unlicensed' } {
@@ -156,102 +110,58 @@ function classifyLicensePolicy(
   return { licenseSpdx: spdx, licensePolicy: 'permissive' };
 }
 
-interface GitHubTreeItem {
-  path: string;
-  type: 'blob' | 'tree';
-  size?: number;
+export async function validateGitHubToken(
+  token: string,
+  hostOrigin: string = GITHUB_ORIGIN,
+  provider?: GitHostProvider
+): Promise<GitHubUser> {
+  const adapter = createGitHostAdapter(hostOrigin, provider);
+  return adapter.validateToken(token);
 }
 
-interface GitHubTreeApiResponse {
-  tree?: GitHubTreeItem[];
-  truncated?: boolean;
-}
-
-interface GitHubBranchItem {
-  name: string;
-}
-
-interface GitHubUserApiResponse {
-  login: string;
-  name: string | null;
-  avatar_url: string;
-}
-
-export async function validateGitHubToken(token: string): Promise<GitHubUser> {
-  const trimmed = token.trim();
-  if (!trimmed) {
-    throw new Error('Please enter a GitHub Personal Access Token.');
-  }
-  const res = await fetch('https://api.github.com/user', {
-    headers: buildGitHubHeaders(trimmed),
-  });
-  if (!res.ok) {
-    if (res.status === 401) {
-      throw new Error('Invalid or expired GitHub token (401 Unauthorized).');
-    }
-    throw new Error(`GitHub authentication failed (${res.status}).`);
-  }
-  const data = (await res.json()) as GitHubUserApiResponse;
-  const remainingHeader = res.headers.get('X-RateLimit-Remaining');
-  return {
-    login: data.login,
-    name: data.name,
-    avatarUrl: data.avatar_url,
-    rateLimitRemaining: remainingHeader ? Number(remainingHeader) : undefined,
-  };
-}
-
-export async function fetchUserPrivateRepos(token?: string | null): Promise<RepoItem[]> {
-  const activeToken = token !== undefined ? token : getStoredGitHubToken();
-  if (!activeToken) return [];
-
-  const res = await fetch(
-    'https://api.github.com/user/repos?visibility=private&affiliation=owner,collaborator&sort=updated&per_page=10',
-    {
-      headers: buildGitHubHeaders(activeToken),
-    }
-  );
-  if (!res.ok) {
-    throw new Error(`Unable to load private repositories (${res.status}).`);
-  }
-
-  const list = (await res.json()) as GitHubRepoApiResponse[];
+export async function fetchUserPrivateRepos(
+  token?: string | null,
+  hostOrigin: string = GITHUB_ORIGIN,
+  provider?: GitHostProvider
+): Promise<RepoItem[]> {
+  const adapter = createGitHostAdapter(hostOrigin, provider);
+  const list = await adapter.fetchUserPrivateRepos(token);
   return list.map((item, idx) => {
-    const owner = item.owner?.login ?? item.full_name.split('/')[0];
-    const repo = item.name ?? item.full_name.split('/')[1];
     const accent: RepoAccent = idx % 2 === 0 ? 'primary' : 'secondary';
+    const displaySlug =
+      adapter.origin === GITHUB_ORIGIN ? item.fullName : `${adapter.host}/${item.fullName}`;
     return {
-      id: item.full_name,
-      slug: item.full_name,
-      owner,
-      repo,
-      url: item.html_url,
-      stars: item.stargazers_count ?? 0,
-      starsFormatted: formatStarCount(item.stargazers_count ?? 0),
-      defaultBranch: item.default_branch || 'main',
-      branches: [item.default_branch || 'main'],
-      selectedBranch: item.default_branch || 'main',
-      versionLabel: item.default_branch || 'main',
-      framework: inferFramework(repo, item.language, []),
+      id: displaySlug,
+      slug: displaySlug,
+      owner: item.owner,
+      repo: item.name,
+      url: item.htmlUrl,
+      stars: item.stars,
+      starsFormatted: formatStarCount(item.stars),
+      defaultBranch: item.defaultBranch,
+      branches: [item.defaultBranch],
+      selectedBranch: item.defaultBranch,
+      versionLabel: item.defaultBranch,
+      framework: inferFramework(item.name, item.language, []),
       architectureLayer:
         item.language === 'Python' || item.language === 'Go' || item.language === 'Rust'
           ? 'API & Routing'
           : 'UI / Edge',
       detectedStacks: item.language ? [item.language] : ['TypeScript'],
       accent,
-      isPublic: !item.private,
-      description: item.description || 'Private GitHub repository.',
+      isPublic: !item.isPrivate,
+      description: item.description || `Private ${adapter.provider} repository.`,
       components: [
         {
-          id: `${item.full_name}::src/components/index.tsx`,
-          name: `${toHumanComponentName(repo)} View`,
+          id: `${displaySlug}::src/components/index.tsx`,
+          name: `${toHumanComponentName(item.name)} View`,
           filePath: 'src/components/index.tsx',
           sizeKb: 8,
           selected: true,
           category: 'ui',
           badgeText: 'Scan on Link',
           propsContract: {
-            component: `${toHumanComponentName(repo).replace(/\s+/g, '')}View`,
+            component: `${toHumanComponentName(item.name).replace(/\s+/g, '')}View`,
             source: 'src/components/index.tsx',
           },
         },
@@ -271,68 +181,42 @@ export async function fetchGitHubRepo(
     accent?: RepoAccent;
     existing?: RepoItem;
     token?: string | null;
+    provider?: GitHostProvider;
   }
 ): Promise<RepoItem> {
-  const parsed = parseGitHubRepoUrl(input);
+  const parsed = parseGitRepoUrl(input, { provider: options?.provider });
   if (!parsed) {
-    throw new Error(`Invalid GitHub repository format: "${input}". Use owner/repo or a github.com URL.`);
+    throw new Error(
+      `Invalid Git repository format: "${input}". Use owner/repo or a GitHub, GitLab, Forgejo, or Gitea URL.`
+    );
   }
 
   const { owner, repo, displaySlug } = parsed;
-  const headers = buildGitHubHeaders(options?.token);
-
-  const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers });
-  if (!repoRes.ok) {
-    if (repoRes.status === 404) {
-      throw new Error(
-        `Repository "${owner}/${repo}" was not found (or is private—connect a GitHub PAT to access private repos).`
-      );
-    }
-    if (repoRes.status === 403 || repoRes.status === 429) {
-      throw new Error(
-        `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
-      );
-    }
-    throw new Error(`GitHub API returned ${repoRes.status} for "${owner}/${repo}".`);
-  }
-
-  const repoJson = (await repoRes.json()) as GitHubRepoApiResponse;
-  const targetBranch = options?.branchOverride || repoJson.default_branch || 'main';
+  const adapter = createGitHostAdapter(parsed.origin, parsed.provider);
+  const meta = await adapter.fetchRepoMetadata(parsed, options?.token);
+  const targetBranch = options?.branchOverride || meta.defaultBranch || 'main';
 
   const [branchesRes, treeRes] = await Promise.allSettled([
-    fetch(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, { headers }),
-    fetch(
-      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
-      { headers }
-    ),
+    adapter.fetchBranches(parsed, options?.token),
+    adapter.fetchTree(parsed, targetBranch, options?.token),
   ]);
 
-  let branches: string[] = [repoJson.default_branch || 'main'];
-  if (branchesRes.status === 'fulfilled' && branchesRes.value.ok) {
-    const branchList = (await branchesRes.value.json()) as GitHubBranchItem[];
-    if (Array.isArray(branchList) && branchList.length > 0) {
-      branches = branchList.map((b) => b.name);
-      if (!branches.includes(targetBranch)) {
-        branches = [targetBranch, ...branches];
-      }
+  let branches: string[] = [meta.defaultBranch || 'main'];
+  if (branchesRes.status === 'fulfilled' && branchesRes.value.length > 0) {
+    branches = branchesRes.value;
+    if (!branches.includes(targetBranch)) {
+      branches = [targetBranch, ...branches];
     }
   }
 
-  let treeItems: GitHubTreeItem[] = [];
-  if (treeRes.status === 'fulfilled') {
-    if (treeRes.value.status === 403 || treeRes.value.status === 429) {
-      throw new Error(
-        `GitHub API rate limit reached while reading tree for "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
-      );
-    }
-    if (treeRes.value.ok) {
-      const treeJson = (await treeRes.value.json()) as GitHubTreeApiResponse;
-      treeItems = treeJson.tree ?? [];
-    }
+  let treeItems: Array<{ path: string; type: 'blob' | 'tree'; size?: number }> = [];
+  if (treeRes.status === 'rejected') {
+    throw treeRes.reason;
   }
+  treeItems = treeRes.value;
 
   // Single pass over treeItems to collect blobs, treePaths, and manifest/schema paths
-  const blobs: GitHubTreeItem[] = [];
+  const blobs: Array<{ path: string; type: 'blob' | 'tree'; size?: number }> = [];
   const treePaths: string[] = [];
   let pkgPath: string | undefined;
   let pyprojectPath: string | undefined;
@@ -371,7 +255,7 @@ export async function fetchGitHubRepo(
   const fetchOptionalText = async (filePath?: string): Promise<string> => {
     if (!filePath) return '';
     try {
-      const txt = await fetchRepoComponentSource(owner, repo, targetBranch, filePath, options?.token);
+      const txt = await adapter.fetchFileContent(parsed, targetBranch, filePath, options?.token);
       return txt.slice(0, 2500);
     } catch {
       return '';
@@ -399,8 +283,8 @@ export async function fetchGitHubRepo(
   const analysis = analyzeRepoStack({
     repoName: repo,
     repoSlug: displaySlug,
-    language: repoJson.language,
-    description: repoJson.description || '',
+    language: meta.language,
+    description: meta.description || '',
     blobs,
     packageJsonText,
     pyprojectText,
@@ -421,19 +305,17 @@ export async function fetchGitHubRepo(
   });
 
   const accent: RepoAccent = options?.accent ?? options?.existing?.accent ?? 'primary';
-  const licenseMeta = classifyLicensePolicy(
-    repoJson.license?.spdx_id ?? repoJson.license?.name ?? null
-  );
+  const licenseMeta = classifyLicensePolicy(meta.licenseSpdx);
 
   return {
     id: displaySlug,
     slug: displaySlug,
     owner,
     repo,
-    url: repoJson.html_url || `https://github.com/${owner}/${repo}`,
-    stars: repoJson.stargazers_count ?? 0,
-    starsFormatted: formatStarCount(repoJson.stargazers_count ?? 0),
-    defaultBranch: repoJson.default_branch || 'main',
+    url: meta.htmlUrl || parsed.webUrl,
+    stars: meta.stars,
+    starsFormatted: formatStarCount(meta.stars),
+    defaultBranch: meta.defaultBranch || 'main',
     branches,
     selectedBranch: targetBranch,
     versionLabel: targetBranch,
@@ -445,9 +327,9 @@ export async function fetchGitHubRepo(
     readmeSummary: analysis.readmeSummary,
     dossier,
     accent,
-    isPublic: !repoJson.private,
-    description: repoJson.description || 'Open-source repository linked into RepoStitch canvas.',
-    topics: Array.isArray(repoJson.topics) ? repoJson.topics : [],
+    isPublic: !meta.isPrivate,
+    description: meta.description || 'Open-source repository linked into RepoStitch canvas.',
+    topics: meta.topics,
     components: analysis.modules,
     mockDataMode: options?.existing?.mockDataMode ?? true,
     inheritTailwindTokens: options?.existing?.inheritTailwindTokens ?? true,
@@ -459,77 +341,70 @@ export async function fetchGitHubRepo(
   };
 }
 
+function buildParsedFromOwnerRepo(
+  owner: string,
+  repo: string,
+  hostOrigin?: string,
+  provider?: GitHostProvider
+): ParsedGitRepo {
+  const input = hostOrigin ? `${hostOrigin.replace(/\/+$/, '')}/${owner}/${repo}` : `${owner}/${repo}`;
+  return (
+    parseGitRepoUrl(input, { provider }) ?? {
+      provider: provider ?? 'github',
+      host: 'github.com',
+      origin: GITHUB_ORIGIN,
+      owner,
+      repo,
+      namespacePath: owner,
+      fullPath: `${owner}/${repo}`,
+      displaySlug: `${owner}/${repo}`,
+      webUrl: `${GITHUB_ORIGIN}/${owner}/${repo}`,
+    }
+  );
+}
+
 /**
- * Fetches the raw .tsx / .jsx source code of a component from GitHub.
- * Uses GitHub Contents API with `Accept: application/vnd.github.raw+json` and optional Bearer token
- * so both public and private repositories are supported cleanly.
+ * Fetches the raw source code of a component from GitHub, GitLab, Forgejo, or Gitea.
  */
 export async function fetchRepoComponentSource(
   owner: string,
   repo: string,
   branch: string,
   filePath: string,
-  token?: string | null
+  token?: string | null,
+  hostOrigin?: string,
+  provider?: GitHostProvider
 ): Promise<string> {
-  const cleanPath = filePath.replace(/^\/+/, '');
-  const encodedPath = cleanPath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-
-  const contentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
-    repo
-  )}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
-
-  const res = await fetch(contentsUrl, {
-    headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
-  });
-
-  if (res.ok) {
-    return await res.text();
-  }
-
-  // Fallback to raw.githubusercontent.com for unauthenticated public repos if Contents API fails
-  const activeToken = token !== undefined ? token : getStoredGitHubToken();
-  if (!activeToken) {
-    const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(
-      repo
-    )}/${encodeURIComponent(branch)}/${encodedPath}`;
-    const rawRes = await fetch(rawUrl);
-    if (rawRes.ok) {
-      return await rawRes.text();
-    }
-  }
-
-  throw new Error(`Unable to fetch ${cleanPath} from ${owner}/${repo}@${branch} (${res.status})`);
+  const parsed = buildParsedFromOwnerRepo(owner, repo, hostOrigin, provider);
+  const adapter = createGitHostAdapter(parsed.origin, parsed.provider);
+  return adapter.fetchFileContent(parsed, branch, filePath, token);
 }
 
 export async function fetchRepoContextForSynthesis(
   owner: string,
   repo: string,
-  token?: string | null
+  token?: string | null,
+  hostOrigin?: string,
+  provider?: GitHostProvider
 ): Promise<{ description: string; topics: string[]; readmeExcerpt: string }> {
+  const parsed = buildParsedFromOwnerRepo(owner, repo, hostOrigin, provider);
+  const adapter = createGitHostAdapter(parsed.origin, parsed.provider);
+
   const [metaRes, readmeRes] = await Promise.allSettled([
-    fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
-      headers: buildGitHubHeaders(token),
-    }),
-    fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, {
-      headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
-    }),
+    adapter.fetchRepoMetadata(parsed, token),
+    adapter.fetchReadme(parsed, token),
   ]);
 
   let description = '';
   let topics: string[] = [];
-  if (metaRes.status === 'fulfilled' && metaRes.value.ok) {
-    const json = (await metaRes.value.json()) as GitHubRepoApiResponse;
-    description = json.description ?? '';
-    topics = Array.isArray(json.topics) ? json.topics : [];
+  if (metaRes.status === 'fulfilled') {
+    description = metaRes.value.description ?? '';
+    topics = metaRes.value.topics;
   }
 
   let readmeExcerpt = '';
-  if (readmeRes.status === 'fulfilled' && readmeRes.value.ok) {
-    const raw = await readmeRes.value.text();
-    readmeExcerpt = raw
+  if (readmeRes.status === 'fulfilled' && readmeRes.value) {
+    readmeExcerpt = readmeRes.value
       .replace(/```[\s\S]*?```/g, '')
       .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
       .replace(/<[^>]+>/g, ' ')
@@ -1021,9 +896,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
 };
 
 export function createPlaceholderRepo(input: string, accent: RepoAccent): RepoItem {
-  const parsed = parseGitHubRepoUrl(input);
+  const parsed = parseGitRepoUrl(input);
   const slug = parsed ? parsed.displaySlug : input.trim();
-  const owner = parsed?.owner ?? slug.split('/')[0] ?? 'github';
+  const owner = parsed?.owner ?? slug.split('/')[0] ?? 'git';
   const repo = parsed?.repo ?? slug.split('/')[1] ?? slug;
 
   return {
@@ -1031,7 +906,7 @@ export function createPlaceholderRepo(input: string, accent: RepoAccent): RepoIt
     slug,
     owner,
     repo,
-    url: `https://github.com/${owner}/${repo}`,
+    url: parsed?.webUrl ?? `https://github.com/${owner}/${repo}`,
     stars: 0,
     starsFormatted: '...',
     defaultBranch: 'main',
@@ -1043,7 +918,7 @@ export function createPlaceholderRepo(input: string, accent: RepoAccent): RepoIt
     detectedStacks: [],
     accent,
     isPublic: true,
-    description: `Scanning stack & modules from ${owner}/${repo}...`,
+    description: `Scanning stack & modules from ${slug}...`,
     components: [],
     mockDataMode: true,
     inheritTailwindTokens: true,
@@ -1053,18 +928,9 @@ export function createPlaceholderRepo(input: string, accent: RepoAccent): RepoIt
   };
 }
 
-function encodeUtf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-}
-
 /**
- * Create a new GitHub repository under the authenticated user's account and
- * commit the stitched project files via the GitHub Contents API.
+ * Create a new repository on the target Git forge (defaults to GitHub) under the
+ * authenticated user's account and commit the stitched project files.
  */
 export async function pushProjectToNewGitHubRepo(params: {
   token: string;
@@ -1072,68 +938,9 @@ export async function pushProjectToNewGitHubRepo(params: {
   description: string;
   isPrivate: boolean;
   files: Array<{ path: string; content: string }>;
+  hostOrigin?: string;
+  provider?: GitHostProvider;
 }): Promise<{ htmlUrl: string; fullName: string }> {
-  const { token, repoName, description, isPrivate, files } = params;
-  const cleanName = repoName
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-|-$/g, '');
-  if (!cleanName) {
-    throw new Error('Enter a valid GitHub repository name.');
-  }
-
-  const createRes = await fetch('https://api.github.com/user/repos', {
-    method: 'POST',
-    headers: {
-      ...buildGitHubHeaders(token),
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      name: cleanName,
-      description: description.slice(0, 300),
-      private: isPrivate,
-      auto_init: false,
-    }),
-  });
-
-  const created = (await createRes.json().catch(() => ({}))) as {
-    html_url?: string;
-    full_name?: string;
-    message?: string;
-  };
-
-  if (!createRes.ok || !created.full_name || !created.html_url) {
-    if (createRes.status === 401 || createRes.status === 403) {
-      throw new Error(
-        'GitHub token lacks repository creation permission (requires "repo" scope).'
-      );
-    }
-    throw new Error(created.message || `GitHub repo creation failed (${createRes.status}).`);
-  }
-
-  for (const file of files) {
-    const putRes = await fetch(
-      `https://api.github.com/repos/${created.full_name}/contents/${file.path}`,
-      {
-        method: 'PUT',
-        headers: {
-          ...buildGitHubHeaders(token),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: `chore: scaffold ${file.path} from RepoStitch`,
-          content: encodeUtf8ToBase64(file.content),
-        }),
-      }
-    );
-    if (!putRes.ok) {
-      const errBody = (await putRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(
-        errBody.message || `Failed pushing ${file.path} (${putRes.status}).`
-      );
-    }
-  }
-
-  return { htmlUrl: created.html_url, fullName: created.full_name };
+  const adapter = createGitHostAdapter(params.hostOrigin ?? GITHUB_ORIGIN, params.provider);
+  return adapter.createRepoAndPushFiles(params);
 }
