@@ -13,6 +13,7 @@
     "verify:bundle": "node scripts/verify-entry-bundle.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b",
+    "lint": "npm run typecheck && node -e \"import('node:fs').then(async fs => { const { execFileSync } = await import('node:child_process'); for (const dir of ['bin', 'server', 'scripts']) { for (const f of fs.readdirSync(dir)) { if (f.endsWith('.mjs')) execFileSync(process.execPath, ['--check', dir + '/' + f], { stdio: 'inherit' }); } } JSON.parse(fs.readFileSync('package.json', 'utf8')); console.log('Lint passed.'); })\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run test && npm run build",

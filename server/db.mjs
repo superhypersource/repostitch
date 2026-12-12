@@ -77,9 +77,17 @@ export const TEMPLATE_LIST = [
   },
 ];
 
+export const CURRENT_SCHEMA_VERSION = 1;
+
+/**
+ * Registry of sequential schema migrations keyed by source version (e.g., 1 -> v1-to-v2).
+ * @type {Map<number, (state: Record<string, any>) => Record<string, any>>}
+ */
+export const SCHEMA_MIGRATIONS = new Map();
+
 export function createSeedState() {
   return {
-    version: 1,
+    version: CURRENT_SCHEMA_VERSION,
     users: [
       {
         id: 'acct_demo',
@@ -240,28 +248,97 @@ export class RepoStitchDb {
       options.filePath ||
       process.env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
+    this.targetVersion =
+      Number.isInteger(options.targetVersion) && options.targetVersion >= 1
+        ? options.targetVersion
+        : CURRENT_SCHEMA_VERSION;
+    this.migrations =
+      options.migrations instanceof Map ? options.migrations : SCHEMA_MIGRATIONS;
+    this.lastBackupPath = null;
     this.data = this.#load();
+  }
+
+  #createBackup() {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    let backupPath = `${this.filePath}.bak.${timestamp}`;
+    let attempt = 1;
+    while (fs.existsSync(backupPath)) {
+      backupPath = `${this.filePath}.bak.${timestamp}-${attempt}`;
+      attempt += 1;
+    }
+    fs.copyFileSync(this.filePath, backupPath);
+    this.lastBackupPath = backupPath;
+    return backupPath;
   }
 
   #load() {
     if (this.inMemory) {
       return createSeedState();
     }
-    try {
-      if (fs.existsSync(this.filePath)) {
-        const raw = fs.readFileSync(this.filePath, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 1) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Fall back to clean seed state if file is unreadable/corrupted
+    if (!fs.existsSync(this.filePath)) {
+      const seed = createSeedState();
+      this.data = seed;
+      this.save();
+      return seed;
     }
-    const seed = createSeedState();
-    this.data = seed;
+
+    const raw = fs.readFileSync(this.filePath, 'utf8');
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      const backupPath = this.#createBackup();
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Failed to parse database file "${this.filePath}": ${reason}. Original file preserved and backup written to "${backupPath}".`
+      );
+    }
+
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      !Number.isInteger(parsed.version) ||
+      parsed.version < 1
+    ) {
+      const backupPath = this.#createBackup();
+      throw new Error(
+        `Invalid database schema in "${this.filePath}": missing or invalid integer version. Original file preserved and backup written to "${backupPath}".`
+      );
+    }
+
+    if (parsed.version > this.targetVersion) {
+      const backupPath = this.#createBackup();
+      throw new Error(
+        `Database schema version ${parsed.version} in "${this.filePath}" exceeds supported version ${this.targetVersion}. Original file preserved and backup written to "${backupPath}".`
+      );
+    }
+
+    if (parsed.version === this.targetVersion) {
+      return parsed;
+    }
+
+    const backupPath = this.#createBackup();
+    let state = parsed;
+    for (let v = parsed.version; v < this.targetVersion; v += 1) {
+      const migrate = this.migrations.get(v);
+      if (typeof migrate !== 'function') {
+        throw new Error(
+          `Missing schema migration from v${v} to v${v + 1} for "${this.filePath}". Original file preserved and backup written to "${backupPath}".`
+        );
+      }
+      const next = migrate(state);
+      if (!next || typeof next !== 'object' || Array.isArray(next)) {
+        throw new Error(
+          `Schema migration from v${v} to v${v + 1} returned an invalid state object. Original file preserved and backup written to "${backupPath}".`
+        );
+      }
+      state = { ...next, version: v + 1 };
+    }
+
+    this.data = state;
     this.save();
-    return seed;
+    return state;
   }
 
   save() {

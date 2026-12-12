@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -107,6 +108,20 @@ describe('repostitch CLI security helpers', () => {
 
         writeConfig({ api_url: 'http://127.0.0.1:8787', token: 'rotated-token' }, configPath);
         expect(fs.statSync(configPath).mode & 0o777).toBe(0o600);
+      }
+    });
+  });
+
+  describe('--version and -v flags', () => {
+    it('prints package.json version and exits 0', () => {
+      const pkgPath = path.resolve(import.meta.dirname, '..', 'package.json');
+      const cliPath = path.resolve(import.meta.dirname, 'repostitch.mjs');
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version: string };
+
+      for (const flag of ['--version', '-v']) {
+        const res = spawnSync(process.execPath, [cliPath, flag], { encoding: 'utf8' });
+        expect(res.status).toBe(0);
+        expect(res.stdout.trim()).toBe(`repostitch v${pkg.version}`);
       }
     });
   });

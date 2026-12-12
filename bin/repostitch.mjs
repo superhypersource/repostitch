@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 
 const CONFIG_PATH = path.join(os.homedir(), '.config', 'repostitch', 'config.json');
+const { version: CLI_VERSION } = JSON.parse(
+  fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+);
 
 function readConfig() {
   try {
@@ -31,12 +34,20 @@ function parseFlags(argv) {
   const flags = { repo: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
+    if (arg === '-v' || arg === '--version') {
+      flags.version = true;
+      continue;
+    }
+    if (arg === '-h') {
+      flags.help = true;
+      continue;
+    }
     if (!arg.startsWith('--')) {
       positionals.push(arg);
       continue;
     }
     const key = arg.slice(2);
-    if (key === 'json' || key === 'help') {
+    if (key === 'json' || key === 'help' || key === 'version') {
       flags[key] = true;
       continue;
     }
@@ -137,6 +148,7 @@ Usage:
   repostitch projects delete <id> [--json]
   repostitch stitch --repo <slug> [--preset <id>] [--name <name>] [--out <dir>] [--json]
   repostitch export (--project <id> | --build <id>) [--output <dir>] [--json]
+  repostitch --version | -v
 `);
 }
 
@@ -148,6 +160,11 @@ async function main() {
     flags['api-url'] || process.env.REPOSTITCH_API_URL || config.api_url || 'http://127.0.0.1:8787';
   const token = flags.token || process.env.REPOSTITCH_TOKEN || config.token || '';
   const asJson = Boolean(flags.json);
+
+  if (flags.version) {
+    console.log(`repostitch v${CLI_VERSION}`);
+    process.exit(0);
+  }
 
   if (!cmd || flags.help || cmd === 'help') {
     printHelp();
