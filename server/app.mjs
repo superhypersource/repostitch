@@ -546,7 +546,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
 /**
  * Pure request dispatcher for the RepoStitch HTTP API (/api/v1/*).
  */
-export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db) {
+export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db, context = {}) {
   const parsedUrl = new URL(url, 'http://localhost');
   const pathname = parsedUrl.pathname.replace(/^\/api(?=\/v1)/, '');
   const upperMethod = String(method || 'GET').toUpperCase();
@@ -564,11 +564,25 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   // Health (public)
   if (upperMethod === 'GET' && pathname === '/v1/health') {
-    return apiJson(200, {
-      status: 'ok',
+    const draining =
+      typeof context?.isDraining === 'function'
+        ? Boolean(context.isDraining())
+        : Boolean(context?.draining);
+    const dbHealth =
+      typeof db?.checkWritable === 'function'
+        ? db.checkWritable()
+        : { ok: true, mode: db?.inMemory ? 'memory' : 'file' };
+    const ready = !draining && Boolean(dbHealth.ok);
+    const status = draining ? 'draining' : dbHealth.ok ? 'ok' : 'unhealthy';
+    const payload = {
+      status,
+      ready,
+      draining,
       service: 'repostitch-api',
       version: '1.0.0',
       storage: db.inMemory ? 'memory' : 'file',
+      storage_writable: Boolean(dbHealth.ok),
+      ...(dbHealth.ok ? {} : { storage_error: dbHealth.error || 'Storage path is not writable.' }),
       uptime_s: Math.round((Date.now() - startedAt) / 1000),
       counts: {
         projects: db.data.projects.length,
@@ -576,7 +590,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         members: db.data.members.length,
         audit: db.data.audit.length,
       },
-    });
+    };
+    return apiJson(ready ? 200 : 503, payload, draining ? { Connection: 'close' } : {});
   }
 
   // Public templates
@@ -1057,6 +1072,7 @@ export function createRequestListener(options = {}) {
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
+  const isDraining = typeof options.isDraining === 'function' ? options.isDraining : () => false;
 
   return async (req, res) => {
     try {
@@ -1096,7 +1112,8 @@ export function createRequestListener(options = {}) {
         }
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
-          db
+          db,
+          { isDraining }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);

@@ -319,6 +319,30 @@ export class RepoStitchDb {
     this.dirty = false;
   }
 
+  checkWritable() {
+    if (this.inMemory) {
+      return { ok: true, mode: 'memory' };
+    }
+    const dir = path.dirname(this.filePath);
+    try {
+      const stat = fs.statSync(dir);
+      if (!stat.isDirectory()) {
+        return { ok: false, mode: 'file', error: `Storage parent path is not a directory: ${dir}` };
+      }
+      fs.accessSync(dir, fs.constants.W_OK);
+      if (fs.existsSync(this.filePath)) {
+        fs.accessSync(this.filePath, fs.constants.W_OK);
+      }
+      return { ok: true, mode: 'file' };
+    } catch (err) {
+      return {
+        ok: false,
+        mode: 'file',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
     const entry = {
       id: uid('aud'),
