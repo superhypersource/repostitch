@@ -1,4 +1,4 @@
-import { WebContainer, type FileSystemTree, type WebContainerProcess } from '@webcontainer/api';
+import { WebContainer, type FileSystemTree } from '@webcontainer/api';
 import type {
   ProductBlueprint,
   RepoComponent,
@@ -21,7 +21,7 @@ interface WebContainerGlobalState {
   installPromise: Promise<void> | null;
   devServerUrl: string | null;
   devServerPromise: Promise<string> | null;
-  devServerProcess: WebContainerProcess | null;
+  devServerProcess: SpawnedWebContainerProcess | null;
   devServerReadyAt: number | null;
   devServerRestartCount: number;
   stitchChain: Promise<string>;
@@ -630,13 +630,36 @@ export async function bootWebContainerSingleton(
   return globalThis.__REPOSTITCH_WC_PROMISE__;
 }
 
-export async function ensureBaseAndServer(
+export const DEFAULT_INSTALL_TIMEOUT_MS = 120_000;
+export const DEFAULT_DEV_SERVER_TIMEOUT_MS = 60_000;
+
+export interface WebContainerTimeoutOptions {
+  installTimeoutMs?: number;
+  devServerTimeoutMs?: number;
+}
+
+export interface SpawnedWebContainerProcess {
+  output: ReadableStream<string>;
+  exit: Promise<number>;
+  kill: () => void;
+}
+
+export interface WebContainerLike {
+  mount: WebContainer['mount'];
+  spawn: (command: string, args: string[]) => Promise<SpawnedWebContainerProcess>;
+  on: (event: 'server-ready', listener: (port: number, url: string) => void) => () => void;
+}
+
+export async function ensureBaseAndServerWithInstance(
+  wc: WebContainerLike,
   onLog: LogCallback,
   onPhase: PhaseCallback,
-  onServerReady: (url: string) => void
-): Promise<{ wc: WebContainer; url: string }> {
-  const wc = await bootWebContainerSingleton(onLog, onPhase);
+  onServerReady: (url: string) => void,
+  options: WebContainerTimeoutOptions = {}
+): Promise<{ wc: WebContainerLike; url: string }> {
   const state = getWcState();
+  const installTimeoutMs = options.installTimeoutMs ?? DEFAULT_INSTALL_TIMEOUT_MS;
+  const devServerTimeoutMs = options.devServerTimeoutMs ?? DEFAULT_DEV_SERVER_TIMEOUT_MS;
 
   if (!state.baseMounted) {
     await wc.mount(createBaseFiles());
@@ -646,18 +669,65 @@ export async function ensureBaseAndServer(
 
   if (!state.depsInstalled) {
     if (!state.installPromise) {
-      state.installPromise = (async () => {
+      state.installPromise = new Promise<void>((resolve, reject) => {
+        let settled = false;
+        let installProc: SpawnedWebContainerProcess | null = null;
+
+        const finishResolve = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+
+        const finishReject = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        };
+
+        const timer = setTimeout(() => {
+          try {
+            installProc?.kill();
+          } catch {
+            // ignore kill errors
+          }
+          onLog('error', `[npm] npm install timed out after ${installTimeoutMs}ms`);
+          finishReject(new Error(`npm install timed out after ${installTimeoutMs}ms`));
+        }, installTimeoutMs);
+
         onPhase('installing');
         onLog('info', '[npm] Running npm install inside WebContainer...');
-        const installProc = await wc.spawn('npm', ['install', '--no-audit', '--no-fund']);
-        void streamReadableToLogs(installProc.output, 'info', onLog);
-        const exitCode = await installProc.exit;
-        if (exitCode !== 0) {
-          throw new Error(`npm install exited with code ${exitCode}`);
-        }
-        state.depsInstalled = true;
-        onLog('success', '✓ Dependencies installed (react, vite, tailwindcss, lucide-react)');
-      })().catch((err) => {
+
+        void wc
+          .spawn('npm', ['install', '--no-audit', '--no-fund'])
+          .then((proc) => {
+            installProc = proc;
+            if (settled) {
+              try {
+                proc.kill();
+              } catch {
+                // ignore kill errors
+              }
+              return;
+            }
+            void streamReadableToLogs(proc.output, 'info', onLog);
+            return proc.exit.then((exitCode) => {
+              if (settled) return;
+              if (exitCode !== 0) {
+                finishReject(new Error(`npm install exited with code ${exitCode}`));
+                return;
+              }
+              state.depsInstalled = true;
+              onLog('success', '✓ Dependencies installed (react, vite, tailwindcss, lucide-react)');
+              finishResolve();
+            });
+          })
+          .catch((err) => {
+            finishReject(err instanceof Error ? err : new Error(String(err)));
+          });
+      }).catch((err) => {
         state.installPromise = null;
         throw err;
       });
@@ -686,78 +756,96 @@ export async function ensureBaseAndServer(
 
     state.devServerPromise = new Promise<string>((resolve, reject) => {
       let settled = false;
-      let activeProc: WebContainerProcess | null = null;
+      let failed = false;
+      let devProc: SpawnedWebContainerProcess | null = null;
 
       const unsubscribe = wc.on('server-ready', (_port, url) => {
+        if (settled) return;
         state.devServerUrl = url;
         state.devServerReadyAt = Date.now();
         onLog('success', `✓ Vite dev server ready at ${url}`);
         onServerReady(url);
-        if (!settled) {
-          settled = true;
-          unsubscribe();
-          resolve(url);
-        }
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(url);
       });
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        failed = true;
+        clearTimeout(timer);
+        unsubscribe();
+        if (devProc !== null && state.devServerProcess === devProc) {
+          state.devServerProcess = null;
+        }
+        state.devServerUrl = null;
+        state.devServerReadyAt = null;
+        state.devServerRestartCount += 1;
+        reject(err);
+      };
+
+      const timer = setTimeout(() => {
+        try {
+          devProc?.kill();
+        } catch {
+          // ignore kill errors
+        }
+        onLog('error', `[vite] Vite dev server timed out after ${devServerTimeoutMs}ms`);
+        fail(new Error(`Vite dev server timed out after ${devServerTimeoutMs}ms`));
+      }, devServerTimeoutMs);
 
       void wc
         .spawn('npm', ['run', 'dev'])
-        .then((devProc) => {
-          activeProc = devProc;
-          state.devServerProcess = devProc;
-          void streamReadableToLogs(devProc.output, 'info', onLog);
-          return devProc.exit;
-        })
-        .then((code) => {
-          const isCurrentProc = activeProc !== null && state.devServerProcess === activeProc;
-          if (!settled) {
-            settled = true;
-            unsubscribe();
-            if (isCurrentProc) {
-              state.devServerProcess = null;
+        .then((proc) => {
+          devProc = proc;
+          if (failed) {
+            try {
+              proc.kill();
+            } catch {
+              // ignore kill errors
             }
-            state.devServerUrl = null;
-            state.devServerReadyAt = null;
-            state.devServerRestartCount += 1;
-            reject(new Error(`Vite dev server exited unexpectedly (code ${code})`));
             return;
           }
-
-          if (isCurrentProc) {
-            const uptimeMs = state.devServerReadyAt ? Date.now() - state.devServerReadyAt : 0;
-            state.devServerProcess = null;
-            state.devServerUrl = null;
-            state.devServerPromise = null;
-            state.devServerReadyAt = null;
-            state.devServerRestartCount =
-              uptimeMs >= STABLE_UPTIME_RESET_MS ? 1 : state.devServerRestartCount + 1;
-
-            if (state.devServerRestartCount <= MAX_DEV_SERVER_RESTARTS) {
-              onLog(
-                'warning',
-                `[vite] Dev server exited unexpectedly after startup (code ${code}). Cleared stale preview URL; Vite will restart automatically on the next preview (attempt ${state.devServerRestartCount}/${MAX_DEV_SERVER_RESTARTS}).`
-              );
-            } else {
-              onLog(
-                'warning',
-                `[vite] Dev server exited unexpectedly after startup (code ${code}). Cleared stale preview URL; maximum restart attempts (${MAX_DEV_SERVER_RESTARTS}) reached.`
-              );
+          state.devServerProcess = proc;
+          void streamReadableToLogs(proc.output, 'info', onLog);
+          return proc.exit.then((code) => {
+            const isCurrentProc = state.devServerProcess === proc;
+            if (!settled) {
+              fail(new Error(`Vite dev server exited unexpectedly (code ${code})`));
+              return;
             }
-          }
+
+            if (isCurrentProc) {
+              const uptimeMs = state.devServerReadyAt ? Date.now() - state.devServerReadyAt : 0;
+              state.devServerProcess = null;
+              state.devServerUrl = null;
+              state.devServerPromise = null;
+              state.devServerReadyAt = null;
+              state.devServerRestartCount =
+                uptimeMs >= STABLE_UPTIME_RESET_MS ? 1 : state.devServerRestartCount + 1;
+
+              if (state.devServerRestartCount <= MAX_DEV_SERVER_RESTARTS) {
+                onLog(
+                  'warning',
+                  `[vite] Dev server exited unexpectedly after startup (code ${code}). Cleared stale preview URL; Vite will restart automatically on the next preview (attempt ${state.devServerRestartCount}/${MAX_DEV_SERVER_RESTARTS}).`
+                );
+              } else {
+                onLog(
+                  'warning',
+                  `[vite] Dev server exited unexpectedly after startup (code ${code}). Cleared stale preview URL; maximum restart attempts (${MAX_DEV_SERVER_RESTARTS}) reached.`
+                );
+              }
+            }
+          });
         })
         .catch((err) => {
-          const isCurrentProc = activeProc !== null && state.devServerProcess === activeProc;
-          if (isCurrentProc) {
-            state.devServerProcess = null;
-          }
+          const isCurrentProc = devProc !== null && state.devServerProcess === devProc;
           if (!settled) {
-            settled = true;
-            unsubscribe();
-            state.devServerUrl = null;
-            state.devServerReadyAt = null;
-            state.devServerRestartCount += 1;
-            reject(err);
+            fail(err instanceof Error ? err : new Error(String(err)));
           } else if (isCurrentProc) {
+            state.devServerProcess = null;
             state.devServerUrl = null;
             state.devServerPromise = null;
             state.devServerReadyAt = null;
@@ -776,6 +864,17 @@ export async function ensureBaseAndServer(
 
   const url = await state.devServerPromise;
   return { wc, url };
+}
+
+export async function ensureBaseAndServer(
+  onLog: LogCallback,
+  onPhase: PhaseCallback,
+  onServerReady: (url: string) => void,
+  options: WebContainerTimeoutOptions = {}
+): Promise<{ wc: WebContainer; url: string }> {
+  const wc = await bootWebContainerSingleton(onLog, onPhase);
+  const res = await ensureBaseAndServerWithInstance(wc, onLog, onPhase, onServerReady, options);
+  return { wc, url: res.url };
 }
 
 interface StubFileEntry {
@@ -1083,7 +1182,7 @@ export default function ${exportName}() {
 
   const runMockApiCheck = async () => {
     try {
-      const res = await fetch('/api/stitch/ping');
+      const res = await fetch('/api/stitch/ping', { signal: AbortSignal.timeout(10_000) });
       const data = await res.json();
       const msg = typeof data?.messages?.[0]?.content === 'string'
         ? data.messages[0].content
