@@ -36,6 +36,7 @@ own licenses. This file is informational; each package ships its full text.
 | @nodelib/fs.stat | 2.0.5 | MIT |
 | @nodelib/fs.walk | 1.2.8 | MIT |
 | @oxc-project/types | 0.161.0 | MIT |
+| @remix-run/route-pattern | 0.22.1 | MIT |
 | @resvg/resvg-js | 2.6.2 | MPL-2.0 |
 | @resvg/resvg-js-android-arm-eabi | 2.6.2 | MPL-2.0 |
 | @resvg/resvg-js-android-arm64 | 2.6.2 | MPL-2.0 |
@@ -119,7 +120,7 @@ own licenses. This file is informational; each package ships its full text.
 | chokidar | 3.6.0 | MIT |
 | classcat | 5.0.5 | MIT |
 | commander | 4.1.1 | MIT |
-| cookie | 1.1.1 | MIT |
+| cookie-es | 3.1.1 | MIT |
 | core-util-is | 1.0.3 | MIT |
 | crelt | 1.0.7 | MIT |
 | csstype | 3.2.4 | MIT |
@@ -209,7 +210,7 @@ own licenses. This file is informational; each package ships its full text.
 | react | 19.3.1 | MIT |
 | react-compiler-runtime | 1.0.0 | MIT |
 | react-dom | 19.3.1 | MIT |
-| react-router | 7.18.7 | MIT |
+| react-router | 8.5.3 | MIT |
 | read-cache | 1.0.2 | MIT |
 | readable-stream | 2.3.8 | MIT |
 | readdirp | 3.6.0 | MIT |
@@ -219,7 +220,6 @@ own licenses. This file is informational; each package ships its full text.
 | run-parallel | 1.2.0 | MIT |
 | safe-buffer | 5.1.2 | MIT |
 | scheduler | 0.28.0 | MIT |
-| set-cookie-parser | 2.7.3 | MIT |
 | setimmediate | 1.0.5 | MIT |
 | source-map-js | 1.3.0 | BSD-3-Clause |
 | std-env | 4.3.0 | MIT |
