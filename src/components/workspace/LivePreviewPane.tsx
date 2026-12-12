@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
-import { injectGuaranteedBaseStyles } from '../../services/generativeUiEngine';
+import {
+  injectGuaranteedBaseStyles,
+  injectPreviewRuntimeBridge,
+} from '../../services/generativeUiEngine';
 import { computeLineDiff } from '../../services/htmlDiff';
 import { formatProviderModelBadge } from '../../services/llmProvider';
 import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
@@ -36,6 +39,7 @@ export function LivePreviewPane() {
     isGeneratingDesign,
     generateDesign,
     refineDesign,
+    handlePreviewRuntimeError,
     productBlueprint,
     productBrief,
     openBriefModal,
@@ -75,6 +79,7 @@ export function LivePreviewPane() {
       isGeneratingDesign: s.isGeneratingDesign,
       generateDesign: s.generateDesign,
       refineDesign: s.refineDesign,
+      handlePreviewRuntimeError: s.handlePreviewRuntimeError,
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
       openBriefModal: s.openBriefModal,
@@ -141,8 +146,27 @@ export function LivePreviewPane() {
     [productBlueprint.liveProjectArchitecture, productBlueprint.productName, workspaceRepos]
   );
 
-  const activeSwarmLog =
-    swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? [];
+  const currentVersions = htmlVersions[surfaceMode] ?? [];
+  const activeIdx = Math.min(
+    activeHtmlVersionIndex[surfaceMode] ?? 0,
+    Math.max(0, currentVersions.length - 1)
+  );
+  const activeVersion = currentVersions[activeIdx];
+  const totalRetakes =
+    (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
+
+  const activeSwarmLog = useMemo(() => {
+    const merged = [
+      ...(swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? []),
+      ...(activeVersion?.swarmLog ?? []),
+    ];
+    const seen = new Set<string>();
+    return merged.filter((entry) => {
+      if (seen.has(entry.id)) return false;
+      seen.add(entry.id);
+      return true;
+    });
+  }, [swarmSteps, productBlueprint.swarmLog, activeVersion?.swarmLog]);
 
   const handleCopyContract = async () => {
     try {
@@ -183,21 +207,39 @@ export function LivePreviewPane() {
       'pricing',
     ]);
     const handleMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; surface?: SurfaceMode } | null;
+      const data = event.data as {
+        type?: string;
+        surface?: SurfaceMode;
+        source?: 'iframe' | 'webcontainer';
+        message?: string;
+        stack?: string;
+        componentTitle?: string;
+        repoSlug?: string;
+      } | null;
       if (data?.type === 'repostitch:navigate' && data.surface && validSurfaces.has(data.surface)) {
         setSurfaceMode(data.surface);
+        return;
+      }
+      if (data?.type === 'repostitch:runtime-error' && typeof data.message === 'string') {
+        void handlePreviewRuntimeError({
+          message: data.message,
+          stack: typeof data.stack === 'string' ? data.stack : undefined,
+          source: data.source === 'webcontainer' ? 'webcontainer' : 'iframe',
+          componentTitle: typeof data.componentTitle === 'string' ? data.componentTitle : undefined,
+          repoSlug: typeof data.repoSlug === 'string' ? data.repoSlug : undefined,
+          surface: data.surface && validSurfaces.has(data.surface) ? data.surface : surfaceMode,
+          timestamp: new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        });
       }
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [setSurfaceMode]);
+  }, [setSurfaceMode, handlePreviewRuntimeError, surfaceMode]);
 
-  const currentVersions = htmlVersions[surfaceMode] ?? [];
-  const activeIdx = Math.min(
-    activeHtmlVersionIndex[surfaceMode] ?? 0,
-    Math.max(0, currentVersions.length - 1)
-  );
-  const activeVersion = currentVersions[activeIdx];
   const previousVersion = activeIdx > 0 ? currentVersions[activeIdx - 1] : undefined;
   const canCompareDiff = Boolean(previousVersion && activeVersion);
   const showDiffView = isDiffOpen && canCompareDiff;
@@ -250,15 +292,16 @@ export function LivePreviewPane() {
     }
     return rows;
   }, [activeDiff, diffChangesOnly]);
-  const totalRetakes =
-    (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
   const rawHtml = activeVersion?.html ?? '';
   const activeHtml = useMemo(
     () =>
       rawHtml
-        ? injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos)
+        ? injectPreviewRuntimeBridge(
+            injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos),
+            surfaceMode
+          )
         : '',
-    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos]
+    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode]
   );
 
   const handleRefineSubmit = async (e: FormEvent) => {
@@ -808,18 +851,50 @@ export function LivePreviewPane() {
                   {activeSwarmLog.map((step) => (
                     <div
                       key={step.id}
-                      className="px-2 py-1 rounded bg-surface-muted border border-outline flex items-start justify-between gap-2 font-mono text-[11px]"
+                      className="px-2 py-1.5 rounded bg-surface-muted border border-outline space-y-1 font-mono text-[11px]"
                     >
-                      <span
-                        className={
-                          step.status === 'retake'
-                            ? 'text-warning shrink-0'
-                            : 'text-success shrink-0'
-                        }
-                      >
-                        [{step.agentName}]
-                      </span>
-                      <span className="text-on-surface-muted flex-1">{step.summary}</span>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span
+                            className={
+                              step.status === 'retake'
+                                ? 'text-warning shrink-0'
+                                : 'text-success shrink-0'
+                            }
+                          >
+                            [{step.agentName}]
+                          </span>
+                          {typeof step.iteration === 'number' && typeof step.maxIterations === 'number' && (
+                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-secondary">
+                              Pass {step.iteration}/{step.maxIterations}
+                            </span>
+                          )}
+                          {typeof step.defectScore === 'number' && (
+                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-on-surface-muted">
+                              score {step.defectScore}
+                              {typeof step.blockingDefects === 'number'
+                                ? ` · ${step.blockingDefects} blocking`
+                                : ''}
+                            </span>
+                          )}
+                          {step.stopReason && (
+                            <span className="px-1 py-0.2 rounded bg-primary-soft border border-primary/40 text-[10px] text-on-primary-soft">
+                              {step.stopReason}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-on-surface-muted shrink-0">
+                          {step.timestamp}
+                        </span>
+                      </div>
+                      <div className="text-on-surface-muted">{step.summary}</div>
+                      {step.findings && step.findings.length > 0 && (
+                        <div className="pl-2 border-l border-warning/40 space-y-0.5 text-[10px] text-warning/90">
+                          {step.findings.slice(0, 3).map((finding, fIdx) => (
+                            <div key={fIdx}>• {finding}</div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

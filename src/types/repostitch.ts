@@ -130,6 +130,48 @@ export interface LlmTokenUsage {
   totalTokens: number;
 }
 
+export type ConvergenceReason =
+  | 'passed'
+  | 'converged'
+  | 'max_iterations'
+  | 'timeout'
+  | 'token_budget'
+  | 'aborted'
+  | 'provider_fallback';
+
+export interface RubricFinding {
+  id: string;
+  severity: 'blocking' | 'warning';
+  category:
+    | 'dom-structure'
+    | 'closing-tags'
+    | 'external-cdn'
+    | 'repo-coverage'
+    | 'interactivity'
+    | 'placeholder'
+    | 'contract'
+    | 'budget';
+  message: string;
+}
+
+export interface RefinementTurn {
+  id: string;
+  instruction: string;
+  summary: string;
+  timestamp: string;
+  versionLabel?: string;
+}
+
+export interface RuntimePreviewError {
+  message: string;
+  stack?: string;
+  source: 'iframe' | 'webcontainer';
+  componentTitle?: string;
+  repoSlug?: string;
+  surface?: SurfaceMode;
+  timestamp: string;
+}
+
 export interface SwarmStepEntry {
   id: string;
   stage: SwarmStage;
@@ -142,7 +184,13 @@ export interface SwarmStepEntry {
   provider?: 'gemini' | 'openrouter' | 'local';
   model?: string;
   iteration?: number;
+  maxIterations?: number;
   rubricScore?: number;
+  defectScore?: number;
+  blockingDefects?: number;
+  findings?: string[];
+  stopReason?: ConvergenceReason;
+  surface?: SurfaceMode;
   streamPreview?: string;
   errorMessage?: string;
 }
@@ -247,6 +295,9 @@ export interface ProductBlueprint {
   swarmLog?: SwarmStepEntry[];
   durationMs?: number;
   tokenUsage?: LlmTokenUsage;
+  stopReason?: ConvergenceReason;
+  iterationsRun?: number;
+  defectScore?: number;
   landing: {
     heroHeadline: string;
     heroSubheadline: string;
@@ -328,6 +379,11 @@ export interface StitchHtmlVersion {
   fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
+  stopReason?: ConvergenceReason;
+  iterationsRun?: number;
+  defectScore?: number;
+  swarmLog?: SwarmStepEntry[];
+  budgetWarning?: string;
   timestamp: string;
 }
 

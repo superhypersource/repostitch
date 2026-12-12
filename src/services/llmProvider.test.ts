@@ -289,4 +289,100 @@ describe('llmProvider resilience and error contract preservation', () => {
     controller.abort(new DOMException('Cancelled by user', 'AbortError'));
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('sends multi-turn messages and maxTokens to OpenRouter and respects AbortSignal', async () => {
+    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}'));
+      expect(parsed.max_tokens).toBe(2048);
+      expect(parsed.messages).toEqual([
+        { role: 'system', content: 'Be concise.' },
+        { role: 'user', content: 'Turn 1' },
+        { role: 'assistant', content: 'Reply 1' },
+        { role: 'user', content: 'Turn 2' },
+      ]);
+      return new Response(
+        JSON.stringify({
+          model: 'nvidia/nemotron-3-nano-30b-a3b:free',
+          choices: [{ message: { content: 'Reply 2' } }],
+        }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await callLlmCompletion({
+      systemPrompt: 'Be concise.',
+      messages: [
+        { role: 'user', content: 'Turn 1' },
+        { role: 'assistant', content: 'Reply 1' },
+        { role: 'user', content: 'Turn 2' },
+      ],
+      maxTokens: 2048,
+      timeoutMs: 12_000,
+      config: {
+        provider: 'openrouter',
+        openRouterApiKey: 'test-key',
+        openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
+        geminiApiKey: null,
+      },
+    });
+    expect(res.text).toBe('Reply 2');
+
+    // Pre-aborted AbortSignal must reject immediately without calling fetch
+    const controller = new AbortController();
+    controller.abort(new DOMException('Cancelled', 'AbortError'));
+    await expect(
+      callLlmCompletion({
+        prompt: 'Should abort',
+        signal: controller.signal,
+        config: {
+          provider: 'openrouter',
+          openRouterApiKey: 'test-key',
+          openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
+          geminiApiKey: null,
+        },
+      })
+    ).rejects.toThrow(/Cancelled|Abort/i);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps multi-turn messages and systemInstruction for Gemini and respects AbortSignal', async () => {
+    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}'));
+      expect(parsed.systemInstruction).toEqual({
+        parts: [{ text: 'System rules' }],
+      });
+      expect(parsed.contents).toEqual([
+        { role: 'user', parts: [{ text: 'First prompt' }] },
+        { role: 'model', parts: [{ text: 'First answer' }] },
+        { role: 'user', parts: [{ text: 'Second prompt' }] },
+      ]);
+      expect(parsed.generationConfig.maxOutputTokens).toBe(1024);
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Second answer' }] } }],
+        }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await callLlmCompletion({
+      messages: [
+        { role: 'system', content: 'System rules' },
+        { role: 'user', content: 'First prompt' },
+        { role: 'assistant', content: 'First answer' },
+        { role: 'user', content: 'Second prompt' },
+      ],
+      maxTokens: 1024,
+      config: {
+        provider: 'gemini',
+        geminiApiKey: 'test-gemini-key',
+        openRouterApiKey: null,
+        openRouterModel: '',
+      },
+    });
+    expect(res.text).toBe('Second answer');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
 });
