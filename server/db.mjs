@@ -384,6 +384,19 @@ export function createSeedState(version = CURRENT_SCHEMA_VERSION) {
   };
 }
 
+const DEFAULT_KEY_FLUSH_MS = 60_000;
+
+function resolveFlushIntervalMs(optionValue) {
+  const candidate = optionValue ?? process.env.REPOSTITCH_KEY_FLUSH_MS;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_KEY_FLUSH_MS;
+}
+
 /**
  * File-backed (or in-memory) database store with fail-fast validation,
  * versioned forward-only migrations, quarantine recovery, and durable atomic writes.
@@ -407,6 +420,9 @@ export class RepoStitchDb {
         : parseEnvBoolean(process.env[QUARANTINE_ENV_VAR]);
     this.lastBackupPath = null;
     this.lastQuarantinePath = null;
+    this.flushIntervalMs = resolveFlushIntervalMs(options.flushIntervalMs);
+    this.dirty = false;
+    this._flushTimer = null;
     this.data = this.#load();
   }
 
@@ -561,9 +577,39 @@ export class RepoStitchDb {
     return parsed;
   }
 
-  save() {
+  markDirty() {
     if (this.inMemory) return;
+    this.dirty = true;
+    if (this._flushTimer) return;
+    this._flushTimer = setTimeout(() => {
+      this._flushTimer = null;
+      this.flush();
+    }, this.flushIntervalMs);
+    if (typeof this._flushTimer.unref === 'function') {
+      this._flushTimer.unref();
+    }
+  }
+
+  flush() {
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this.inMemory || !this.dirty) return;
+    this.save();
+  }
+
+  save() {
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this.inMemory) {
+      this.dirty = false;
+      return;
+    }
     writeFileAtomically(this.filePath, JSON.stringify(this.data, null, 2));
+    this.dirty = false;
   }
 
   appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {

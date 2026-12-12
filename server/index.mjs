@@ -54,3 +54,29 @@ server.listen(port, host, () => {
   console.log(`RepoStitch full-stack server listening on http://${host}:${port}`);
   console.log(`Database file: ${db.filePath}`);
 });
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try {
+    db.flush();
+  } catch (err) {
+    console.error(`[repostitch] Failed to flush database on ${signal}:`, err);
+  }
+  server.close(() => {
+    try {
+      db.flush();
+    } catch (err) {
+      console.error(`[repostitch] Failed to flush database on ${signal} close:`, err);
+    }
+    process.exit(0);
+  });
+  const forceExitTimer = setTimeout(() => process.exit(0), 5_000);
+  if (typeof forceExitTimer.unref === 'function') {
+    forceExitTimer.unref();
+  }
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

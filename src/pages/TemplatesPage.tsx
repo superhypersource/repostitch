@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { PageHero, TemplateCard, CtaSection } from '../components/marketing/Marketing';
 import { Container } from '../design-system';
