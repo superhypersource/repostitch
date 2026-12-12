@@ -1,4 +1,4 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { Badge, Body, Card, Container, Mono, Title } from '../../design-system';
 import { Icon } from '../../components/ui/Icon';

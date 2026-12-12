@@ -58,7 +58,7 @@ export function CodeWorkbenchPane() {
     activeHtmlVersionIndex,
     webContainerPhase,
     webContainerStatus,
-    lastStitchActionAt,
+    previewRefreshKey,
     manualFileEdits,
     generatedFileBaselines,
     seededCodeFiles,
@@ -76,7 +76,7 @@ export function CodeWorkbenchPane() {
       activeHtmlVersionIndex: s.activeHtmlVersionIndex,
       webContainerPhase: s.webContainerPhase,
       webContainerStatus: s.webContainerStatus,
-      lastStitchActionAt: s.lastStitchActionAt,
+      previewRefreshKey: s.previewRefreshKey,
       manualFileEdits: s.manualFileEdits,
       generatedFileBaselines: s.generatedFileBaselines,
       seededCodeFiles: s.seededCodeFiles,
@@ -125,7 +125,7 @@ export function CodeWorkbenchPane() {
 
   useEffect(() => {
     void refreshWorkspaceTree();
-  }, [refreshWorkspaceTree, webContainerPhase, webContainerStatus, lastStitchActionAt]);
+  }, [refreshWorkspaceTree, webContainerPhase, webContainerStatus, previewRefreshKey]);
 
   // Surface HTML files available in the store
   const surfaceFilePaths = useMemo(() => {
@@ -331,7 +331,7 @@ export function CodeWorkbenchPane() {
     manualFileEdits,
     seededCodeFiles,
     getFallbackGeneratedContent,
-    lastStitchActionAt,
+    previewRefreshKey,
   ]);
 
   const activeFile = activeCodeFilePath ?? '';

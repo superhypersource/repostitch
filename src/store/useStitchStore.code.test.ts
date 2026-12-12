@@ -82,11 +82,11 @@ describe('useStitchStore code workbench actions', () => {
       .getState()
       .saveManualFileEdit('src/App.tsx', 'export default function App() { return <main />; }', 'orig');
 
-    const beforeStitch = useStitchStore.getState().lastStitchActionAt;
+    const beforeStitch = useStitchStore.getState().previewRefreshKey;
     useStitchStore.getState().runStitch();
 
     const afterAttempt = useStitchStore.getState();
     expect(afterAttempt.isDirtyStitchConfirmOpen).toBe(true);
-    expect(afterAttempt.lastStitchActionAt).toBe(beforeStitch);
+    expect(afterAttempt.previewRefreshKey).toBe(beforeStitch);
   });
 });
