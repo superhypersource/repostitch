@@ -5,6 +5,7 @@ import {
   OPENROUTER_MODEL_PRESETS,
   type LlmProviderId,
 } from '../../services/llmProvider';
+import { useShallow } from 'zustand/react/shallow';
 import { useSessionStore } from '../../store/useSessionStore';
 
 export function GeminiKeyModal() {
@@ -16,7 +17,17 @@ export function GeminiKeyModal() {
     openRouterApiKey,
     openRouterModel,
     saveLlmSettings,
-  } = useSessionStore();
+  } = useSessionStore(
+    useShallow((s) => ({
+      isGeminiModalOpen: s.isGeminiModalOpen,
+      closeGeminiModal: s.closeGeminiModal,
+      llmProvider: s.llmProvider,
+      geminiApiKey: s.geminiApiKey,
+      openRouterApiKey: s.openRouterApiKey,
+      openRouterModel: s.openRouterModel,
+      saveLlmSettings: s.saveLlmSettings,
+    }))
+  );
 
   const [provider, setProvider] = useState<LlmProviderId>(llmProvider);
   const [geminiInput, setGeminiInput] = useState(geminiApiKey ?? '');

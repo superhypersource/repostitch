@@ -6,6 +6,7 @@ import {
   OPENROUTER_MODEL_PRESETS,
   type LlmProviderId,
 } from '../../services/llmProvider';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -71,7 +72,22 @@ export function ProductBriefModal() {
     openGeminiModal,
     isSynthesizing,
     isGeneratingDesign,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      isBriefModalOpen: s.isBriefModalOpen,
+      closeBriefModal: s.closeBriefModal,
+      productBrief: s.productBrief,
+      updateProductBrief: s.updateProductBrief,
+      proposeBriefFromRepos: s.proposeBriefFromRepos,
+      generateAllSelectedScreens: s.generateAllSelectedScreens,
+      workspaceRepos: s.workspaceRepos,
+      geminiApiKey: s.geminiApiKey,
+      openRouterApiKey: s.openRouterApiKey,
+      openGeminiModal: s.openGeminiModal,
+      isSynthesizing: s.isSynthesizing,
+      isGeneratingDesign: s.isGeneratingDesign,
+    }))
+  );
 
   useEffect(() => {
     if (!isBriefModalOpen) return;

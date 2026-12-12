@@ -13,6 +13,7 @@ import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
 import { ProductBriefModal } from '../components/modals/ProductBriefModal';
 import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useSessionStore } from '../store/useSessionStore';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
@@ -50,7 +51,35 @@ export function WorkspacePage() {
     launchWorkspaceWithRepos,
     ensureWorkspaceInitialized,
     restoreFromShareHashOrStorage,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      projectTitle: s.projectTitle,
+      setProjectTitle: s.setProjectTitle,
+      workspaceRepos: s.workspaceRepos,
+      designPresetId: s.designPresetId,
+      productBlueprint: s.productBlueprint,
+      viewMode: s.viewMode,
+      setViewMode: s.setViewMode,
+      webContainerStatus: s.webContainerStatus,
+      webContainerPhase: s.webContainerPhase,
+      githubUser: s.githubUser,
+      geminiApiKey: s.geminiApiKey,
+      openRouterApiKey: s.openRouterApiKey,
+      llmProvider: s.llmProvider,
+      isSynthesizing: s.isSynthesizing,
+      isGeneratingDesign: s.isGeneratingDesign,
+      autoStitch: s.autoStitch,
+      openExportModal: s.openExportModal,
+      openGitHubModal: s.openGitHubModal,
+      openGeminiModal: s.openGeminiModal,
+      openBriefModal: s.openBriefModal,
+      hydrateGitHubSession: s.hydrateGitHubSession,
+      bootWebContainer: s.bootWebContainer,
+      launchWorkspaceWithRepos: s.launchWorkspaceWithRepos,
+      ensureWorkspaceInitialized: s.ensureWorkspaceInitialized,
+      restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
+    }))
+  );
 
   const hasActiveAiKey =
     llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);

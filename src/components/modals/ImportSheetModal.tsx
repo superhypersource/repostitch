@@ -7,6 +7,7 @@ import {
   type ExtractedRepoEntry,
 } from '../../services/sheetImporter';
 import type { ExternalContextUrl } from '../../types/repostitch';
+import { useShallow } from 'zustand/react/shallow';
 import { useSessionStore } from '../../store/useSessionStore';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
@@ -58,7 +59,13 @@ export function ImportSheetModal() {
     isImportSheetModalOpen,
     closeImportSheetModal,
     queueWorkspaceLaunch,
-  } = useSessionStore();
+  } = useSessionStore(
+    useShallow((s) => ({
+      isImportSheetModalOpen: s.isImportSheetModalOpen,
+      closeImportSheetModal: s.closeImportSheetModal,
+      queueWorkspaceLaunch: s.queueWorkspaceLaunch,
+    }))
+  );
 
   const navigate = useNavigate();
   const location = useLocation();
