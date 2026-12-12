@@ -34,24 +34,36 @@ export function StitchCanvasInner() {
     connections,
     nodePositions,
     hmrLatencyMs,
+    canUndo,
+    canRedo,
+    canvasUndoToast,
     updateNodePosition,
     connectRepoToMaster,
     removeConnection,
     addRepoToCanvas,
     autoLayout,
     runStitch,
+    undoCanvas,
+    redoCanvas,
+    dismissCanvasUndoToast,
   } = useStitchStore(
     useShallow((s) => ({
       workspaceRepos: s.workspaceRepos,
       connections: s.connections,
       nodePositions: s.nodePositions,
       hmrLatencyMs: s.hmrLatencyMs,
+      canUndo: s.canvasUndoStack.length > 0,
+      canRedo: s.canvasRedoStack.length > 0,
+      canvasUndoToast: s.canvasUndoToast,
       updateNodePosition: s.updateNodePosition,
       connectRepoToMaster: s.connectRepoToMaster,
       removeConnection: s.removeConnection,
       addRepoToCanvas: s.addRepoToCanvas,
       autoLayout: s.autoLayout,
       runStitch: s.runStitch,
+      undoCanvas: s.undoCanvas,
+      redoCanvas: s.redoCanvas,
+      dismissCanvasUndoToast: s.dismissCanvasUndoToast,
     }))
   );
 
@@ -140,6 +152,44 @@ export function StitchCanvasInner() {
     }, 60);
     return () => clearTimeout(timer);
   }, [workspaceRepos.length, fitView]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redoCanvas();
+        } else {
+          undoCanvas();
+        }
+      } else if (key === 'y' && !e.shiftKey) {
+        e.preventDefault();
+        redoCanvas();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undoCanvas, redoCanvas]);
+
+  useEffect(() => {
+    if (!canvasUndoToast) return;
+    const timer = setTimeout(() => {
+      dismissCanvasUndoToast();
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [canvasUndoToast, dismissCanvasUndoToast]);
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -232,6 +282,34 @@ export function StitchCanvasInner() {
         </div>
       )}
 
+      {/* Dismissible Undo Toast */}
+      {canvasUndoToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute bottom-16 left-4 z-30 inline-flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-xl"
+        >
+          <span className="font-mono text-mono-sm text-on-surface">{canvasUndoToast.message}</span>
+          <button
+            type="button"
+            onClick={undoCanvas}
+            className="px-2 py-0.5 rounded-sm bg-primary/20 border border-primary/50 font-label text-label-md text-on-primary-soft hover:bg-primary/30 transition-colors"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss undo notification"
+            onClick={dismissCanvasUndoToast}
+            className="text-on-surface-muted hover:text-on-surface flex items-center"
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              close
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Bottom Bar: Zoom/Pan Controls (Left) + Floating Action Bar (Right) */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-gutter-md py-3 relative z-20 pointer-events-none">
         <div className="inline-flex items-center gap-1 p-1 rounded bg-surface border border-outline pointer-events-auto">
@@ -266,6 +344,31 @@ export function StitchCanvasInner() {
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               fit_screen
+            </span>
+          </button>
+          <span className="w-px h-4 bg-outline mx-0.5" aria-hidden="true" />
+          <button
+            type="button"
+            aria-label="Undo canvas change"
+            title="Undo (Cmd/Ctrl+Z)"
+            disabled={!canUndo}
+            onClick={undoCanvas}
+            className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              undo
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="Redo canvas change"
+            title="Redo (Cmd/Ctrl+Shift+Z)"
+            disabled={!canRedo}
+            onClick={redoCanvas}
+            className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              redo
             </span>
           </button>
         </div>

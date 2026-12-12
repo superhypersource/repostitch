@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router';
 import { GitHubIcon } from '../components/Logo';
 import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
 import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';

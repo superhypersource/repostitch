@@ -7,6 +7,7 @@ import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
+import { loadWebContainerModule } from '../../services/webcontainerLoader';
 
 const importJSZip = () => import('jszip');
 let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
@@ -18,17 +19,6 @@ function loadJSZip() {
     });
   }
   return jsZipModulePromise;
-}
-
-let webContainerModulePromise: Promise<typeof import('../../services/webcontainer')> | null = null;
-function loadWebContainerModule() {
-  if (!webContainerModulePromise) {
-    webContainerModulePromise = import('../../services/webcontainer').catch((err) => {
-      webContainerModulePromise = null;
-      throw err;
-    });
-  }
-  return webContainerModulePromise;
 }
 
 let productSynthesizerModulePromise: Promise<typeof import('../../services/productSynthesizer')> | null =

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { RepoStitchLogo, GitHubIcon } from '../../components/Logo';
 import { SkipLink } from '../../components/layout/SkipLink';
 import { Badge, Body, Card, Container, Mono, StatusDot, Title } from '../../design-system';
