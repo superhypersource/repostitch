@@ -1,4 +1,5 @@
-import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
@@ -26,33 +27,54 @@ export function RepoLibrarySidebar() {
     openInspector,
     openGitHubModal,
     openImportSheetModal,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      libraryRepos: s.libraryRepos,
+      privateRepos: s.privateRepos,
+      workspaceRepos: s.workspaceRepos,
+      githubUser: s.githubUser,
+      repoLibraryTab: s.repoLibraryTab,
+      repoSearchQuery: s.repoSearchQuery,
+      setRepoLibraryTab: s.setRepoLibraryTab,
+      setRepoSearchQuery: s.setRepoSearchQuery,
+      addRepoToCanvas: s.addRepoToCanvas,
+      clearCanvasRepos: s.clearCanvasRepos,
+      removeInvalidCanvasRepos: s.removeInvalidCanvasRepos,
+      openInspector: s.openInspector,
+      openGitHubModal: s.openGitHubModal,
+      openImportSheetModal: s.openImportSheetModal,
+    }))
+  );
 
-  const invalidCount = workspaceRepos.filter(
-    (r) =>
-      r.fetchStatus === 'error' ||
-      (r.fetchStatus === 'live' && r.components.filter((c) => !c.isPlaceholder).length === 0)
-  ).length;
+  const invalidCount = useMemo(
+    () =>
+      workspaceRepos.filter(
+        (r) =>
+          r.fetchStatus === 'error' ||
+          (r.fetchStatus === 'live' && r.components.filter((c) => !c.isPlaceholder).length === 0)
+      ).length,
+    [workspaceRepos]
+  );
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
 
-  const sourceList =
-    repoLibraryTab === 'public'
-      ? libraryRepos
-      : repoLibraryTab === 'trending'
-        ? TRENDING_REPOS
-        : privateRepos;
-
-  const filteredRepos = sourceList.filter((repo) => {
+  const filteredRepos = useMemo(() => {
+    const sourceList =
+      repoLibraryTab === 'public'
+        ? libraryRepos
+        : repoLibraryTab === 'trending'
+          ? TRENDING_REPOS
+          : privateRepos;
     const q = repoSearchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      repo.slug.toLowerCase().includes(q) ||
-      repo.framework.toLowerCase().includes(q) ||
-      repo.description.toLowerCase().includes(q)
+    if (!q) return sourceList;
+    return sourceList.filter(
+      (repo) =>
+        repo.slug.toLowerCase().includes(q) ||
+        repo.framework.toLowerCase().includes(q) ||
+        repo.description.toLowerCase().includes(q)
     );
-  });
+  }, [repoLibraryTab, libraryRepos, privateRepos, repoSearchQuery]);
 
   const handleImportQuery = async () => {
     const val = repoSearchQuery.trim();
