@@ -482,22 +482,106 @@ export function useSpring(val: unknown) {
             },
             'next-navigation.ts': {
               file: {
-                contents: `export function useRouter() {
+                contents: `import { useEffect, useState } from 'react';
+
+export type SurfaceRoute = 'landing' | 'dashboard' | 'mobile' | 'onboarding' | 'pricing';
+
+const ROUTE_MAP: Record<string, SurfaceRoute> = {
+  '': 'landing',
+  '/': 'landing',
+  landing: 'landing',
+  '/landing': 'landing',
+  home: 'landing',
+  '/home': 'landing',
+  overview: 'landing',
+  dashboard: 'dashboard',
+  '/dashboard': 'dashboard',
+  workspace: 'dashboard',
+  '/workspace': 'dashboard',
+  app: 'dashboard',
+  '/app': 'dashboard',
+  mobile: 'mobile',
+  '/mobile': 'mobile',
+  onboarding: 'onboarding',
+  '/onboarding': 'onboarding',
+  setup: 'onboarding',
+  '/setup': 'onboarding',
+  pricing: 'pricing',
+  '/pricing': 'pricing',
+  billing: 'pricing',
+  '/billing': 'pricing',
+};
+
+let currentPathname = '/dashboard';
+let currentSearch = '';
+
+export function resolveSurfaceFromHref(href: string): SurfaceRoute | null {
+  if (!href || typeof href !== 'string') return null;
+  const trimmed = href.trim();
+  const hashClean = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
+  const pathOnly = hashClean.split('?')[0].split('#')[0].toLowerCase().replace(/\/+$/, '') || '/';
+  if (ROUTE_MAP[pathOnly]) return ROUTE_MAP[pathOnly];
+  const segment = pathOnly.replace(/^\/+/, '').split('/')[0] || '';
+  return ROUTE_MAP[segment] ?? null;
+}
+
+export function navigateToRoute(href: string): SurfaceRoute | null {
+  if (!href || typeof href !== 'string') return null;
+  const surface = resolveSurfaceFromHref(href);
+  const parts = href.split('?');
+  currentPathname = surface ? '/' + surface : parts[0] || '/dashboard';
+  currentSearch = parts[1] ? '?' + parts[1].split('#')[0] : '';
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('repostitch:wc-navigate', {
+          detail: { href, surface, pathname: currentPathname, search: currentSearch },
+        })
+      );
+      if (surface && window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'repostitch:navigate', surface }, '*');
+      }
+    } catch {
+      // Ignore sandbox restrictions
+    }
+  }
+  return surface;
+}
+
+export function useRouter() {
   return {
-    push: (href: string) => console.info('[mock next/navigation] push:', href),
-    replace: (href: string) => console.info('[mock next/navigation] replace:', href),
-    back: () => console.info('[mock next/navigation] back'),
-    refresh: () => console.info('[mock next/navigation] refresh'),
+    push: (href: string) => {
+      navigateToRoute(href);
+    },
+    replace: (href: string) => {
+      navigateToRoute(href);
+    },
+    back: () => {
+      if (typeof window !== 'undefined') {
+        window.history.back();
+      }
+    },
+    refresh: () => {},
     prefetch: async () => {},
   };
 }
 
 export function usePathname() {
-  return '/stitch';
+  const [pathname, setPathname] = useState(currentPathname);
+  useEffect(() => {
+    const onNav = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ pathname?: string }>).detail;
+      if (detail?.pathname) setPathname(detail.pathname);
+    };
+    window.addEventListener('repostitch:wc-navigate', onNav);
+    return () => window.removeEventListener('repostitch:wc-navigate', onNav);
+  }, []);
+  return pathname;
 }
 
 export function useSearchParams() {
-  return new URLSearchParams();
+  return new URLSearchParams(currentSearch);
 }
 
 export function useParams() {
@@ -505,7 +589,7 @@ export function useParams() {
 }
 
 export function redirect(url: string) {
-  console.info('[mock next/navigation] redirect:', url);
+  navigateToRoute(url);
 }
 `,
               },
@@ -513,11 +597,13 @@ export function redirect(url: string) {
             'next-link.tsx': {
               file: {
                 contents: `import React from 'react';
+import { navigateToRoute } from './next-navigation';
 
 export default function Link({
   href,
   children,
   className,
+  onClick,
   ...rest
 }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
   return (
@@ -525,7 +611,8 @@ export default function Link({
       href={href}
       onClick={(e) => {
         e.preventDefault();
-        console.info('[mock next/link] navigate:', href);
+        navigateToRoute(href);
+        onClick?.(e);
       }}
       className={className}
       {...rest}
@@ -1457,27 +1544,117 @@ function buildThreeSurfaceAppCode(params: {
   const safeBlueprintJson = JSON.stringify(blueprint, null, 2);
 
   return `import React, { useEffect, useState } from 'react';
-${standalone ? '' : "import { ComponentErrorBoundary } from './components/ComponentErrorBoundary';\nimport { setMockApiEnabled } from './mocks/fetch-shim';"}
+${
+  standalone
+    ? ''
+    : "import { ComponentErrorBoundary } from './components/ComponentErrorBoundary';\nimport { setMockApiEnabled } from './mocks/fetch-shim';\nimport Link from './mocks/next-link';\nimport { resolveSurfaceFromHref } from './mocks/next-navigation';"
+}
 ${imports}
 
+type SurfaceMode = 'landing' | 'dashboard' | 'mobile' | 'onboarding' | 'pricing';
+
 const BLUEPRINT = ${safeBlueprintJson};
+const SURFACE_TABS: Array<{ id: SurfaceMode; label: string; href: string }> = [
+  { id: 'landing', label: 'Landing Page', href: '/landing' },
+  { id: 'dashboard', label: 'Dashboard', href: '/dashboard' },
+  { id: 'mobile', label: 'Mobile App', href: '/mobile' },
+  { id: 'onboarding', label: 'Onboarding', href: '/onboarding' },
+  { id: 'pricing', label: 'Pricing', href: '/pricing' },
+];
+const VALID_SURFACES = new Set<SurfaceMode>(['landing', 'dashboard', 'mobile', 'onboarding', 'pricing']);
 
 export default function App() {
-  const [surface, setSurface] = useState<'landing' | 'dashboard' | 'mobile'>('dashboard');
+  const [surface, setSurface] = useState<SurfaceMode>('dashboard');
   const [activeNav, setActiveNav] = useState(BLUEPRINT.dashboard.navItems[0] || 'Overview');
   const [activeMobileTab, setActiveMobileTab] = useState(BLUEPRINT.mobile.tabs[0] || 'Home');
   const [selectedTier, setSelectedTier] = useState(BLUEPRINT.landing.pricingTiers[1]?.name || 'Pro Studio');
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
   const [waitlistEmail, setWaitlistEmail] = useState('');
   const [waitlistJoined, setWaitlistJoined] = useState(false);
+  const [workspaceName, setWorkspaceName] = useState(BLUEPRINT.productName + ' Team');
+  const [onboardingStep, setOnboardingStep] = useState(0);
+  const [selectedRole, setSelectedRole] = useState(BLUEPRINT.onboarding?.roles?.[0] || 'Full-Stack Engineer');
+  const [onboardingProvisioned, setOnboardingProvisioned] = useState(false);
   const [mobileToast, setMobileToast] = useState<string | null>(null);
+
+  const syncSharedPatch = (patch: Record<string, string | number | boolean | null>) => {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'repostitch:state-sync', surface, patch }, '*');
+      }
+    } catch {
+      // Ignore sandboxed parent restrictions
+    }
+  };
 
   useEffect(() => {
     ${standalone ? '' : `setMockApiEnabled(${anyMockEnabled});`}
+    const onWcNavigate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ href?: string; surface?: SurfaceMode | null }>).detail;
+      const nextSurface =
+        detail?.surface && VALID_SURFACES.has(detail.surface)
+          ? detail.surface
+          : ${standalone ? 'null' : 'detail?.href ? resolveSurfaceFromHref(detail.href) : null'};
+      if (nextSurface && VALID_SURFACES.has(nextSurface)) {
+        setSurface(nextSurface);
+      }
+    };
+    const onMessage = (ev: MessageEvent) => {
+      const data = ev.data as {
+        type?: string;
+        surface?: SurfaceMode;
+        state?: Record<string, unknown>;
+      } | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'repostitch:navigate' && data.surface && VALID_SURFACES.has(data.surface)) {
+        setSurface(data.surface);
+      }
+      if (data.type === 'repostitch:state-update' && data.state && typeof data.state === 'object') {
+        if (typeof data.state.userEmail === 'string') setWaitlistEmail(data.state.userEmail);
+        if (typeof data.state.workspaceName === 'string') setWorkspaceName(data.state.workspaceName);
+        if (typeof data.state.selectedTier === 'string') setSelectedTier(data.state.selectedTier);
+        if (typeof data.state.selectedRole === 'string') setSelectedRole(data.state.selectedRole);
+        if (data.state.billingCycle === 'monthly' || data.state.billingCycle === 'annual') {
+          setBillingCycle(data.state.billingCycle);
+        }
+      }
+    };
+    window.addEventListener('repostitch:wc-navigate', onWcNavigate);
+    window.addEventListener('message', onMessage);
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'repostitch:ready', surface: 'dashboard' }, '*');
+      }
+    } catch {
+      // Ignore
+    }
+    return () => {
+      window.removeEventListener('repostitch:wc-navigate', onWcNavigate);
+      window.removeEventListener('message', onMessage);
+    };
   }, []);
+
+  const onboardingSteps = BLUEPRINT.onboarding?.steps?.length
+    ? BLUEPRINT.onboarding.steps
+    : [
+        { title: 'Workspace Identity', description: 'Configure organization name and role.', repoSlug: BLUEPRINT.repoRoleMap[0]?.slug || 'core/app' },
+        { title: 'Verify Stitched Stack', description: 'Confirm connected repositories and environment contracts.', repoSlug: BLUEPRINT.repoRoleMap[1]?.slug || 'core/api' },
+        { title: 'Launch Production', description: 'Provision live runtime and jump into the dashboard.', repoSlug: BLUEPRINT.repoRoleMap[0]?.slug || 'core/app' },
+      ];
+  const onboardingRoles = BLUEPRINT.onboarding?.roles?.length
+    ? BLUEPRINT.onboarding.roles
+    : ['Full-Stack Engineer', 'Product Architect', 'AI Platform Lead'];
+  const pricingWorkflowSteps = BLUEPRINT.pricing?.workflowSteps?.length
+    ? BLUEPRINT.pricing.workflowSteps
+    : BLUEPRINT.repoRoleMap.map((r, idx) => ({
+        stage: 'Stage ' + (idx + 1),
+        repoSlug: r.slug,
+        action: r.contribution || r.role,
+      }));
 
   return (
     <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col">
-      <header className="h-12 border-b border-[#27272A] bg-[#121215] px-4 flex flex-wrap items-center justify-between gap-2">
+      <header className="min-h-12 border-b border-[#27272A] bg-[#121215] px-4 py-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
           <span className="text-sm font-semibold tracking-tight truncate">{BLUEPRINT.productName}</span>
@@ -1486,23 +1663,38 @@ export default function App() {
           </span>
         </div>
 
-        <div className="flex items-center gap-1 p-0.5 rounded bg-[#18181B] border border-[#27272A]">
-          {(['landing', 'dashboard', 'mobile'] as const).map((mode) => (
-            <button
-              key={mode}
+        <nav aria-label="Surface navigation" className="flex flex-wrap items-center gap-1 p-0.5 rounded bg-[#18181B] border border-[#27272A]">
+          {SURFACE_TABS.map((tab) =>
+            ${
+              standalone
+                ? `<button
+              key={tab.id}
               type="button"
-              onClick={() => setSurface(mode)}
+              onClick={() => setSurface(tab.id)}
               className={
                 'px-2.5 py-1 rounded text-xs font-mono transition-colors ' +
-                (surface === mode
+                (surface === tab.id
                   ? 'bg-[#202026] text-zinc-100 border border-[#3F3F46]'
                   : 'text-zinc-400 hover:text-zinc-200')
               }
             >
-              {mode === 'landing' ? 'Landing Page' : mode === 'dashboard' ? 'Dashboard' : 'Mobile App'}
-            </button>
-          ))}
-        </div>
+              {tab.label}
+            </button>`
+                : `<Link
+              key={tab.id}
+              href={tab.href}
+              className={
+                'px-2.5 py-1 rounded text-xs font-mono transition-colors ' +
+                (surface === tab.id
+                  ? 'bg-[#202026] text-zinc-100 border border-[#3F3F46]'
+                  : 'text-zinc-400 hover:text-zinc-200')
+              }
+            >
+              {tab.label}
+            </Link>`
+            }
+          )}
+        </nav>
       </header>
 
       {surface === 'landing' && (
@@ -1517,7 +1709,10 @@ export default function App() {
               <input
                 type="email"
                 value={waitlistEmail}
-                onChange={(e) => setWaitlistEmail(e.target.value)}
+                onChange={(e) => {
+                  setWaitlistEmail(e.target.value);
+                  syncSharedPatch({ userEmail: e.target.value });
+                }}
                 placeholder="founder@company.dev"
                 className="px-3 py-2 rounded bg-[#09090B] border border-[#3F3F46] text-xs font-mono text-zinc-100"
               />
@@ -1553,7 +1748,10 @@ export default function App() {
               <button
                 key={tier.name}
                 type="button"
-                onClick={() => setSelectedTier(tier.name)}
+                onClick={() => {
+                  setSelectedTier(tier.name);
+                  syncSharedPatch({ selectedTier: tier.name });
+                }}
                 className={
                   'text-left rounded-lg border p-4 space-y-1 transition-colors ' +
                   (selectedTier === tier.name
@@ -1697,6 +1895,175 @@ ${
           </div>
         </main>
       )}
+
+      {surface === 'onboarding' && (
+        <main className="flex-1 max-w-3xl mx-auto w-full p-6 space-y-6">
+          <section className="rounded-xl border border-[#27272A] bg-[#18181B] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-mono text-[11px] uppercase tracking-wider text-[#06B6D4]">
+                  Onboarding · Step {onboardingStep + 1} of {onboardingSteps.length}
+                </div>
+                <h1 className="text-xl font-bold mt-1">
+                  {BLUEPRINT.onboarding?.welcomeHeadline || ('Set up ' + BLUEPRINT.productName)}
+                </h1>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {onboardingSteps.map((step, idx) => (
+                  <button
+                    key={step.title}
+                    type="button"
+                    onClick={() => setOnboardingStep(idx)}
+                    className={
+                      'px-2.5 py-1 rounded text-xs font-mono ' +
+                      (onboardingStep === idx
+                        ? 'bg-[#8B5CF6] text-[#09090B] font-semibold'
+                        : 'bg-[#202026] text-zinc-400 border border-[#3F3F46]')
+                    }
+                  >
+                    {idx + 1}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="font-mono text-[11px] text-zinc-400">Workspace Name</span>
+                <input
+                  type="text"
+                  value={workspaceName}
+                  onChange={(e) => {
+                    setWorkspaceName(e.target.value);
+                    syncSharedPatch({ workspaceName: e.target.value });
+                  }}
+                  className="w-full px-3 py-2 rounded bg-[#09090B] border border-[#3F3F46] text-xs font-mono text-zinc-100"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <div className="font-mono text-[11px] text-zinc-400">Select Role</div>
+                <div className="flex flex-wrap gap-2">
+                  {onboardingRoles.map((role) => (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() => {
+                        setSelectedRole(role);
+                        syncSharedPatch({ selectedRole: role });
+                      }}
+                      className={
+                        'px-3 py-1.5 rounded text-xs font-mono border transition-colors ' +
+                        (selectedRole === role
+                          ? 'border-[#06B6D4] bg-[#003640]/50 text-[#ACEDFF]'
+                          : 'border-[#27272A] bg-[#09090B] text-zinc-400')
+                      }
+                    >
+                      {role}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-[#27272A] bg-[#09090B] p-4 space-y-1.5">
+                <div className="font-mono text-[11px] text-[#06B6D4]">
+                  {onboardingSteps[onboardingStep]?.repoSlug}
+                </div>
+                <div className="text-sm font-semibold">{onboardingSteps[onboardingStep]?.title}</div>
+                <p className="text-xs text-zinc-400">{onboardingSteps[onboardingStep]?.description}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setOnboardingProvisioned(true)}
+                className="px-4 py-2 rounded bg-[#8B5CF6] text-[#09090B] text-xs font-semibold"
+              >
+                {onboardingProvisioned ? 'Workspace Provisioned ✓' : 'Complete Setup'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSurface('dashboard')}
+                className="px-3 py-2 rounded bg-[#202026] border border-[#3F3F46] text-xs font-mono text-zinc-200"
+              >
+                Open Dashboard →
+              </button>
+            </div>
+          </section>
+        </main>
+      )}
+
+      {surface === 'pricing' && (
+        <main className="flex-1 max-w-4xl mx-auto w-full p-6 space-y-6">
+          <section className="rounded-xl border border-[#27272A] bg-[#18181B] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-mono text-[11px] uppercase tracking-wider text-[#06B6D4]">
+                  Pricing &amp; Workflow Studio
+                </div>
+                <h1 className="text-xl font-bold mt-1">
+                  {BLUEPRINT.pricing?.billingHeadline || ('Scale ' + BLUEPRINT.productName + ' with your team')}
+                </h1>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = billingCycle === 'monthly' ? 'annual' : 'monthly';
+                  setBillingCycle(next);
+                  syncSharedPatch({ billingCycle: next });
+                }}
+                className="px-3 py-1.5 rounded bg-[#202026] border border-[#3F3F46] font-mono text-xs text-zinc-100"
+              >
+                Billing: {billingCycle === 'monthly' ? 'Monthly (Switch to Annual -20%)' : 'Annual (-20% Active)'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {BLUEPRINT.landing.pricingTiers.map((tier) => (
+                <button
+                  key={tier.name}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTier(tier.name);
+                    syncSharedPatch({ selectedTier: tier.name });
+                  }}
+                  className={
+                    'text-left rounded-lg border p-4 space-y-1.5 transition-colors ' +
+                    (selectedTier === tier.name
+                      ? 'border-[#8B5CF6] bg-[#23005C]/30'
+                      : 'border-[#27272A] bg-[#09090B]')
+                  }
+                >
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-zinc-300">{tier.name}</span>
+                    {selectedTier === tier.name && <span className="text-[#06B6D4]">Selected ✓</span>}
+                  </div>
+                  <div className="text-lg font-bold">{tier.price}</div>
+                  <div className="text-xs text-zinc-400">{tier.summary}</div>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-[#27272A] bg-[#18181B] p-5 space-y-3">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+              Stitched Workflow Pipeline ({workspaceName} · {selectedRole})
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {pricingWorkflowSteps.map((step, idx) => (
+                <div key={idx} className="rounded-lg border border-[#27272A] bg-[#09090B] p-3 space-y-1">
+                  <div className="flex items-center justify-between font-mono text-[11px]">
+                    <span className="text-[#8B5CF6]">{step.stage}</span>
+                    <span className="text-[#06B6D4]">{step.repoSlug}</span>
+                  </div>
+                  <div className="text-xs text-zinc-300">{step.action}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </main>
+      )}
     </div>
   );
 }
@@ -1729,6 +2096,41 @@ export function generateStandaloneThreeSurfaceAppTsx(
     modules: [],
     standalone: true,
   });
+}
+
+export function generateWebContainerAppTsx(
+  projectTitle: string,
+  repos: RepoItem[],
+  blueprint?: ProductBlueprint | null
+): string {
+  const activeBlueprint =
+    blueprint ??
+    buildLocalBlueprint(
+      projectTitle,
+      repos.map((r) => ({
+        slug: r.slug,
+        description: r.description,
+        topics: r.topics ?? [],
+        readmeExcerpt: '',
+        selectedComponents: r.components.filter((c) => c.selected && !c.isPlaceholder).map((c) => c.name),
+        framework: r.framework,
+      }))
+    );
+
+  return buildThreeSurfaceAppCode({
+    projectTitle,
+    repos,
+    blueprint: activeBlueprint,
+    modules: [],
+    standalone: false,
+  });
+}
+
+export function getWebContainerMockSource(mockFileName: 'next-link.tsx' | 'next-navigation.ts'): string {
+  const baseFiles = createBaseFiles();
+  const srcDir = baseFiles.src as { directory: Record<string, unknown> };
+  const mocksDir = srcDir.directory.mocks as { directory: Record<string, { file: { contents: string } }> };
+  return mocksDir.directory[mockFileName]?.file.contents ?? '';
 }
 
 export function stitchAndRunInWebContainer(params: {

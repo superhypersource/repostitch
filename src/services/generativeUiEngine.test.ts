@@ -167,13 +167,19 @@ describe('generativeUiEngine local synthesis & refinement', () => {
     expect(res.html).toContain(tailMarker);
     expect(res.html).not.toMatch(/lorem ipsum/i);
     expect(res.html).toContain('repostitch-runtime-bridge');
+    expect(res.runtimeVerified).toBe(true);
   });
 
-  it('injects preview runtime error bridge idempotently', () => {
+  it('injects preview runtime telemetry & shared-state sync bridge idempotently', () => {
     const base = '<!DOCTYPE html><html><head><title>T</title></head><body><p>Hi</p></body></html>';
     const once = injectPreviewRuntimeBridge(base, 'dashboard');
     const twice = injectPreviewRuntimeBridge(once, 'dashboard');
     expect(once).toContain('repostitch:runtime-error');
+    expect(once).toContain('repostitch:telemetry');
+    expect(once).toContain('repostitch:state-sync');
+    expect(once).toContain('repostitch:state-update');
+    expect(once).toContain('console.error');
+    expect(once).toContain('broken-navigation');
     expect(once).toContain('unhandledrejection');
     expect(twice.match(/id="repostitch-runtime-bridge"/g)?.length).toBe(1);
   });
