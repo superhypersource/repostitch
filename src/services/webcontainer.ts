@@ -1426,25 +1426,25 @@ function buildThreeSurfaceAppCode(params: {
   const dashboardCards = standalone
     ? blueprint.dashboard.modules
         .map(
-          (mod) => `            <div key=${JSON.stringify(mod.repoSlug + mod.title)} className="rounded-lg border border-[#27272A] bg-[#18181B] p-4 space-y-2">
+          (mod) => `            <div key=${JSON.stringify(mod.repoSlug + mod.title)} className="rounded-lg border border-outline bg-surface p-4 space-y-2">
               <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-[#06B6D4]">${mod.repoSlug}</span>
-                <span className="text-zinc-400">${mod.metric}</span>
+                <span className="text-secondary">${mod.repoSlug}</span>
+                <span className="text-on-surface-muted">${mod.metric}</span>
               </div>
-              <div className="text-sm font-semibold text-zinc-100">${mod.title}</div>
-              <p className="text-xs text-zinc-400">${mod.summary}</p>
+              <div className="text-sm font-semibold text-on-surface">${mod.title}</div>
+              <p className="text-xs text-on-surface-muted">${mod.summary}</p>
             </div>`
         )
         .join('\n')
     : modules
         .map(
           (m) => `            <ComponentErrorBoundary title=${JSON.stringify(m.componentName)} repoSlug=${JSON.stringify(m.repoSlug)}>
-              <div className="rounded-lg border border-[#27272A] bg-[#18181B]/90 p-3 space-y-2">
+              <div className="rounded-lg border border-outline bg-surface/90 p-3 space-y-2">
                 ${
                   m.mode === 'live-source'
-                    ? `<div className="flex items-center justify-between text-[11px] font-mono pb-1.5 border-b border-[#27272A]">
-                  <span className="text-zinc-300">${m.repoSlug} · ${m.componentName}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Live Source</span>
+                    ? `<div className="flex items-center justify-between text-[11px] font-mono pb-1.5 border-b border-outline">
+                  <span className="text-on-surface">${m.repoSlug} · ${m.componentName}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-success/15 text-success border border-success/30">Live Source</span>
                 </div>`
                     : ''
                 }
@@ -1476,17 +1476,17 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#FAFAFA] flex flex-col">
-      <header className="h-12 border-b border-[#27272A] bg-[#121215] px-4 flex flex-wrap items-center justify-between gap-2">
+    <div className="min-h-screen bg-background text-on-background flex flex-col">
+      <header className="h-12 border-b border-outline bg-surface-muted px-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+          <span className="w-2 h-2 rounded-full bg-success shrink-0" />
           <span className="text-sm font-semibold tracking-tight truncate">{BLUEPRINT.productName}</span>
-          <span className="hidden sm:inline font-mono text-[11px] text-zinc-400 truncate">
+          <span className="hidden sm:inline font-mono text-[11px] text-on-surface-muted truncate">
             · {BLUEPRINT.tagline}
           </span>
         </div>
 
-        <div className="flex items-center gap-1 p-0.5 rounded bg-[#18181B] border border-[#27272A]">
+        <div className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline">
           {(['landing', 'dashboard', 'mobile'] as const).map((mode) => (
             <button
               key={mode}
@@ -1495,8 +1495,8 @@ export default function App() {
               className={
                 'px-2.5 py-1 rounded text-xs font-mono transition-colors ' +
                 (surface === mode
-                  ? 'bg-[#202026] text-zinc-100 border border-[#3F3F46]'
-                  : 'text-zinc-400 hover:text-zinc-200')
+                  ? 'bg-surface-elevated text-on-surface border border-outline-strong'
+                  : 'text-on-surface-muted hover:text-on-surface')
               }
             >
               {mode === 'landing' ? 'Landing Page' : mode === 'dashboard' ? 'Dashboard' : 'Mobile App'}
@@ -1507,31 +1507,31 @@ export default function App() {
 
       {surface === 'landing' && (
         <main className="flex-1 max-w-4xl mx-auto w-full p-6 space-y-8">
-          <section className="rounded-xl border border-[#27272A] bg-[#18181B] p-6 text-center space-y-4">
-            <span className="inline-block px-2.5 py-1 rounded-full bg-[#23005C] border border-[#8B5CF6]/50 text-[#E9DDFF] font-mono text-xs">
+          <section className="rounded-xl border border-outline bg-surface p-6 text-center space-y-4">
+            <span className="inline-block px-2.5 py-1 rounded-full bg-primary-soft border border-primary/50 text-on-primary-soft font-mono text-xs">
               {BLUEPRINT.targetAudience}
             </span>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{BLUEPRINT.landing.heroHeadline}</h1>
-            <p className="text-sm text-zinc-400 max-w-xl mx-auto">{BLUEPRINT.landing.heroSubheadline}</p>
+            <p className="text-sm text-on-surface-muted max-w-xl mx-auto">{BLUEPRINT.landing.heroSubheadline}</p>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
               <input
                 type="email"
                 value={waitlistEmail}
                 onChange={(e) => setWaitlistEmail(e.target.value)}
                 placeholder="founder@company.dev"
-                className="px-3 py-2 rounded bg-[#09090B] border border-[#3F3F46] text-xs font-mono text-zinc-100"
+                className="px-3 py-2 rounded bg-background border border-outline-strong text-xs font-mono text-on-surface"
               />
               <button
                 type="button"
                 onClick={() => setWaitlistJoined(true)}
-                className="px-4 py-2 rounded bg-[#8B5CF6] text-[#09090B] text-xs font-semibold"
+                className="px-4 py-2 rounded bg-primary text-on-primary text-xs font-semibold"
               >
                 {waitlistJoined ? 'Access Requested ✓' : BLUEPRINT.landing.primaryCta}
               </button>
               <button
                 type="button"
                 onClick={() => setSurface('dashboard')}
-                className="px-4 py-2 rounded bg-[#202026] border border-[#3F3F46] text-xs font-semibold text-zinc-100"
+                className="px-4 py-2 rounded bg-surface-elevated border border-outline-strong text-xs font-semibold text-on-surface"
               >
                 {BLUEPRINT.landing.secondaryCta}
               </button>
@@ -1540,10 +1540,10 @@ export default function App() {
 
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {BLUEPRINT.landing.features.map((feat, i) => (
-              <div key={i} className="rounded-lg border border-[#27272A] bg-[#18181B] p-4 space-y-1.5">
-                <div className="font-mono text-[11px] text-[#06B6D4]">{feat.sourceRepo}</div>
+              <div key={i} className="rounded-lg border border-outline bg-surface p-4 space-y-1.5">
+                <div className="font-mono text-[11px] text-secondary">{feat.sourceRepo}</div>
                 <div className="text-sm font-semibold">{feat.title}</div>
-                <p className="text-xs text-zinc-400">{feat.description}</p>
+                <p className="text-xs text-on-surface-muted">{feat.description}</p>
               </div>
             ))}
           </section>
@@ -1557,13 +1557,13 @@ export default function App() {
                 className={
                   'text-left rounded-lg border p-4 space-y-1 transition-colors ' +
                   (selectedTier === tier.name
-                    ? 'border-[#8B5CF6] bg-[#23005C]/30'
-                    : 'border-[#27272A] bg-[#18181B]')
+                    ? 'border-primary bg-primary-soft/30'
+                    : 'border-outline bg-surface')
                 }
               >
-                <div className="text-xs font-mono text-zinc-400">{tier.name}</div>
+                <div className="text-xs font-mono text-on-surface-muted">{tier.name}</div>
                 <div className="text-lg font-bold">{tier.price}</div>
-                <div className="text-xs text-zinc-400">{tier.summary}</div>
+                <div className="text-xs text-on-surface-muted">{tier.summary}</div>
               </button>
             ))}
           </section>
@@ -1572,7 +1572,7 @@ export default function App() {
 
       {surface === 'dashboard' && (
         <div className="flex-1 grid grid-cols-1 md:grid-cols-12">
-          <aside className="md:col-span-4 border-b md:border-b-0 md:border-r border-[#27272A] bg-[#121215] p-3 space-y-3">
+          <aside className="md:col-span-4 border-b md:border-b-0 md:border-r border-outline bg-surface-muted p-3 space-y-3">
             <div className="space-y-1">
               {BLUEPRINT.dashboard.navItems.map((nav) => (
                 <button
@@ -1582,8 +1582,8 @@ export default function App() {
                   className={
                     'w-full text-left px-2.5 py-1.5 rounded text-xs font-medium ' +
                     (activeNav === nav
-                      ? 'bg-[#202026] text-zinc-100 border border-[#3F3F46]'
-                      : 'text-zinc-400 hover:text-zinc-200')
+                      ? 'bg-surface-elevated text-on-surface border border-outline-strong'
+                      : 'text-on-surface-muted hover:text-on-surface')
                   }
                 >
                   {nav}
@@ -1591,14 +1591,14 @@ export default function App() {
               ))}
             </div>
 
-            <div className="pt-2 border-t border-[#27272A] space-y-1.5">
-              <div className="font-mono text-[11px] uppercase tracking-wider text-zinc-400 px-1">
+            <div className="pt-2 border-t border-outline space-y-1.5">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-on-surface-muted px-1">
                 Repo Roles
               </div>
               {BLUEPRINT.repoRoleMap.map((r) => (
-                <div key={r.slug} className="px-2.5 py-1.5 rounded bg-[#18181B] border border-[#27272A] space-y-0.5">
-                  <div className="font-mono text-[11px] text-[#06B6D4] truncate">{r.slug}</div>
-                  <div className="text-[11px] text-zinc-300 truncate">{r.role}</div>
+                <div key={r.slug} className="px-2.5 py-1.5 rounded bg-surface border border-outline space-y-0.5">
+                  <div className="font-mono text-[11px] text-secondary truncate">{r.slug}</div>
+                  <div className="text-[11px] text-on-surface truncate">{r.role}</div>
                 </div>
               ))}
             </div>
@@ -1607,10 +1607,10 @@ export default function App() {
           <main className="md:col-span-8 p-3 space-y-3">
             <div className="grid grid-cols-3 gap-2">
               {BLUEPRINT.dashboard.kpis.map((kpi) => (
-                <div key={kpi.label} className="rounded-lg border border-[#27272A] bg-[#18181B] p-2.5">
-                  <div className="text-[11px] font-mono text-zinc-400 truncate">{kpi.label}</div>
-                  <div className="text-base font-bold text-zinc-100">{kpi.value}</div>
-                  <div className="text-[11px] font-mono text-emerald-400">{kpi.delta}</div>
+                <div key={kpi.label} className="rounded-lg border border-outline bg-surface p-2.5">
+                  <div className="text-[11px] font-mono text-on-surface-muted truncate">{kpi.label}</div>
+                  <div className="text-base font-bold text-on-surface">{kpi.value}</div>
+                  <div className="text-[11px] font-mono text-success">{kpi.delta}</div>
                 </div>
               ))}
             </div>
@@ -1618,7 +1618,7 @@ export default function App() {
             <div className="grid grid-cols-1 gap-3">
 ${
   dashboardCards ||
-  `              <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-6 text-center text-sm text-zinc-400">
+  `              <div className="rounded-lg border border-outline bg-surface p-6 text-center text-sm text-on-surface-muted">
                 Select at least one component on a Repo Node to render it here.
               </div>`
 }
@@ -1629,17 +1629,17 @@ ${
 
       {surface === 'mobile' && (
         <main className="flex-1 flex items-center justify-center p-6">
-          <div className="w-full max-w-[330px] rounded-[28px] border-4 border-[#3F3F46] bg-[#121215] overflow-hidden shadow-2xl flex flex-col min-h-[540px]">
-            <div className="h-6 bg-[#09090B] flex items-center justify-center">
-              <span className="w-16 h-1.5 rounded-full bg-[#27272A]" />
+          <div className="w-full max-w-[330px] rounded-[28px] border-4 border-outline-strong bg-surface-muted overflow-hidden shadow-2xl flex flex-col min-h-[540px]">
+            <div className="h-6 bg-background flex items-center justify-center">
+              <span className="w-16 h-1.5 rounded-full bg-outline" />
             </div>
             <div className="p-4 flex-1 space-y-3 overflow-y-auto">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="font-mono text-[11px] text-[#06B6D4]">{activeMobileTab}</div>
+                  <div className="font-mono text-[11px] text-secondary">{activeMobileTab}</div>
                   <div className="text-sm font-semibold">{BLUEPRINT.mobile.greeting}</div>
                 </div>
-                <span className="w-7 h-7 rounded-full bg-[#23005C] border border-[#8B5CF6]/50 flex items-center justify-center text-xs font-mono">
+                <span className="w-7 h-7 rounded-full bg-primary-soft border border-primary/50 flex items-center justify-center text-xs font-mono">
                   AI
                 </span>
               </div>
@@ -1650,7 +1650,7 @@ ${
                     key={act}
                     type="button"
                     onClick={() => setMobileToast('Triggered: ' + act)}
-                    className="px-2.5 py-1 rounded-full bg-[#202026] border border-[#3F3F46] text-[11px] font-mono text-zinc-100"
+                    className="px-2.5 py-1 rounded-full bg-surface-elevated border border-outline-strong text-[11px] font-mono text-on-surface"
                   >
                     {act}
                   </button>
@@ -1658,28 +1658,28 @@ ${
               </div>
 
               {mobileToast && (
-                <div className="px-2.5 py-1.5 rounded bg-[#003640]/50 border border-[#06B6D4]/40 font-mono text-[11px] text-[#ACEDFF]">
+                <div className="px-2.5 py-1.5 rounded bg-secondary-soft/50 border border-secondary/40 font-mono text-[11px] text-on-secondary-soft">
                   {mobileToast}
                 </div>
               )}
 
               <div className="space-y-2">
                 {BLUEPRINT.mobile.cards.map((card, idx) => (
-                  <div key={idx} className="rounded-xl border border-[#27272A] bg-[#18181B] p-3 space-y-1">
+                  <div key={idx} className="rounded-xl border border-outline bg-surface p-3 space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-zinc-100">{card.title}</span>
-                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#202026] text-[#8B5CF6]">
+                      <span className="text-xs font-semibold text-on-surface">{card.title}</span>
+                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-elevated text-primary">
                         {card.badge}
                       </span>
                     </div>
-                    <p className="text-[11px] text-zinc-400">{card.subtitle}</p>
-                    <div className="font-mono text-[10px] text-zinc-500">{card.repoSlug}</div>
+                    <p className="text-[11px] text-on-surface-muted">{card.subtitle}</p>
+                    <div className="font-mono text-[10px] text-on-surface-muted">{card.repoSlug}</div>
                   </div>
                 ))}
               </div>
             </div>
 
-            <nav className="h-12 border-t border-[#27272A] bg-[#09090B] px-2 flex items-center justify-around">
+            <nav className="h-12 border-t border-outline bg-background px-2 flex items-center justify-around">
               {BLUEPRINT.mobile.tabs.map((tab) => (
                 <button
                   key={tab}
@@ -1687,7 +1687,7 @@ ${
                   onClick={() => setActiveMobileTab(tab)}
                   className={
                     'px-2 py-1 rounded text-[11px] font-mono ' +
-                    (activeMobileTab === tab ? 'text-[#06B6D4]' : 'text-zinc-500')
+                    (activeMobileTab === tab ? 'text-secondary' : 'text-on-surface-muted')
                   }
                 >
                   {tab}

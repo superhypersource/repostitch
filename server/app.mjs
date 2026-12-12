@@ -3,7 +3,9 @@ import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
+import { CANONICAL_SHS_TOKENS_CSS, synthesizeHeadlessScreens } from '../shared/uiSynthesis.mjs';
 import {
   RepoStitchDb,
   TEMPLATE_LIST,
@@ -13,6 +15,26 @@ import {
   uid,
   verifyPasswordScrypt,
 } from './db.mjs';
+
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(SERVER_DIR, '..');
+
+function loadCanonicalTokenAsset(relPath, fallback) {
+  try {
+    return fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf8');
+  } catch {
+    return fallback;
+  }
+}
+
+const CANONICAL_TOKENS_CSS = loadCanonicalTokenAsset(
+  'design/tokens/tokens.css',
+  CANONICAL_SHS_TOKENS_CSS
+);
+const CANONICAL_TAILWIND_PRESET_JS = loadCanonicalTokenAsset(
+  'design/tokens/tailwind.preset.js',
+  "export default { darkMode: 'class', theme: { extend: {} } };\n"
+);
 
 const startedAt = Date.now();
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
@@ -285,6 +307,17 @@ export function generateStitchZipFiles(project, build) {
         : ['shadcn/ui'];
   const preset = String(build?.preset ?? project?.presetId ?? '') || 'framer';
   const buildId = String(build?.id ?? '');
+  const synthesizedScreens =
+    build?.screens && typeof build.screens === 'object' && Object.keys(build.screens).length > 0
+      ? build.screens
+      : synthesizeHeadlessScreens({
+          projectName: title,
+          repos,
+          presetId: preset,
+          description: String(project?.description ?? ''),
+          tokensCss: CANONICAL_TOKENS_CSS,
+        }).screens;
+
   const pkg = {
     name: slugify(title),
     private: true,
@@ -292,9 +325,34 @@ export function generateStitchZipFiles(project, build) {
     type: 'module',
     scripts: { dev: 'vite', build: 'vite build' },
     dependencies: { react: '^18.3.1', 'react-dom': '^18.3.1' },
-    devDependencies: { '@vitejs/plugin-react': '^4.3.4', vite: '^6.0.11' },
-    repostitch: { buildId, projectId: project?.id, preset, repos },
+    devDependencies: {
+      '@vitejs/plugin-react': '^4.3.4',
+      autoprefixer: '^10.4.20',
+      postcss: '^8.4.49',
+      tailwindcss: '^3.4.17',
+      vite: '^6.0.11',
+    },
+    repostitch: {
+      buildId,
+      projectId: project?.id,
+      preset,
+      repos,
+      surfaces: Object.keys(synthesizedScreens),
+    },
   };
+
+  const tailwindConfigJs = [
+    "import shsTokensPreset from './design/tokens/tailwind.preset.js';",
+    '',
+    "/** @type {import('tailwindcss').Config} */",
+    'export default {',
+    '  presets: [shsTokensPreset],',
+    "  darkMode: 'class',",
+    "  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],",
+    '  plugins: [],',
+    '};',
+    '',
+  ].join('\n');
 
   const appCode = `import React from 'react';
 
@@ -304,13 +362,13 @@ export default function App() {
   const buildId = ${serializeJsValue(buildId)};
   const repos = ${serializeJsValue(repos)};
   return (
-    <main style={{ minHeight: '100vh', background: '#09090B', color: '#FAFAFA', padding: '48px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-      <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>{title}</h1>
-      <p style={{ color: '#A1A1AA', marginBottom: '24px' }}>Preset: {preset} · Build {buildId}</p>
-      <section style={{ display: 'grid', gap: '12px', maxWidth: '680px' }}>
+    <main className="min-h-screen bg-background text-on-background p-12 font-sans">
+      <h1 className="text-3xl font-bold mb-2">{title}</h1>
+      <p className="text-on-surface-muted mb-6">Preset: {preset} · Build {buildId}</p>
+      <section className="grid gap-3 max-w-2xl">
         {repos.map((slug) => (
-          <div key={slug} style={{ padding: '16px', border: '1px solid #27272A', borderRadius: '8px', background: '#18181B' }}>
-            <strong style={{ color: '#8B5CF6' }}>{slug}</strong>
+          <div key={slug} className="p-4 border border-outline rounded bg-surface">
+            <strong className="text-primary font-mono">{slug}</strong>
           </div>
         ))}
       </section>
@@ -319,7 +377,7 @@ export default function App() {
 }
 `;
 
-  return [
+  const files = [
     { path: 'package.json', content: JSON.stringify(pkg, null, 2) },
     {
       path: 'vite.config.js',
@@ -327,20 +385,50 @@ export default function App() {
         "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default defineConfig({ plugins: [react()] });\n",
     },
     {
+      path: 'tailwind.config.js',
+      content: tailwindConfigJs,
+    },
+    {
+      path: 'postcss.config.js',
+      content: 'export default { plugins: { tailwindcss: {}, autoprefixer: {} } };\n',
+    },
+    {
+      path: 'design/tokens/tokens.css',
+      content: CANONICAL_TOKENS_CSS,
+    },
+    {
+      path: 'design/tokens/tailwind.preset.js',
+      content: CANONICAL_TAILWIND_PRESET_JS,
+    },
+    {
       path: 'index.html',
-      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(title)}</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(title)}</title></head><body class="bg-background text-on-background antialiased"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+    },
+    {
+      path: 'src/index.css',
+      content:
+        "@import '../design/tokens/tokens.css';\n@tailwind base;\n@tailwind components;\n@tailwind utilities;\n",
     },
     {
       path: 'src/main.tsx',
       content:
-        "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\ncreateRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);\n",
+        "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\nimport './index.css';\ncreateRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);\n",
     },
     { path: 'src/App.tsx', content: appCode },
     {
       path: 'README.md',
-      content: `# ${title}\n\nGenerated by RepoStitch (${buildId}) with preset \`${preset}\`.\n\nRepos:\n${repos.map((r) => `- ${r}`).join('\n')}\n`,
+      content: `# ${title}\n\nGenerated by RepoStitch (${buildId}) with preset \`${preset}\` and \`@superhypersource/tokens\`.\n\nRepos:\n${repos.map((r) => `- ${r}`).join('\n')}\n`,
     },
   ];
+
+  for (const [surfaceName, screenHtml] of Object.entries(synthesizedScreens)) {
+    files.push({
+      path: `screens/${surfaceName}.html`,
+      content: String(screenHtml),
+    });
+  }
+
+  return files;
 }
 
 const WEBHOOK_FETCH_TIMEOUT_MS = 5000;
@@ -935,6 +1023,15 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       ? jsonBody.repos.map(String)
       : project.repoSlugs || ['shadcn/ui'];
     const preset = String(jsonBody.preset || project.presetId || 'framer');
+    const synthesisStartedAt = performance.now();
+    const synthesis = synthesizeHeadlessScreens({
+      projectName: project.name,
+      repos,
+      presetId: preset,
+      description: project.description || '',
+      tokensCss: CANONICAL_TOKENS_CSS,
+    });
+    const measuredDurationMs = Math.max(1, Math.round(performance.now() - synthesisStartedAt));
     const build = {
       id: uid('bld'),
       project_id: project.id,
@@ -942,7 +1039,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       repos,
       preset,
       preview_url: `/workspace?project=${encodeURIComponent(project.id)}`,
-      duration_ms: 420 + repos.length * 140,
+      duration_ms: measuredDurationMs,
+      surfaces: Object.keys(synthesis.screens),
+      screens: synthesis.screens,
       created_at: new Date().toISOString(),
     };
     db.data.builds.unshift(build);
