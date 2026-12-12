@@ -16,6 +16,7 @@ import {
   hasActiveLlmKey,
   type LlmConfig,
   type LlmMessage,
+  type LlmTokenUsage,
 } from './llmProvider';
 import { buildLiveProjectArchitecture } from './productSynthesizer';
 import {
@@ -30,6 +31,9 @@ import {
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 import { escapeHtml } from '../lib/format';
 
+export const GENERATE_UI_MAX_TOKENS = 8_192;
+export const REFINE_UI_MAX_TOKENS = 8_192;
+
 export interface GeneratedDesignResult {
   html: string;
   source: 'gemini' | 'openrouter' | 'local';
@@ -37,11 +41,25 @@ export interface GeneratedDesignResult {
   fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
+  usage?: LlmTokenUsage;
   stopReason?: ConvergenceReason;
   iterationsRun?: number;
   defectScore?: number;
   swarmLog?: SwarmStepEntry[];
   budgetWarning?: string;
+}
+
+function accumulateTokenUsage(
+  current: LlmTokenUsage | undefined,
+  next: LlmTokenUsage | undefined
+): LlmTokenUsage | undefined {
+  if (!next) return current;
+  if (!current) return { ...next };
+  return {
+    promptTokens: current.promptTokens + next.promptTokens,
+    completionTokens: current.completionTokens + next.completionTokens,
+    totalTokens: current.totalTokens + next.totalTokens,
+  };
 }
 
 const FULL_DOC_REFINEMENT_BUDGET_CHARS = 80_000;
@@ -1707,6 +1725,7 @@ export async function generateStitchHtml(params: {
   signal?: AbortSignal;
   maxIterations?: number;
   timeoutMs?: number;
+  maxTokens?: number;
   onSwarmStep?: (entry: SwarmStepEntry) => void;
 }): Promise<GeneratedDesignResult> {
   const {
@@ -1721,6 +1740,7 @@ export async function generateStitchHtml(params: {
     signal,
     maxIterations = DEFAULT_MAX_ITERATIONS,
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
+    maxTokens,
     onSwarmStep,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
@@ -1837,13 +1857,16 @@ CRITICAL Self-Containment & Styling Requirements:
   ];
 
   try {
+    let accumulatedUsage: LlmTokenUsage | undefined;
     const completion = await callLlmCompletion({
       config: resolvedConfig,
       messages: initialMessages,
       temperature: 0.75,
       signal,
       timeoutMs: Math.min(timeoutMs, 45_000),
+      maxTokens: maxTokens ?? GENERATE_UI_MAX_TOKENS,
     });
+    accumulatedUsage = accumulateTokenUsage(accumulatedUsage, completion.usage);
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
       throw new Error('LLM output did not contain valid HTML');
@@ -1874,7 +1897,9 @@ CRITICAL Self-Containment & Styling Requirements:
           temperature: 0.45,
           signal: iterSignal,
           timeoutMs: Math.min(remainingTimeoutMs, 35_000),
+          maxTokens: maxTokens ?? GENERATE_UI_MAX_TOKENS,
         });
+        accumulatedUsage = accumulateTokenUsage(accumulatedUsage, repairCompletion.usage);
         const repairedHtml = extractCleanHtmlDocument(repairCompletion.text);
         if (!repairedHtml) return null;
         return {
@@ -1905,8 +1930,12 @@ CRITICAL Self-Containment & Styling Requirements:
       iterationsRun: loop.iterationsRun,
       defectScore: loop.report.score,
       swarmLog: loop.swarmSteps,
+      ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
     };
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : 'LLM UI generation failed';
     const localHtml = buildLocalStitchHtml({ blueprint, repos, surface, presetId });
     const patched = applyDeterministicHtmlPatch({
@@ -2133,6 +2162,7 @@ export async function refineStitchHtml(params: {
   signal?: AbortSignal;
   maxIterations?: number;
   timeoutMs?: number;
+  maxTokens?: number;
   onSwarmStep?: (entry: SwarmStepEntry) => void;
 }): Promise<GeneratedDesignResult> {
   const {
@@ -2148,6 +2178,7 @@ export async function refineStitchHtml(params: {
     signal,
     maxIterations = DEFAULT_MAX_ITERATIONS,
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
+    maxTokens,
     onSwarmStep,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
@@ -2235,13 +2266,16 @@ Apply the user's requested changes cleanly to the complete HTML document while k
   messages.push({ role: 'user', content: currentUserPrompt });
 
   try {
+    let accumulatedUsage: LlmTokenUsage | undefined;
     const completion = await callLlmCompletion({
       config: resolvedConfig,
       messages,
       temperature: 0.65,
       signal,
       timeoutMs: Math.min(timeoutMs, 45_000),
+      maxTokens: maxTokens ?? REFINE_UI_MAX_TOKENS,
     });
+    accumulatedUsage = accumulateTokenUsage(accumulatedUsage, completion.usage);
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
       throw new Error('Refined HTML invalid');
@@ -2275,7 +2309,9 @@ Apply the user's requested changes cleanly to the complete HTML document while k
           temperature: 0.45,
           signal: iterSignal,
           timeoutMs: Math.min(remainingTimeoutMs, 35_000),
+          maxTokens: maxTokens ?? REFINE_UI_MAX_TOKENS,
         });
+        accumulatedUsage = accumulateTokenUsage(accumulatedUsage, repairCompletion.usage);
         const repairedHtml = extractCleanHtmlDocument(repairCompletion.text);
         if (!repairedHtml) return null;
         return {
@@ -2307,8 +2343,12 @@ Apply the user's requested changes cleanly to the complete HTML document while k
       defectScore: loop.report.score,
       swarmLog: loop.swarmSteps,
       budgetWarning: prepared.budgetWarning,
+      ...(accumulatedUsage ? { usage: accumulatedUsage } : {}),
     };
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : 'LLM refinement failed';
     const locallyRefined = applyLocalRefinement(
       currentHtml,

@@ -36,9 +36,10 @@ export function LivePreviewPane() {
     activeHtmlVersionIndex,
     selectHtmlVersion,
     isGeneratingDesign,
+    generationProgress,
     generateDesign,
     refineDesign,
-    cancelActiveAiRun,
+    cancelGeneration,
     handlePreviewRuntimeError,
     productBlueprint,
     productBrief,
@@ -70,9 +71,10 @@ export function LivePreviewPane() {
       activeHtmlVersionIndex: s.activeHtmlVersionIndex,
       selectHtmlVersion: s.selectHtmlVersion,
       isGeneratingDesign: s.isGeneratingDesign,
+      generationProgress: s.generationProgress,
       generateDesign: s.generateDesign,
       refineDesign: s.refineDesign,
-      cancelActiveAiRun: s.cancelActiveAiRun,
+      cancelGeneration: s.cancelGeneration,
       handlePreviewRuntimeError: s.handlePreviewRuntimeError,
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
@@ -571,6 +573,20 @@ export function LivePreviewPane() {
           >
             <span>Build All ({productBrief.selectedScreens.length})</span>
           </button>
+
+          {(isGeneratingDesign || isSynthesizing) && (
+            <button
+              type="button"
+              onClick={cancelGeneration}
+              title="Abort active AI generation run"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-error/15 border border-error/50 font-mono text-[11px] text-error hover:bg-error/25 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                stop_circle
+              </span>
+              <span>Cancel</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1194,16 +1210,20 @@ export function LivePreviewPane() {
                   progress_activity
                 </span>
                 <span className="font-mono text-mono-sm text-on-surface">
-                  {isSynthesizing
-                    ? 'Running bounded blueprint synthesis & audit...'
-                    : `Running bounded ${surfaceMode} refinement & rubric audit...`}
+                  {generationProgress?.label ??
+                    (isSynthesizing
+                      ? 'Running bounded blueprint synthesis & audit...'
+                      : `Running bounded ${surfaceMode} refinement & rubric audit...`)}
                 </span>
                 <button
                   type="button"
-                  onClick={cancelActiveAiRun}
-                  className="px-3 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
+                  onClick={cancelGeneration}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/15 transition-colors"
                 >
-                  Cancel Run
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    stop_circle
+                  </span>
+                  <span>Cancel run</span>
                 </button>
               </div>
             )}
