@@ -240,6 +240,19 @@ export function checkProjectLimit(planId: PlanId, currentProjects: number): stri
   return null;
 }
 
+export function checkAiGenerationLimit(
+  planId: PlanId,
+  currentGenerations: number,
+  adding = 1
+): string | null {
+  const limit = getLimit(planId, 'aiGenerationsPerMonth');
+  if (isUnlimited(limit)) return null;
+  if (currentGenerations + adding > limit) {
+    return `Your ${PLANS[planId].name} plan allows ${limit} AI generations per month. Upgrade to continue.`;
+  }
+  return null;
+}
+
 export const FEATURE_MATRIX: Array<{
   label: string;
   key: EntitlementKey;

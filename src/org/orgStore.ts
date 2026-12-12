@@ -103,6 +103,44 @@ export interface Organization {
   scim: ScimConfig;
 }
 
+export interface MonthlyAiTokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export const EMPTY_TOKEN_USAGE: MonthlyAiTokenUsage = {
+  promptTokens: 0,
+  completionTokens: 0,
+  totalTokens: 0,
+};
+
+export function getCurrentUsageMonth(date: Date = new Date()): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `${year}-${month}`;
+}
+
+function sanitizeTokenUsage(raw: unknown): MonthlyAiTokenUsage {
+  if (!raw || typeof raw !== 'object') return { ...EMPTY_TOKEN_USAGE };
+  const obj = raw as Record<string, unknown>;
+  const promptTokens =
+    typeof obj.promptTokens === 'number' && Number.isFinite(obj.promptTokens) && obj.promptTokens >= 0
+      ? Math.floor(obj.promptTokens)
+      : 0;
+  const completionTokens =
+    typeof obj.completionTokens === 'number' &&
+    Number.isFinite(obj.completionTokens) &&
+    obj.completionTokens >= 0
+      ? Math.floor(obj.completionTokens)
+      : 0;
+  const totalTokens =
+    typeof obj.totalTokens === 'number' && Number.isFinite(obj.totalTokens) && obj.totalTokens >= 0
+      ? Math.floor(obj.totalTokens)
+      : promptTokens + completionTokens;
+  return { promptTokens, completionTokens, totalTokens };
+}
+
 interface OrgState {
   org: Organization;
   members: Member[];
@@ -110,11 +148,20 @@ interface OrgState {
   projects: Project[];
   audit: AuditEntry[];
   aiCreditsUsed: number;
+  aiUsageMonth: string;
+  aiTokensUsed: MonthlyAiTokenUsage;
   invoices: Invoice[];
 
   // Org & billing
   setPlan: (plan: PlanId) => void;
   setBillingCycle: (cycle: BillingCycle) => void;
+  syncAiUsageMonth: (now?: Date) => void;
+  recordAiGeneration: (usage?: Partial<MonthlyAiTokenUsage>, now?: Date) => void;
+  getMonthlyAiUsage: (now?: Date) => {
+    month: string;
+    generations: number;
+    tokens: MonthlyAiTokenUsage;
+  };
 
   // Members
   inviteMember: (input: { name: string; email: string; role: Role }) => { ok: boolean; error?: string };
@@ -382,6 +429,8 @@ export const useOrgStore = create<OrgState>()(
       projects: SEED_PROJECTS,
       audit: SEED_AUDIT,
       aiCreditsUsed: DEFAULT_AI_CREDITS_USED,
+      aiUsageMonth: getCurrentUsageMonth(),
+      aiTokensUsed: { ...EMPTY_TOKEN_USAGE },
       invoices: buildInvoicesForPlan(SEED_ORG.plan, SEED_ORG.billingCycle),
 
       setPlan: (plan) => {
@@ -408,6 +457,67 @@ export const useOrgStore = create<OrgState>()(
           target: billingCycle,
           severity: 'info',
         });
+      },
+
+      syncAiUsageMonth: (now) => {
+        const currentMonth = getCurrentUsageMonth(now);
+        if (get().aiUsageMonth !== currentMonth) {
+          set({
+            aiUsageMonth: currentMonth,
+            aiCreditsUsed: 0,
+            aiTokensUsed: { ...EMPTY_TOKEN_USAGE },
+          });
+        }
+      },
+
+      recordAiGeneration: (usage, now) => {
+        const currentMonth = getCurrentUsageMonth(now);
+        set((state) => {
+          const rolledOver = state.aiUsageMonth !== currentMonth;
+          const baseCredits = rolledOver ? 0 : state.aiCreditsUsed;
+          const baseTokens = rolledOver ? EMPTY_TOKEN_USAGE : state.aiTokensUsed;
+          const addedPrompt =
+            typeof usage?.promptTokens === 'number' && Number.isFinite(usage.promptTokens) && usage.promptTokens > 0
+              ? Math.floor(usage.promptTokens)
+              : 0;
+          const addedCompletion =
+            typeof usage?.completionTokens === 'number' &&
+            Number.isFinite(usage.completionTokens) &&
+            usage.completionTokens > 0
+              ? Math.floor(usage.completionTokens)
+              : 0;
+          const addedTotal =
+            typeof usage?.totalTokens === 'number' && Number.isFinite(usage.totalTokens) && usage.totalTokens > 0
+              ? Math.floor(usage.totalTokens)
+              : addedPrompt + addedCompletion;
+
+          return {
+            aiUsageMonth: currentMonth,
+            aiCreditsUsed: baseCredits + 1,
+            aiTokensUsed: {
+              promptTokens: baseTokens.promptTokens + addedPrompt,
+              completionTokens: baseTokens.completionTokens + addedCompletion,
+              totalTokens: baseTokens.totalTokens + addedTotal,
+            },
+          };
+        });
+      },
+
+      getMonthlyAiUsage: (now) => {
+        const currentMonth = getCurrentUsageMonth(now);
+        const state = get();
+        if (state.aiUsageMonth !== currentMonth) {
+          return {
+            month: currentMonth,
+            generations: 0,
+            tokens: { ...EMPTY_TOKEN_USAGE },
+          };
+        }
+        return {
+          month: state.aiUsageMonth,
+          generations: state.aiCreditsUsed,
+          tokens: state.aiTokensUsed,
+        };
       },
 
       inviteMember: ({ name, email, role }) => {
@@ -644,10 +754,20 @@ export const useOrgStore = create<OrgState>()(
             ...(persisted.org?.scim ?? {}),
           },
         };
-        const aiCreditsUsed =
-          typeof persisted.aiCreditsUsed === 'number' && Number.isFinite(persisted.aiCreditsUsed)
+        const currentMonth = getCurrentUsageMonth();
+        const persistedMonth =
+          typeof persisted.aiUsageMonth === 'string' && /^\d{4}-\d{2}$/.test(persisted.aiUsageMonth)
+            ? persisted.aiUsageMonth
+            : null;
+        const rolledOver = persistedMonth !== null && persistedMonth !== currentMonth;
+        const aiCreditsUsed = rolledOver
+          ? 0
+          : typeof persisted.aiCreditsUsed === 'number' && Number.isFinite(persisted.aiCreditsUsed)
             ? persisted.aiCreditsUsed
             : DEFAULT_AI_CREDITS_USED;
+        const aiTokensUsed = rolledOver
+          ? { ...EMPTY_TOKEN_USAGE }
+          : sanitizeTokenUsage(persisted.aiTokensUsed);
         const invoices = buildInvoicesForPlan(mergedOrg.plan, mergedOrg.billingCycle);
 
         return {
@@ -655,6 +775,8 @@ export const useOrgStore = create<OrgState>()(
           ...persisted,
           org: mergedOrg,
           aiCreditsUsed,
+          aiUsageMonth: currentMonth,
+          aiTokensUsed,
           invoices,
         };
       },

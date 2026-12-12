@@ -12,10 +12,14 @@ import {
   getStoredLlmConfig,
   hasActiveLlmKey,
   type LlmConfig,
+  type LlmTokenUsage,
 } from './llmProvider';
 import { buildLiveProjectArchitecture } from './productSynthesizer';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 import { escapeHtml } from '../lib/format';
+
+export const GENERATE_UI_MAX_TOKENS = 8_192;
+export const REFINE_UI_MAX_TOKENS = 8_192;
 
 export interface GeneratedDesignResult {
   html: string;
@@ -24,6 +28,7 @@ export interface GeneratedDesignResult {
   fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
+  usage?: LlmTokenUsage;
 }
 
 function extractCleanHtmlDocument(rawText: string): string | null {
@@ -1594,6 +1599,9 @@ export async function generateStitchHtml(params: {
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
   productBrief?: ProductScreenBrief;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxTokens?: number;
 }): Promise<GeneratedDesignResult> {
   const {
     blueprint,
@@ -1604,6 +1612,9 @@ export async function generateStitchHtml(params: {
     geminiApiKey,
     llmConfig,
     productBrief,
+    signal,
+    timeoutMs,
+    maxTokens,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
     ...getStoredLlmConfig(),
@@ -1703,6 +1714,9 @@ CRITICAL Self-Containment & Styling Requirements:
       config: resolvedConfig,
       prompt,
       temperature: 0.75,
+      signal,
+      timeoutMs,
+      maxTokens: maxTokens ?? GENERATE_UI_MAX_TOKENS,
     });
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
@@ -1721,8 +1735,12 @@ CRITICAL Self-Containment & Styling Requirements:
       modelId: completion.model,
       retakeCount: audited.retakeCount,
       retakeNotes: audited.retakeNotes,
+      ...(completion.usage ? { usage: completion.usage } : {}),
     };
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : 'LLM UI generation failed';
     const audited = auditAndRetakeHtml({
       html: buildLocalStitchHtml({ blueprint, repos, surface, presetId }),
@@ -1913,6 +1931,9 @@ export async function refineStitchHtml(params: {
   repos: RepoItem[];
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxTokens?: number;
 }): Promise<GeneratedDesignResult> {
   const {
     currentHtml,
@@ -1923,6 +1944,9 @@ export async function refineStitchHtml(params: {
     repos,
     geminiApiKey,
     llmConfig,
+    signal,
+    timeoutMs,
+    maxTokens,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
     ...getStoredLlmConfig(),
@@ -1961,6 +1985,9 @@ Instructions:
       config: resolvedConfig,
       prompt,
       temperature: 0.65,
+      signal,
+      timeoutMs,
+      maxTokens: maxTokens ?? REFINE_UI_MAX_TOKENS,
     });
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
@@ -1970,8 +1997,12 @@ Instructions:
       html: injectGuaranteedBaseStyles(extracted, presetId, repos),
       source: completion.provider,
       modelId: completion.model,
+      ...(completion.usage ? { usage: completion.usage } : {}),
     };
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : 'LLM refinement failed';
     return {
       html: applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId),

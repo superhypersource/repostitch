@@ -221,6 +221,11 @@ export interface ProductBlueprint {
   synthesizedBy: 'gemini' | 'openrouter' | 'local';
   synthesizedModel?: string;
   synthesisError?: string;
+  tokenUsage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
   generatedAt: string;
   repoRoleMap: RepoRoleMapping[];
   fourZoneArchitecture?: FourZoneArchitecture;

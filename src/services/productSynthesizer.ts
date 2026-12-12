@@ -558,6 +558,8 @@ function runTomJerryBlueprintRetake(
   };
 }
 
+export const BLUEPRINT_MAX_TOKENS = 4_096;
+
 export async function synthesizeProductBlueprint(params: {
   projectTitle: string;
   repos: RepoItem[];
@@ -568,6 +570,9 @@ export async function synthesizeProductBlueprint(params: {
   llmConfig?: LlmConfig;
   productBrief?: ProductScreenBrief;
   onSwarmStep?: (entry: SwarmStepEntry) => void;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxTokens?: number;
 }): Promise<ProductBlueprint> {
   const {
     projectTitle,
@@ -579,6 +584,9 @@ export async function synthesizeProductBlueprint(params: {
     llmConfig,
     productBrief,
     onSwarmStep,
+    signal,
+    timeoutMs,
+    maxTokens,
   } = params;
 
   const resolvedConfig: LlmConfig = llmConfig ?? {
@@ -741,6 +749,9 @@ Return ONLY valid JSON matching this exact schema:
         prompt,
         jsonMode: true,
         temperature: 0.7,
+        signal,
+        timeoutMs,
+        maxTokens: maxTokens ?? BLUEPRINT_MAX_TOKENS,
       });
 
       const cleanedJson = completion.text
@@ -808,9 +819,13 @@ Return ONLY valid JSON matching this exact schema:
         pricing: parsed.pricing || fallback.pricing,
         synthesizedBy: completion.provider,
         synthesizedModel: completion.model,
+        ...(completion.usage ? { tokenUsage: completion.usage } : {}),
         generatedAt: new Date().toISOString(),
       };
     } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
       synthesisError = err instanceof Error ? err.message : 'LLM synthesis request failed';
     }
   }

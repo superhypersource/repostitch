@@ -39,13 +39,17 @@ import {
   getStoredOpenRouterKey,
   getStoredOpenRouterModel,
   hasActiveLlmKey,
+  isLlmAbortError,
   setStoredGeminiKey,
   setStoredLlmProvider,
   setStoredOpenRouterKey,
   setStoredOpenRouterModel,
   type LlmConfig,
   type LlmProviderId,
+  type LlmTokenUsage,
 } from '../services/llmProvider';
+import { checkAiGenerationLimit } from '../business/plans';
+import { useOrgStore } from '../org/orgStore';
 import {
   decodeWorkspaceSnapshot,
   encodeWorkspaceSnapshot,
@@ -113,6 +117,138 @@ export interface CanvasSnapshot {
 
 const MAX_CANVAS_HISTORY = 20;
 
+export const MAX_HTML_VERSIONS_PER_SURFACE = 20;
+export const DEFAULT_RUN_MAX_LLM_CALLS = 6;
+export const DEFAULT_RUN_MAX_TOKENS = 48_000;
+export const MAX_CONSECUTIVE_PROVIDER_FAILURES = 2;
+
+export interface GenerationProgress {
+  current: number;
+  total: number;
+  label: string;
+}
+
+interface GenerationRunContext {
+  controller: AbortController;
+  maxCalls: number;
+  maxTokens: number;
+  callsUsed: number;
+  tokensUsed: number;
+  consecutiveFailures: number;
+  maxConsecutiveFailures: number;
+  cancelled: boolean;
+  stopReason: string | null;
+}
+
+let activeGenerationRun: GenerationRunContext | null = null;
+
+function createGenerationRunContext(
+  overrides?: Partial<
+    Pick<GenerationRunContext, 'maxCalls' | 'maxTokens' | 'maxConsecutiveFailures'>
+  >
+): GenerationRunContext {
+  return {
+    controller: new AbortController(),
+    maxCalls: overrides?.maxCalls ?? DEFAULT_RUN_MAX_LLM_CALLS,
+    maxTokens: overrides?.maxTokens ?? DEFAULT_RUN_MAX_TOKENS,
+    callsUsed: 0,
+    tokensUsed: 0,
+    consecutiveFailures: 0,
+    maxConsecutiveFailures:
+      overrides?.maxConsecutiveFailures ?? MAX_CONSECUTIVE_PROVIDER_FAILURES,
+    cancelled: false,
+    stopReason: null,
+  };
+}
+
+function acquireGenerationRunContext(): { run: GenerationRunContext; owned: boolean } {
+  if (activeGenerationRun && !activeGenerationRun.cancelled && !activeGenerationRun.controller.signal.aborted) {
+    return { run: activeGenerationRun, owned: false };
+  }
+  const run = createGenerationRunContext();
+  activeGenerationRun = run;
+  return { run, owned: true };
+}
+
+function releaseGenerationRunContext(run: GenerationRunContext, owned: boolean): void {
+  if (owned && activeGenerationRun === run) {
+    activeGenerationRun = null;
+  }
+}
+
+function checkPaidLlmPreflight(llmConfig: LlmConfig, run: GenerationRunContext): string | null {
+  if (!hasActiveLlmKey(llmConfig)) return null;
+  const orgStore = useOrgStore.getState();
+  orgStore.syncAiUsageMonth();
+  const latestOrg = useOrgStore.getState();
+  const quotaError = checkAiGenerationLimit(latestOrg.org.plan, latestOrg.aiCreditsUsed);
+  if (quotaError) {
+    run.stopReason = quotaError;
+    return quotaError;
+  }
+  if (run.callsUsed >= run.maxCalls) {
+    run.stopReason = `Run LLM call budget reached (${run.maxCalls} calls).`;
+    return run.stopReason;
+  }
+  if (run.tokensUsed >= run.maxTokens) {
+    run.stopReason = `Run token budget reached (${run.tokensUsed.toLocaleString()} / ${run.maxTokens.toLocaleString()} tokens).`;
+    return run.stopReason;
+  }
+  if (run.consecutiveFailures >= run.maxConsecutiveFailures) {
+    run.stopReason = `Stopped after ${run.consecutiveFailures} consecutive LLM provider failures.`;
+    return run.stopReason;
+  }
+  return null;
+}
+
+function recordPaidLlmOutcome(
+  run: GenerationRunContext,
+  provider: 'gemini' | 'openrouter' | 'local',
+  usage?: LlmTokenUsage,
+  hadFailure?: boolean
+): void {
+  if (hadFailure) {
+    run.callsUsed += 1;
+    run.consecutiveFailures += 1;
+    if (run.consecutiveFailures >= run.maxConsecutiveFailures) {
+      run.stopReason = `Stopped after ${run.consecutiveFailures} consecutive LLM provider failures.`;
+    }
+    return;
+  }
+  if (provider === 'gemini' || provider === 'openrouter') {
+    run.callsUsed += 1;
+    run.consecutiveFailures = 0;
+    run.tokensUsed += usage?.totalTokens ?? 0;
+    useOrgStore.getState().recordAiGeneration(usage);
+    if (run.tokensUsed >= run.maxTokens) {
+      run.stopReason = `Run token budget reached (${run.tokensUsed.toLocaleString()} / ${run.maxTokens.toLocaleString()} tokens).`;
+    }
+  }
+}
+
+function getNextVersionNumber(list: StitchHtmlVersion[]): number {
+  const last = list[list.length - 1];
+  const match = last?.versionLabel.match(/^v(\d+)$/i);
+  if (match) {
+    return Number(match[1]) + 1;
+  }
+  return list.length + 1;
+}
+
+export function appendBoundedHtmlVersion(
+  list: StitchHtmlVersion[],
+  entry: StitchHtmlVersion,
+  maxVersions: number = MAX_HTML_VERSIONS_PER_SURFACE
+): { versions: StitchHtmlVersion[]; activeIndex: number } {
+  const cap = Math.max(1, Math.floor(maxVersions));
+  const combined = [...list, entry];
+  const versions = combined.length > cap ? combined.slice(combined.length - cap) : combined;
+  return {
+    versions,
+    activeIndex: versions.length - 1,
+  };
+}
+
 function createCanvasSnapshot(state: StitchState, label: string): CanvasSnapshot {
   return {
     workspaceRepos: state.workspaceRepos,
@@ -163,6 +299,7 @@ interface StitchState {
   htmlVersions: Record<SurfaceMode, StitchHtmlVersion[]>;
   activeHtmlVersionIndex: Record<SurfaceMode, number>;
   isGeneratingDesign: boolean;
+  generationProgress: GenerationProgress | null;
   productBlueprint: ProductBlueprint;
   externalContextUrls: ExternalContextUrl[];
   swarmSteps: SwarmStepEntry[];
@@ -219,6 +356,7 @@ interface StitchState {
   generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
   generateAllSelectedScreens: () => Promise<void>;
   refineDesign: (instruction: string) => Promise<void>;
+  cancelGeneration: () => void;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
   selectHtmlVersion: (index: number) => void;
   importReposFromSheet: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
@@ -640,6 +778,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   htmlVersions: createEmptyHtmlVersions(),
   activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
   isGeneratingDesign: false,
+  generationProgress: null,
   productBlueprint: createEmptyBlueprint('My AI Workspace Stitch'),
   externalContextUrls: [],
   swarmSteps: [],
@@ -1538,6 +1677,32 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       });
   },
 
+  cancelGeneration: () => {
+    const run = activeGenerationRun;
+    if (run && !run.cancelled) {
+      run.cancelled = true;
+      run.stopReason = 'Cancelled by user.';
+      run.controller.abort(
+        typeof DOMException !== 'undefined'
+          ? new DOMException('Generation cancelled by user', 'AbortError')
+          : Object.assign(new Error('Generation cancelled by user'), { name: 'AbortError' })
+      );
+      activeGenerationRun = null;
+      set({
+        isSynthesizing: false,
+        isGeneratingDesign: false,
+        generationProgress: null,
+      });
+      get().appendLog('warning', '! [ai] Generation cancelled by user');
+    } else if (get().isSynthesizing || get().isGeneratingDesign || get().generationProgress) {
+      set({
+        isSynthesizing: false,
+        isGeneratingDesign: false,
+        generationProgress: null,
+      });
+    }
+  },
+
   inventProduct: async () => {
     const state = get();
     const connectedIds = new Set(state.connections.map((c) => c.source));
@@ -1549,6 +1714,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       openRouterApiKey: state.openRouterApiKey,
       openRouterModel: state.openRouterModel,
     };
+    const { run, owned } = acquireGenerationRunContext();
+
+    if (run.cancelled || run.controller.signal.aborted) {
+      releaseGenerationRunContext(run, owned);
+      return;
+    }
+
+    const preflightError = checkPaidLlmPreflight(llmConfig, run);
+    if (preflightError) {
+      set({ isSynthesizing: false });
+      get().appendLog('warning', `! [quota] ${preflightError}`);
+      releaseGenerationRunContext(run, owned);
+      return;
+    }
+
     const modelDesc = hasActiveLlmKey(llmConfig)
       ? llmConfig.provider === 'openrouter'
         ? `OpenRouter · ${llmConfig.openRouterModel}`
@@ -1564,6 +1744,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     try {
       const [{ synthesizeProductBlueprint }, { buildLocalStitchHtml }] =
         await loadWorkspaceEngines();
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isSynthesizing: false });
+        return;
+      }
       const blueprint = await synthesizeProductBlueprint({
         projectTitle: state.projectTitle,
         repos: targetRepos,
@@ -1573,6 +1757,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
+        signal: run.controller.signal,
         onSwarmStep: (entry) => {
           set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
           get().appendLog(
@@ -1581,6 +1766,20 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           );
         },
       });
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isSynthesizing: false });
+        return;
+      }
+
+      if (hasActiveLlmKey(llmConfig)) {
+        recordPaidLlmOutcome(
+          run,
+          blueprint.synthesizedBy,
+          blueprint.tokenUsage,
+          Boolean(blueprint.synthesisError)
+        );
+      }
+
       workspaceInitialized = true;
       graphSyncSeq += 1;
       set((prev) => ({
@@ -1609,8 +1808,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       }
     } catch (err) {
       set({ isSynthesizing: false });
+      if (run.cancelled || run.controller.signal.aborted || isLlmAbortError(err)) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Synthesis failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      releaseGenerationRunContext(run, owned);
     }
   },
 
@@ -1626,6 +1830,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       openRouterApiKey: state.openRouterApiKey,
       openRouterModel: state.openRouterModel,
     };
+    const { run, owned } = acquireGenerationRunContext();
+
+    if (run.cancelled || run.controller.signal.aborted) {
+      releaseGenerationRunContext(run, owned);
+      return;
+    }
+
+    const preflightError = checkPaidLlmPreflight(llmConfig, run);
+    if (preflightError) {
+      set({ isGeneratingDesign: false });
+      get().appendLog('warning', `! [quota] ${preflightError}`);
+      releaseGenerationRunContext(run, owned);
+      return;
+    }
+
     const modelLabel = hasActiveLlmKey(llmConfig)
       ? llmConfig.provider === 'openrouter'
         ? `OpenRouter · ${llmConfig.openRouterModel}`
@@ -1640,7 +1859,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     try {
       await get().ensureWorkspaceInitialized();
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isGeneratingDesign: false });
+        return;
+      }
       const { generateStitchHtml } = await loadGenerativeUiEngine();
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isGeneratingDesign: false });
+        return;
+      }
       const result = await generateStitchHtml({
         blueprint: get().productBlueprint,
         repos: targetRepos,
@@ -1650,11 +1877,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
+        signal: run.controller.signal,
       });
+
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isGeneratingDesign: false });
+        return;
+      }
+
+      if (hasActiveLlmKey(llmConfig)) {
+        recordPaidLlmOutcome(run, result.source, result.usage, Boolean(result.fallbackReason));
+      }
 
       set((prev) => {
         const list = prev.htmlVersions[targetSurface] ?? [];
-        const nextVersionNum = list.length + 1;
+        const nextVersionNum = getNextVersionNumber(list);
         const newEntry: StitchHtmlVersion = {
           id: `v${nextVersionNum}-${targetSurface}-${Date.now()}`,
           versionLabel: `v${nextVersionNum}`,
@@ -1668,7 +1905,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           retakeNotes: result.retakeNotes ?? [],
           timestamp: nowTime(),
         };
-        const updatedList = [...list, newEntry];
+        const { versions: updatedList, activeIndex } = appendBoundedHtmlVersion(list, newEntry);
         return {
           isGeneratingDesign: false,
           htmlVersions: {
@@ -1677,7 +1914,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           },
           activeHtmlVersionIndex: {
             ...prev.activeHtmlVersionIndex,
-            [targetSurface]: updatedList.length - 1,
+            [targetSurface]: activeIndex,
           },
         };
       });
@@ -1695,8 +1932,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       }
     } catch (err) {
       set({ isGeneratingDesign: false });
+      if (run.cancelled || run.controller.signal.aborted || isLlmAbortError(err)) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Design generation failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      releaseGenerationRunContext(run, owned);
     }
   },
 
@@ -1707,23 +1949,88 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ? state.productBrief.selectedScreens
         : ['landing', 'dashboard', 'mobile'];
 
+    if (activeGenerationRun && !activeGenerationRun.cancelled) {
+      get().cancelGeneration();
+    }
+
+    const run = createGenerationRunContext({
+      maxCalls: Math.min(DEFAULT_RUN_MAX_LLM_CALLS, screens.length + 1),
+      maxTokens: DEFAULT_RUN_MAX_TOKENS,
+      maxConsecutiveFailures: MAX_CONSECUTIVE_PROVIDER_FAILURES,
+    });
+    activeGenerationRun = run;
+
+    const totalSteps = screens.length + 1;
+    set({
+      generationProgress: {
+        current: 0,
+        total: totalSteps,
+        label: 'Inventing product blueprint...',
+      },
+    });
     get().appendLog(
       'info',
       `[multi-screen] Building ${screens.length} screens from Product Brief (${screens.join(', ')})...`
     );
-    await get().inventProduct();
 
-    for (const screen of screens) {
-      await get().generateDesign(screen);
-    }
+    let completedScreens = 0;
+    try {
+      await get().inventProduct();
 
-    if (!screens.includes(get().surfaceMode)) {
-      set({ surfaceMode: screens[0] });
+      if (run.cancelled || run.controller.signal.aborted) {
+        return;
+      }
+      if (run.stopReason) {
+        get().appendLog('warning', `! [multi-screen] Stopped early: ${run.stopReason}`);
+        return;
+      }
+
+      for (let i = 0; i < screens.length; i += 1) {
+        const screen = screens[i];
+        if (run.cancelled || run.controller.signal.aborted) {
+          return;
+        }
+        if (run.stopReason) {
+          get().appendLog('warning', `! [multi-screen] Stopped early: ${run.stopReason}`);
+          return;
+        }
+
+        set({
+          generationProgress: {
+            current: i + 1,
+            total: totalSteps,
+            label: `Generating ${screen} (${i + 1}/${screens.length})...`,
+          },
+        });
+        await get().generateDesign(screen);
+
+        if (run.cancelled || run.controller.signal.aborted) {
+          return;
+        }
+        if (run.stopReason) {
+          get().appendLog('warning', `! [multi-screen] Stopped early: ${run.stopReason}`);
+          return;
+        }
+        completedScreens += 1;
+      }
+
+      if (!screens.includes(get().surfaceMode)) {
+        set({ surfaceMode: screens[0] });
+      }
+      get().appendLog(
+        'success',
+        `✓ Built all ${completedScreens} selected screens (${screens.slice(0, completedScreens).join(', ')})`
+      );
+    } finally {
+      if (activeGenerationRun === run) {
+        activeGenerationRun = null;
+      }
+      set({
+        generationProgress: null,
+        isSynthesizing: false,
+        isGeneratingDesign: false,
+      });
     }
-    get().appendLog(
-      'success',
-      `✓ Built all ${screens.length} selected screens (${screens.join(', ')})`
-    );
   },
 
   refineDesign: async (instruction) => {
@@ -1740,13 +2047,35 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       openRouterApiKey: state.openRouterApiKey,
       openRouterModel: state.openRouterModel,
     };
+    const { run, owned } = acquireGenerationRunContext();
+
+    if (run.cancelled || run.controller.signal.aborted) {
+      releaseGenerationRunContext(run, owned);
+      return;
+    }
+
+    const preflightError = checkPaidLlmPreflight(llmConfig, run);
+    if (preflightError) {
+      set({ isGeneratingDesign: false });
+      get().appendLog('warning', `! [quota] ${preflightError}`);
+      releaseGenerationRunContext(run, owned);
+      return;
+    }
 
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
 
     try {
       await get().ensureWorkspaceInitialized();
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isGeneratingDesign: false });
+        return;
+      }
       const { buildLocalStitchHtml, refineStitchHtml } = await loadGenerativeUiEngine();
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isGeneratingDesign: false });
+        return;
+      }
       const latestState = get();
       const versions = latestState.htmlVersions[surface] ?? [];
       const activeIdx = latestState.activeHtmlVersionIndex[surface] ?? versions.length - 1;
@@ -1768,11 +2097,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         repos: targetRepos,
         geminiApiKey: latestState.geminiApiKey,
         llmConfig,
+        signal: run.controller.signal,
       });
+
+      if (run.cancelled || run.controller.signal.aborted) {
+        set({ isGeneratingDesign: false });
+        return;
+      }
+
+      if (hasActiveLlmKey(llmConfig)) {
+        recordPaidLlmOutcome(run, result.source, result.usage, Boolean(result.fallbackReason));
+      }
 
       set((prev) => {
         const list = prev.htmlVersions[surface] ?? [];
-        const nextVersionNum = list.length + 1;
+        const nextVersionNum = getNextVersionNumber(list);
         const newEntry: StitchHtmlVersion = {
           id: `v${nextVersionNum}-${surface}-${Date.now()}`,
           versionLabel: `v${nextVersionNum}`,
@@ -1784,7 +2123,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           fallbackReason: result.fallbackReason,
           timestamp: nowTime(),
         };
-        const updatedList = [...list, newEntry];
+        const { versions: updatedList, activeIndex } = appendBoundedHtmlVersion(list, newEntry);
         return {
           isGeneratingDesign: false,
           htmlVersions: {
@@ -1793,7 +2132,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           },
           activeHtmlVersionIndex: {
             ...prev.activeHtmlVersionIndex,
-            [surface]: updatedList.length - 1,
+            [surface]: activeIndex,
           },
         };
       });
@@ -1808,8 +2147,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       }
     } catch (err) {
       set({ isGeneratingDesign: false });
+      if (run.cancelled || run.controller.signal.aborted || isLlmAbortError(err)) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Refinement failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      releaseGenerationRunContext(run, owned);
     }
   },
 

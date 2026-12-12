@@ -33,8 +33,10 @@ export function LivePreviewPane() {
     activeHtmlVersionIndex,
     selectHtmlVersion,
     isGeneratingDesign,
+    generationProgress,
     generateDesign,
     refineDesign,
+    cancelGeneration,
     productBlueprint,
     productBrief,
     openBriefModal,
@@ -65,8 +67,10 @@ export function LivePreviewPane() {
       activeHtmlVersionIndex: s.activeHtmlVersionIndex,
       selectHtmlVersion: s.selectHtmlVersion,
       isGeneratingDesign: s.isGeneratingDesign,
+      generationProgress: s.generationProgress,
       generateDesign: s.generateDesign,
       refineDesign: s.refineDesign,
+      cancelGeneration: s.cancelGeneration,
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
       openBriefModal: s.openBriefModal,
@@ -590,6 +594,20 @@ export function LivePreviewPane() {
           >
             <span>Build All ({productBrief.selectedScreens.length})</span>
           </button>
+
+          {(isGeneratingDesign || isSynthesizing) && (
+            <button
+              type="button"
+              onClick={cancelGeneration}
+              title="Abort active AI generation run"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-error/15 border border-error/50 font-mono text-[11px] text-error hover:bg-error/25 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                stop_circle
+              </span>
+              <span>Cancel</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1175,14 +1193,27 @@ export function LivePreviewPane() {
           <div
             className={`${deviceWidthClass} flex-1 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
           >
-            {isGeneratingDesign && (
-              <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-center p-4">
+            {(isGeneratingDesign || isSynthesizing) && (
+              <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 text-center p-4">
                 <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
                   progress_activity
                 </span>
                 <span className="font-mono text-mono-sm text-on-surface">
-                  Synthesizing bespoke {surfaceMode} UI...
+                  {generationProgress?.label ??
+                    (isSynthesizing
+                      ? 'Synthesizing product blueprint...'
+                      : `Synthesizing bespoke ${surfaceMode} UI...`)}
                 </span>
+                <button
+                  type="button"
+                  onClick={cancelGeneration}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/15 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    stop_circle
+                  </span>
+                  <span>Cancel run</span>
+                </button>
               </div>
             )}
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   annualSavingsPercent,
+  checkAiGenerationLimit,
   checkProjectLimit,
   checkSeatLimit,
   FEATURE_MATRIX,
@@ -83,6 +84,17 @@ describe('entitlement enforcement', () => {
     expect(checkProjectLimit('free', 2)).toBeNull();
     expect(checkProjectLimit('free', 3)).toContain('3 projects');
     expect(checkProjectLimit('pro', 10_000)).toBeNull();
+  });
+
+  it('enforces monthly AI generation quotas across all plans', () => {
+    expect(checkAiGenerationLimit('free', 0)).toBeNull();
+    expect(checkAiGenerationLimit('free', 24)).toBeNull();
+    expect(checkAiGenerationLimit('free', 25)).toContain('25 AI generations');
+    expect(checkAiGenerationLimit('pro', 499)).toBeNull();
+    expect(checkAiGenerationLimit('pro', 500)).toContain('500 AI generations');
+    expect(checkAiGenerationLimit('team', 1999)).toBeNull();
+    expect(checkAiGenerationLimit('team', 2000)).toContain('2000 AI generations');
+    expect(checkAiGenerationLimit('enterprise', 1_000_000)).toBeNull();
   });
 
   it('formats unlimited values', () => {

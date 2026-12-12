@@ -43,18 +43,93 @@ export interface LlmConfig {
   openRouterModel: string;
 }
 
+export interface LlmTokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
 export interface LlmCompletionParams {
   config: LlmConfig;
   prompt: string;
   systemPrompt?: string;
   jsonMode?: boolean;
   temperature?: number;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxTokens?: number;
 }
 
 export interface LlmCompletionResult {
   text: string;
   provider: LlmProviderId;
   model: string;
+  usage?: LlmTokenUsage;
+}
+
+export const DEFAULT_LLM_TIMEOUT_MS = 45_000;
+export const DEFAULT_LLM_MAX_TOKENS = 4_096;
+
+function resolvePositiveInt(value: number | undefined, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.floor(value);
+  }
+  return fallback;
+}
+
+function createAbortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason;
+  if (reason instanceof Error) return reason;
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException(
+      typeof reason === 'string' && reason ? reason : 'The operation was aborted.',
+      'AbortError'
+    );
+  }
+  const err = new Error(typeof reason === 'string' && reason ? reason : 'The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+export function isLlmAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: string }).name;
+  return name === 'AbortError';
+}
+
+export function isLlmTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: string }).name;
+  return name === 'TimeoutError';
+}
+
+function normalizeTokenUsage(raw?: {
+  prompt?: unknown;
+  completion?: unknown;
+  total?: unknown;
+}): LlmTokenUsage | undefined {
+  if (!raw) return undefined;
+  const prompt =
+    typeof raw.prompt === 'number' && Number.isFinite(raw.prompt) && raw.prompt >= 0
+      ? Math.floor(raw.prompt)
+      : undefined;
+  const completion =
+    typeof raw.completion === 'number' && Number.isFinite(raw.completion) && raw.completion >= 0
+      ? Math.floor(raw.completion)
+      : undefined;
+  const total =
+    typeof raw.total === 'number' && Number.isFinite(raw.total) && raw.total >= 0
+      ? Math.floor(raw.total)
+      : undefined;
+
+  if (prompt === undefined && completion === undefined && total === undefined) {
+    return undefined;
+  }
+
+  const promptTokens = prompt ?? 0;
+  const completionTokens = completion ?? 0;
+  const totalTokens = total ?? promptTokens + completionTokens;
+  return { promptTokens, completionTokens, totalTokens };
 }
 
 const GEMINI_KEY_STORAGE = 'repostitch_gemini_api_key';
@@ -172,7 +247,23 @@ export function formatProviderModelBadge(
 export async function callLlmCompletion(
   params: LlmCompletionParams
 ): Promise<LlmCompletionResult> {
-  const { config, prompt, systemPrompt, jsonMode = false, temperature = 0.7 } = params;
+  const {
+    config,
+    prompt,
+    systemPrompt,
+    jsonMode = false,
+    temperature = 0.7,
+    signal,
+    timeoutMs,
+    maxTokens,
+  } = params;
+
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+
+  const effectiveTimeoutMs = resolvePositiveInt(timeoutMs, DEFAULT_LLM_TIMEOUT_MS);
+  const effectiveMaxTokens = resolvePositiveInt(maxTokens, DEFAULT_LLM_MAX_TOKENS);
 
   if (config.provider === 'openrouter') {
     const apiKey = config.openRouterApiKey?.trim();
@@ -195,6 +286,7 @@ export async function callLlmCompletion(
       model,
       messages,
       temperature,
+      max_tokens: effectiveMaxTokens,
     };
     if (jsonMode) {
       bodyPayload.response_format = { type: 'json_object' };
@@ -211,13 +303,22 @@ export async function callLlmCompletion(
           'X-Title': 'RepoStitch',
         },
         body: JSON.stringify(bodyPayload),
+        signal,
       },
-      { timeoutMs: 45_000, retryNonIdempotent: true }
+      { timeoutMs: effectiveTimeoutMs, retryNonIdempotent: true }
     );
 
     // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
     if (res.status === 400 && jsonMode) {
-      const retryPayload = { model, messages, temperature };
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      const retryPayload = {
+        model,
+        messages,
+        temperature,
+        max_tokens: effectiveMaxTokens,
+      };
       res = await fetchWithResilience(
         'https://openrouter.ai/api/v1/chat/completions',
         {
@@ -229,8 +330,9 @@ export async function callLlmCompletion(
             'X-Title': 'RepoStitch',
           },
           body: JSON.stringify(retryPayload),
+          signal,
         },
-        { timeoutMs: 45_000, retryNonIdempotent: true }
+        { timeoutMs: effectiveTimeoutMs, retryNonIdempotent: true }
       );
     }
 
@@ -242,15 +344,30 @@ export async function callLlmCompletion(
     const data = (await res.json()) as {
       model?: string;
       choices?: Array<{ message?: { content?: string } }>;
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        total_tokens?: number;
+      };
     };
     const text = data.choices?.[0]?.message?.content?.trim();
     if (!text) {
       throw new Error('OpenRouter returned empty response');
     }
+    const usage = normalizeTokenUsage(
+      data.usage
+        ? {
+            prompt: data.usage.prompt_tokens,
+            completion: data.usage.completion_tokens,
+            total: data.usage.total_tokens,
+          }
+        : undefined
+    );
     return {
       text,
       provider: 'openrouter',
       model: data.model || model,
+      ...(usage ? { usage } : {}),
     };
   }
 
@@ -272,7 +389,14 @@ export async function callLlmCompletion(
   let lastDetail = '';
 
   for (const candidate of geminiCandidates) {
-    const generationConfig: Record<string, unknown> = { temperature };
+    if (signal?.aborted) {
+      throw createAbortError(signal);
+    }
+
+    const generationConfig: Record<string, unknown> = {
+      temperature,
+      maxOutputTokens: effectiveMaxTokens,
+    };
     if (jsonMode && candidate.apiVersion === 'v1beta') {
       generationConfig.responseMimeType = 'application/json';
     }
@@ -288,8 +412,9 @@ export async function callLlmCompletion(
           contents: [{ parts: [{ text: combinedPrompt }] }],
           generationConfig,
         }),
+        signal,
       },
-      { timeoutMs: 45_000, retryNonIdempotent: true }
+      { timeoutMs: effectiveTimeoutMs, retryNonIdempotent: true }
     );
 
     if (!res.ok) {
@@ -304,16 +429,32 @@ export async function callLlmCompletion(
 
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        totalTokenCount?: number;
+      };
     };
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
     if (!text) {
       continue;
     }
 
+    const usage = normalizeTokenUsage(
+      data.usageMetadata
+        ? {
+            prompt: data.usageMetadata.promptTokenCount,
+            completion: data.usageMetadata.candidatesTokenCount,
+            total: data.usageMetadata.totalTokenCount,
+          }
+        : undefined
+    );
+
     return {
       text,
       provider: 'gemini',
       model: candidate.model,
+      ...(usage ? { usage } : {}),
     };
   }
 
