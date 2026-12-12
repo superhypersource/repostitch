@@ -1,6 +1,6 @@
 /**
  * Dialog / Modal Primitive
- * Accessible modal built on the native <dialog> element pattern:
+ * Accessible modal built with a WAI-ARIA role="dialog" panel:
  * focus management, Escape-to-close, scroll lock, and backdrop.
  * Open Design Principle: WAI-ARIA compliant, keyboard first.
  */
@@ -104,7 +104,6 @@ export function Dialog({
   const dialogId = useId();
   const titleId = `${dialogId}-title`;
   const descriptionId = `${dialogId}-description`;
-
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   // Updated during render so the focus tracker knows not to record elements
