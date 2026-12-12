@@ -1654,7 +1654,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     return { db, filePath };
   }
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     if (originalKeyFlushEnv === undefined) {
@@ -1694,7 +1694,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(db.listApiKeys()[0].lastUsedAt).toBe(firstTouchAt);
 
     // flush() persists the deferred timestamp to SQLite and clears dirty state
-    db.flush();
+    await db.flush();
     expect(db.dirty).toBe(false);
     expect(db._flushTimer).toBeNull();
     const afterFlushAt = db.listApiKeys()[0].lastUsedAt;
@@ -1706,7 +1706,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(reopened.listApiKeys()[0].lastUsedAt).toBe(afterFlushAt);
 
     // Subsequent flush() with no dirty changes is a no-op
-    db.flush();
+    await db.flush();
     expect(db.dirty).toBe(false);
   });
 
@@ -1727,7 +1727,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
       db
     );
     expect(createRes.status).toBe(201);
-    db.flush();
+    await db.flush();
 
     const reopened = new RepoStitchDb({ filePath });
     dbs.push(reopened);

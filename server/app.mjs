@@ -695,7 +695,6 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (db.findUserByEmail(email)) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
-
     const existingMember = db.findMemberByEmail(email);
     const isBootstrap = db.countUsers() === 0 && !db.hasOwnerMember();
     const invitation =

@@ -79,15 +79,38 @@ type HookSlot = {
   getSnapshot?: () => unknown;
 };
 
-interface ReactInternals {
+interface React18Internals {
   ReactCurrentDispatcher: { current: unknown };
 }
 
-const reactInternals = (
+interface React19Internals {
+  H: unknown;
+}
+
+const reactInternals18 = (
   React as unknown as {
-    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: ReactInternals;
+    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: React18Internals;
   }
 ).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+
+const reactInternals19 = (
+  React as unknown as {
+    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
+  }
+).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+
+function getCurrentDispatcher(): unknown {
+  if (reactInternals19) return reactInternals19.H;
+  return reactInternals18?.ReactCurrentDispatcher.current;
+}
+
+function setCurrentDispatcher(dispatcher: unknown): void {
+  if (reactInternals19) {
+    reactInternals19.H = dispatcher;
+  } else if (reactInternals18) {
+    reactInternals18.ReactCurrentDispatcher.current = dispatcher;
+  }
+}
 
 function depsEqual(prev?: readonly unknown[], next?: readonly unknown[]): boolean {
   if (!prev || !next || prev.length !== next.length) return false;
@@ -111,7 +134,7 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
   const render = () => {
     if (unmounted) return;
     let hookIndex = 0;
-    const prevDispatcher = reactInternals.ReactCurrentDispatcher.current;
+    const prevDispatcher = getCurrentDispatcher();
 
     const dispatcher = {
       useState<T>(initial: T | (() => T)) {
@@ -190,12 +213,12 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
       useDebugValue() {},
     };
 
-    reactInternals.ReactCurrentDispatcher.current = dispatcher;
+    setCurrentDispatcher(dispatcher);
     try {
       renderCount += 1;
       Component();
     } finally {
-      reactInternals.ReactCurrentDispatcher.current = prevDispatcher;
+      setCurrentDispatcher(prevDispatcher);
     }
   };
 

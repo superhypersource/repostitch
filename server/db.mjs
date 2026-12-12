@@ -1072,14 +1072,14 @@ export class RepoStitchDb {
     if (this._flushTimer) return;
     this._flushTimer = setTimeout(() => {
       this._flushTimer = null;
-      this.flush();
+      void this.flush();
     }, this.flushIntervalMs);
     if (typeof this._flushTimer.unref === 'function') {
       this._flushTimer.unref();
     }
   }
 
-  flush() {
+  async flush() {
     if (this._flushTimer) {
       clearTimeout(this._flushTimer);
       this._flushTimer = null;
