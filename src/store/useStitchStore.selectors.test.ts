@@ -79,15 +79,36 @@ type HookSlot = {
   getSnapshot?: () => unknown;
 };
 
-interface ReactInternals {
+interface React18Internals {
   ReactCurrentDispatcher: { current: unknown };
 }
 
-const reactInternals = (
-  React as unknown as {
-    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: ReactInternals;
+interface React19Internals {
+  H: unknown;
+}
+
+const reactRecord = React as unknown as {
+  __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
+  __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: React18Internals;
+};
+
+function getReactDispatcher(): unknown {
+  const r19 = reactRecord.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  if (r19) return r19.H;
+  return reactRecord.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?.ReactCurrentDispatcher.current;
+}
+
+function setReactDispatcher(next: unknown): void {
+  const r19 = reactRecord.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+  if (r19) {
+    r19.H = next;
+    return;
   }
-).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+  const r18 = reactRecord.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+  if (r18) {
+    r18.ReactCurrentDispatcher.current = next;
+  }
+}
 
 function depsEqual(prev?: readonly unknown[], next?: readonly unknown[]): boolean {
   if (!prev || !next || prev.length !== next.length) return false;
@@ -111,7 +132,7 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
   const render = () => {
     if (unmounted) return;
     let hookIndex = 0;
-    const prevDispatcher = reactInternals.ReactCurrentDispatcher.current;
+    const prevDispatcher = getReactDispatcher();
 
     const dispatcher = {
       useState<T>(initial: T | (() => T)) {
@@ -190,12 +211,12 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
       useDebugValue() {},
     };
 
-    reactInternals.ReactCurrentDispatcher.current = dispatcher;
+    setReactDispatcher(dispatcher);
     try {
       renderCount += 1;
       Component();
     } finally {
-      reactInternals.ReactCurrentDispatcher.current = prevDispatcher;
+      setReactDispatcher(prevDispatcher);
     }
   };
 
