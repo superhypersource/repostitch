@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
 import {
   Badge,
+  BareInput,
   Body,
+  borderRadius,
   Button,
   Card,
   CardDescription,
@@ -19,14 +21,19 @@ import {
   DialogSection,
   Display,
   fontSize,
+  IconButton,
   Input,
+  InputBar,
   Mono,
+  motion,
+  opacity,
   Section,
   SectionHeader,
   shadows,
   spacing,
   StatusDot,
   Title,
+  zIndex,
 } from '../design-system';
 
 function Swatch({ name, value }: { name: string; value: string }) {
@@ -59,6 +66,15 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 export function DesignSystemPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [inputValue, setInputValue] = useState('');
+  const [barInput, setBarInput] = useState('');
+  const [activeFilters, setActiveFilters] = useState<Record<string, boolean>>({
+    'Framer Kinetic': true,
+    'Webflow Editorial': false,
+  });
+
+  const toggleFilter = (label: string) => {
+    setActiveFilters((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
 
   return (
     <div className="min-h-screen bg-background text-on-background dot-grid-bg">
@@ -152,7 +168,7 @@ export function DesignSystemPage() {
                 <span className="font-mono text-mono-md text-secondary">shadcn/ui · main · 4.2k ★</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-outline">
-                {Object.entries(fontSize).slice(0, 8).map(([name, token]) => (
+                {Object.entries(fontSize).map(([name, token]) => (
                   <div key={name} className="flex flex-col">
                     <Mono className="text-mono-sm text-on-surface">{name}</Mono>
                     <Mono className="text-[11px]">{token.value} · {token.fontWeight}</Mono>
@@ -177,8 +193,15 @@ export function DesignSystemPage() {
                 ))}
               </Panel>
               <Panel title="Radius">
-                {[6, 8, 12, 16, 20].map((r) => (
-                  <div key={r} className="w-12 h-12 bg-surface border border-outline-strong" style={{ borderRadius: r }} aria-hidden="true" />
+                {Object.entries(borderRadius).map(([name, token]) => (
+                  <div key={name} className="flex flex-col items-center gap-1.5">
+                    <div
+                      className="w-12 h-12 bg-surface border border-outline-strong"
+                      style={{ borderRadius: token.value }}
+                      aria-hidden="true"
+                    />
+                    <Mono className="text-[11px]">{name} · {token.value}</Mono>
+                  </div>
                 ))}
               </Panel>
             </div>
@@ -204,6 +227,30 @@ export function DesignSystemPage() {
                 <Button loading>Loading</Button>
                 <Button disabled>Disabled</Button>
               </div>
+              <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-outline">
+                <Mono className="text-[11px] uppercase tracking-wider mr-1">IconButton</Mono>
+                <IconButton variant="outline" size="sm" aria-label="Add item">
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+                  </svg>
+                </IconButton>
+                <IconButton variant="secondary" size="md" aria-label="Refresh preview">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </IconButton>
+                <IconButton variant="ghost" size="lg" aria-label="Settings">
+                  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12" strokeLinecap="round" />
+                  </svg>
+                </IconButton>
+                <IconButton variant="danger" size="md" aria-label="Delete item">
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+                  </svg>
+                </IconButton>
+              </div>
             </Card>
           </Container>
         </Section>
@@ -224,8 +271,16 @@ export function DesignSystemPage() {
               <Panel title="Chips">
                 <Chip variant="repo" dot="primary">shadcn/ui</Chip>
                 <Chip variant="repo" dot="secondary" onRemove={() => {}}>open-webui</Chip>
-                <Chip variant="filter" active>Framer Kinetic</Chip>
-                <Chip variant="filter">Webflow Editorial</Chip>
+                {(['Framer Kinetic', 'Webflow Editorial'] as const).map((label) => (
+                  <Chip
+                    key={label}
+                    variant="filter"
+                    active={activeFilters[label]}
+                    onClick={() => toggleFilter(label)}
+                  >
+                    {label}
+                  </Chip>
+                ))}
                 <Chip variant="action">AI Agent Studio</Chip>
               </Panel>
             </div>
@@ -272,6 +327,18 @@ export function DesignSystemPage() {
                   error="That repository could not be found."
                   defaultValue="owner/missing"
                 />
+                <div className="flex flex-col gap-1.5">
+                  <Mono className="text-[11px] uppercase tracking-wider">InputBar + BareInput</Mono>
+                  <InputBar>
+                    <Chip variant="repo" dot="primary">shadcn/ui</Chip>
+                    <BareInput
+                      aria-label="Add repository slug"
+                      placeholder="Add owner/repo…"
+                      value={barInput}
+                      onChange={(e) => setBarInput(e.target.value)}
+                    />
+                  </InputBar>
+                </div>
                 <Button variant="secondary" onClick={() => setDialogOpen(true)}>
                   Open dialog
                 </Button>
@@ -280,15 +347,20 @@ export function DesignSystemPage() {
           </Container>
         </Section>
 
-        {/* Motion & shadows */}
+        {/* Motion, shadows, z-index & opacity */}
         <Section className="pt-0 pb-20">
           <Container>
-            <SectionHeader eyebrow="Foundations" title="Motion & elevation" />
+            <SectionHeader eyebrow="Foundations" title="Motion, elevation & layers" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
               <Panel title="Motion">
                 <div className="flex flex-col gap-2 w-full">
-                  {['state-change · 150ms ease-out', 'surface-enter · 250ms cubic-bezier(0.2,0,0,1)', 'surface-exit · 150ms cubic-bezier(0.3,0,1,1)'].map((m) => (
-                    <Mono key={m} className="text-mono-sm">{m}</Mono>
+                  {Object.entries(motion).map(([name, token]) => (
+                    <div key={name} className="flex flex-col">
+                      <Mono className="text-mono-sm text-on-surface">
+                        {name} · {token.value.duration} {token.value.timingFunction}
+                      </Mono>
+                      <Mono className="text-[11px]">{token.description}</Mono>
+                    </div>
                   ))}
                 </div>
               </Panel>
@@ -301,6 +373,30 @@ export function DesignSystemPage() {
                       style={{ boxShadow: token.value }}
                       title={name}
                     />
+                  ))}
+                </div>
+              </Panel>
+              <Panel title="Z-index">
+                <div className="flex flex-col gap-2 w-full">
+                  {Object.entries(zIndex).map(([name, token]) => (
+                    <div key={name} className="flex items-center justify-between gap-2">
+                      <Mono className="text-mono-sm text-on-surface">{name}</Mono>
+                      <Mono className="text-[11px]">z-{token.value} · {token.description}</Mono>
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+              <Panel title="Opacity">
+                <div className="flex flex-wrap gap-4 w-full">
+                  {Object.entries(opacity).map(([name, token]) => (
+                    <div key={name} className="flex flex-col items-center gap-1.5">
+                      <div
+                        className="w-12 h-12 rounded-md bg-primary border border-outline-strong"
+                        style={{ opacity: token.value }}
+                        aria-hidden="true"
+                      />
+                      <Mono className="text-[11px]">{name} · {token.value}</Mono>
+                    </div>
                   ))}
                 </div>
               </Panel>
