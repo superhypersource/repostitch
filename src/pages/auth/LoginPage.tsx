@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { DEMO_CREDENTIALS, useAuthStore } from '../../auth/authStore';
 import { Button, Input, Mono } from '../../design-system';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';

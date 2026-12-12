@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { Tab, TabList, TabPanel, Tabs } from '../design-system';
 import { SkipLink } from '../components/layout/SkipLink';
