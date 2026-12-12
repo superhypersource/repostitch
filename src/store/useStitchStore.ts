@@ -580,6 +580,27 @@ function buildSyncOrDeferredGraphPatch(
   };
 }
 
+const SHEET_IMPORT_MAX_CONCURRENCY = 4;
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const currentIndex = nextIndex++;
+        await worker(items[currentIndex]);
+      }
+    })
+  );
+}
+
 function persistWorkspaceState(get: () => StitchState) {
   const s = get();
   saveLocalWorkspaceSnapshot({
@@ -1710,7 +1731,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   clearExternalContextUrls: () => set({ externalContextUrls: [] }),
 
   importReposFromSheet: async (slugs, webUrls = []) => {
-    const cleanSlugs = slugs.slice(0, 12);
+    const cleanSlugs = slugs
+      .slice(0, 12)
+      .map((slug) => slug.trim())
+      .filter(Boolean);
     if (webUrls.length > 0) {
       get().addExternalContextUrls(webUrls);
       get().appendLog(
@@ -1718,11 +1742,159 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         `[url-bridge] Bridged ${webUrls.length} external web/OpenAPI/spec URL(s) into product context.`
       );
     }
+
+    let didSeedRepos = false;
     if (cleanSlugs.length > 0) {
       get().appendLog('info', `[sheet] Importing ${cleanSlugs.length} repositories into canvas...`);
-      for (const slug of cleanSlugs) {
-        await get().addRepoToCanvas(slug);
+
+      const initialState = get();
+      const seenIds = new Set(initialState.workspaceRepos.map((r) => r.id));
+      const baseCount = initialState.workspaceRepos.length;
+
+      interface SeededSheetEntry {
+        input: string;
+        seedRepo: RepoItem;
+        isPresetOrPrivate: boolean;
+        repoIndex: number;
       }
+
+      const seededEntries: SeededSheetEntry[] = [];
+
+      for (const trimmed of cleanSlugs) {
+        const existingPrivate = initialState.privateRepos.find(
+          (r) => r.id === trimmed || r.slug === trimmed
+        );
+        const existingPreset = PRESET_REPOS[trimmed];
+        const parsed = parseGitHubRepoUrl(trimmed);
+        const id = existingPrivate?.id ?? existingPreset?.id ?? parsed?.displaySlug ?? trimmed;
+
+        if (seenIds.has(id)) {
+          get().appendLog('info', `[canvas] ${id} is already linked on the canvas`);
+          continue;
+        }
+        seenIds.add(id);
+
+        const repoIndex = baseCount + seededEntries.length;
+        const nextAccent: RepoAccent = repoIndex % 2 === 0 ? 'primary' : 'secondary';
+        const seedRepo: RepoItem = existingPrivate
+          ? { ...existingPrivate, accent: nextAccent }
+          : existingPreset
+            ? { ...existingPreset, accent: nextAccent }
+            : createPlaceholderRepo(trimmed, nextAccent);
+
+        seededEntries.push({
+          input: trimmed,
+          seedRepo,
+          isPresetOrPrivate: Boolean(existingPreset || existingPrivate),
+          repoIndex,
+        });
+      }
+
+      if (seededEntries.length > 0) {
+        didSeedRepos = true;
+        graphSyncSeq += 1;
+        set((state) => {
+          const seedRepos = seededEntries.map((entry) => entry.seedRepo);
+          const existingLibraryIds = new Set(state.libraryRepos.map((r) => r.id));
+          const newLibraryRepos = seedRepos
+            .filter((r) => !existingLibraryIds.has(r.id))
+            .reverse();
+          const nextPositions = { ...state.nodePositions };
+          const newConnections: CanvasConnection[] = [];
+
+          for (const entry of seededEntries) {
+            nextPositions[entry.seedRepo.id] = {
+              x: 24,
+              y: 40 + entry.repoIndex * 128,
+            };
+            newConnections.push({
+              id: `edge-${entry.seedRepo.id}-to-master`,
+              source: entry.seedRepo.id,
+              target: 'stitched-frontend',
+              accent: entry.seedRepo.accent,
+            });
+          }
+
+          return {
+            workspaceRepos: [...state.workspaceRepos, ...seedRepos],
+            libraryRepos:
+              newLibraryRepos.length > 0
+                ? [...newLibraryRepos, ...state.libraryRepos]
+                : state.libraryRepos,
+            connections: [...state.connections, ...newConnections],
+            nodePositions: nextPositions,
+            hmrLatencyMs: 32 + Math.floor(Math.random() * 18),
+          };
+        });
+
+        await runWithConcurrency(seededEntries, SHEET_IMPORT_MAX_CONCURRENCY, async (entry) => {
+          const { input, seedRepo, isPresetOrPrivate } = entry;
+          get().appendLog('info', `[github] Inspecting ${seedRepo.owner}/${seedRepo.repo}...`);
+
+          try {
+            const liveRepo = await fetchGitHubRepo(input, {
+              accent: seedRepo.accent,
+              existing: seedRepo,
+              token: get().githubToken,
+            });
+
+            set((state) => ({
+              workspaceRepos: state.workspaceRepos.map((r) =>
+                r.id === seedRepo.id ? { ...liveRepo, id: seedRepo.id } : r
+              ),
+              libraryRepos: state.libraryRepos.map((r) =>
+                r.id === seedRepo.id ? { ...liveRepo, id: seedRepo.id } : r
+              ),
+            }));
+
+            get().appendLog(
+              'success',
+              `✓ Linked ${liveRepo.slug} · ${liveRepo.components.length} components from ${liveRepo.selectedBranch}`
+            );
+          } catch (err) {
+            const message = err instanceof Error ? err.message : 'GitHub fetch failed';
+            const rateLimited = /rate limit|403|429/i.test(message);
+            if (!isPresetOrPrivate) {
+              set((state) => ({
+                workspaceRepos: state.workspaceRepos.map((r) =>
+                  r.id === seedRepo.id
+                    ? {
+                        ...r,
+                        fetchStatus: 'error',
+                        fetchError: message,
+                        description: message,
+                        isRateLimited: rateLimited,
+                        statusNotice: rateLimited
+                          ? 'Rate limited — Connect GitHub'
+                          : 'No UI components found',
+                        components: [],
+                      }
+                    : r
+                ),
+                libraryRepos: state.libraryRepos.map((r) =>
+                  r.id === seedRepo.id
+                    ? {
+                        ...r,
+                        fetchStatus: 'error',
+                        fetchError: message,
+                        isRateLimited: rateLimited,
+                        statusNotice: rateLimited
+                          ? 'Rate limited — Connect GitHub'
+                          : 'No UI components found',
+                        components: [],
+                      }
+                    : r
+                ),
+              }));
+            }
+            get().appendLog('warning', `! ${message}`);
+          }
+        });
+      }
+    }
+
+    if (didSeedRepos || webUrls.length > 0) {
+      persistWorkspaceState(get);
     }
     await get().inventProduct();
   },
