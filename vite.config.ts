@@ -65,7 +65,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           // Stable vendor chunks improve long-term caching across deploys.
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'react-vendor': ['react', 'react-dom', 'react-router'],
           'state-vendor': ['zustand'],
         },
       },
