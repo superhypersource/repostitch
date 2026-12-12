@@ -230,6 +230,19 @@ export function createSeedState() {
   };
 }
 
+const DEFAULT_KEY_FLUSH_MS = 60_000;
+
+function resolveFlushIntervalMs(optionValue) {
+  const candidate = optionValue ?? process.env.REPOSTITCH_KEY_FLUSH_MS;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_KEY_FLUSH_MS;
+}
+
 /**
  * File-backed (or in-memory) database store with atomic disk writes.
  */
@@ -242,6 +255,9 @@ export class RepoStitchDb {
       options.filePath ||
       process.env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
+    this.flushIntervalMs = resolveFlushIntervalMs(options.flushIntervalMs);
+    this.dirty = false;
+    this._flushTimer = null;
     this.data = this.#load();
   }
 
@@ -266,8 +282,38 @@ export class RepoStitchDb {
     return seed;
   }
 
+  markDirty() {
+    if (this.inMemory) return;
+    this.dirty = true;
+    if (this._flushTimer) return;
+    this._flushTimer = setTimeout(() => {
+      this._flushTimer = null;
+      this.flush();
+    }, this.flushIntervalMs);
+    if (typeof this._flushTimer.unref === 'function') {
+      this._flushTimer.unref();
+    }
+  }
+
+  flush() {
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this.inMemory || !this.dirty || this.#txDepth > 0) return;
+    this.save();
+  }
+
   save() {
-    if (this.inMemory || this.#txDepth > 0) return;
+    if (this.#txDepth > 0) return;
+    if (this.inMemory) {
+      if (this._flushTimer) {
+        clearTimeout(this._flushTimer);
+        this._flushTimer = null;
+      }
+      this.dirty = false;
+      return;
+    }
     const dir = path.dirname(this.filePath);
     fs.mkdirSync(dir, { recursive: true });
     const tmpPath = `${this.filePath}.${process.pid}.tmp`;
@@ -284,6 +330,11 @@ export class RepoStitchDb {
       }
       throw err;
     }
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    this.dirty = false;
   }
 
   transaction(fn) {

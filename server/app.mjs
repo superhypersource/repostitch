@@ -162,15 +162,12 @@ function resolveAuth(headers, db) {
   if (!token) return null;
 
   if (token.startsWith('rsk_')) {
-    const apiKeyIdx = db.data.apiKeys.findIndex(
+    const apiKey = db.data.apiKeys.find(
       (k) => !k.revoked && verifyPasswordScrypt(token, k.tokenHash)
     );
-    if (apiKeyIdx === -1) return null;
-    const apiKey = db.transaction(() => {
-      const record = db.data.apiKeys[apiKeyIdx];
-      record.lastUsedAt = new Date().toISOString();
-      return record;
-    });
+    if (!apiKey) return null;
+    apiKey.lastUsedAt = new Date().toISOString();
+    db.markDirty();
     return {
       kind: 'apiKey',
       actor: `key:${apiKey.name}`,
@@ -1248,7 +1245,13 @@ async function dispatchApiRequestInner({ method, url, headers = {}, body = '' },
  * Create a Node HTTP request listener serving both /api/v1/* and (optionally) built static files.
  */
 export function createRequestListener(options = {}) {
-  const db = options.db || new RepoStitchDb({ inMemory: options.inMemory, filePath: options.filePath });
+  const db =
+    options.db ||
+    new RepoStitchDb({
+      inMemory: options.inMemory,
+      filePath: options.filePath,
+      flushIntervalMs: options.flushIntervalMs,
+    });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
