@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 describe('RepoStitchDb fail-fast loading, migrations, quarantine, and durable saves', () => {
-  it('seeds a new database file only when the target file does not exist and reloads persisted state', () => {
+  it('seeds a new database file only when the target file does not exist and reloads persisted state', async () => {
     const dir = makeTempDir();
     const filePath = path.join(dir, 'nested', 'repostitch.db.json');
     expect(fs.existsSync(filePath)).toBe(false);
@@ -58,6 +58,7 @@ describe('RepoStitchDb fail-fast loading, migrations, quarantine, and durable sa
       createdAt: new Date().toISOString(),
     });
     db.save();
+    await db.flush();
 
     const reloaded = new RepoStitchDb({ filePath });
     expect(reloaded.data.projects.some((p: { id: string }) => p.id === 'proj_custom')).toBe(true);
@@ -315,39 +316,82 @@ describe('RepoStitchDb fail-fast loading, migrations, quarantine, and durable sa
     expect(dbFromEnv.data.projects).toHaveLength(3);
   });
 
-  it('flushes temporary file descriptor with fsyncSync before renaming over the target file', () => {
+  it('flushes temporary file descriptors with fsync before renaming on sync and async writes', async () => {
     const dir = makeTempDir();
     const filePath = path.join(dir, 'repostitch.db.json');
-    const db = new RepoStitchDb({ filePath });
 
-    const callOrder: string[] = [];
+    // 1. Synchronous startup seed write: fsyncSync before renameSync
+    const syncCallOrder: string[] = [];
     const origFsync = fs.fsyncSync.bind(fs);
     const origRename = fs.renameSync.bind(fs);
 
     vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
-      callOrder.push('fsync');
+      syncCallOrder.push('fsync');
       return origFsync(fd);
     });
     vi.spyOn(fs, 'renameSync').mockImplementation((oldPath, newPath) => {
-      callOrder.push('rename');
+      syncCallOrder.push('rename');
       return origRename(oldPath, newPath);
     });
 
-    db.save();
+    const db = new RepoStitchDb({ filePath });
 
-    const firstFsyncIndex = callOrder.indexOf('fsync');
-    const renameIndex = callOrder.indexOf('rename');
+    const firstFsyncIndex = syncCallOrder.indexOf('fsync');
+    const renameIndex = syncCallOrder.indexOf('rename');
     expect(firstFsyncIndex).toBeGreaterThanOrEqual(0);
     expect(renameIndex).toBeGreaterThan(firstFsyncIndex);
 
-    // Ensure temp file is cleaned up and target file stays intact if fsync fails.
+    // Ensure sync temp file is cleaned up and target file stays intact if fsyncSync fails during seed.
     vi.restoreAllMocks();
-    const beforeFailure = fs.readFileSync(filePath, 'utf8');
+    const failedSeedPath = path.join(dir, 'failed-seed.db.json');
     vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {
       throw new Error('EIO: simulated disk flush failure');
     });
 
-    expect(() => db.save()).toThrow('simulated disk flush failure');
+    expect(() => new RepoStitchDb({ filePath: failedSeedPath })).toThrow('simulated disk flush failure');
+    expect(fs.existsSync(failedSeedPath)).toBe(false);
+    expect(fs.readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toHaveLength(0);
+
+    // 2. Async coalesced runtime write: handle.sync() before fs.promises.rename()
+    vi.restoreAllMocks();
+    const asyncCallOrder: string[] = [];
+    const origOpen = fs.promises.open.bind(fs.promises);
+    const origAsyncRename = fs.promises.rename.bind(fs.promises);
+
+    vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      const origHandleSync = handle.sync.bind(handle);
+      vi.spyOn(handle, 'sync').mockImplementation(async () => {
+        asyncCallOrder.push('sync');
+        return origHandleSync();
+      });
+      return handle;
+    });
+    vi.spyOn(fs.promises, 'rename').mockImplementation(async (oldPath, newPath) => {
+      asyncCallOrder.push('rename');
+      return origAsyncRename(oldPath, newPath);
+    });
+
+    db.save();
+    await db.flush();
+
+    expect(asyncCallOrder).toEqual(['sync', 'rename']);
+
+    // Ensure async temp file is cleaned up and target file stays intact if handle.sync() fails.
+    vi.restoreAllMocks();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const beforeFailure = fs.readFileSync(filePath, 'utf8');
+    vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      const handle = await origOpen(...args);
+      vi.spyOn(handle, 'sync').mockRejectedValue(new Error('EIO: simulated async flush failure'));
+      return handle;
+    });
+
+    db.save();
+    await db.flush();
+
+    expect(errorSpy).toHaveBeenCalled();
+    expect(db.dirty).toBe(true);
     expect(fs.readFileSync(filePath, 'utf8')).toBe(beforeFailure);
     expect(fs.readdirSync(dir).filter((name) => name.endsWith('.tmp'))).toHaveLength(0);
   });
