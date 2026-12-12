@@ -25,20 +25,23 @@ export function ContactPage() {
   const [teamSize, setTeamSize] = useState('1-10');
   const [message, setMessage] = useState(role ? `I'd like to apply for the ${role} role.` : '');
   const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const sendInquiry = async () => {
     if (!name.trim() || !email.trim() || !message.trim()) {
       setError('Please fill in your name, email and a short message.');
+      setSubmitError(null);
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setError('Enter a valid email address.');
+      setSubmitError(null);
       return;
     }
     setError(null);
+    setSubmitError(null);
     setSubmitting(true);
     try {
       const remote = await submitContactToBackend({
@@ -49,10 +52,25 @@ export function ContactPage() {
         intent,
         message: message.trim(),
       });
-      setSent(remote?.reference ?? `RS-${Date.now().toString(36).toUpperCase().slice(-6)}`);
+      if (!remote?.reference) {
+        setSubmitError('We could not deliver your message right now. Your details are still here — please try again.');
+        return;
+      }
+      setSent(remote.reference);
+    } catch (err) {
+      const friendly =
+        err instanceof Error && err.message && !/\bstack\b|ECONNREFUSED|TypeError/i.test(err.message)
+          ? err.message
+          : 'We could not deliver your message right now. Check your connection and try again.';
+      setSubmitError(friendly);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    await sendInquiry();
   };
 
   return (
@@ -115,7 +133,45 @@ export function ContactPage() {
                     className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30 placeholder-on-surface-muted resize-y"
                   />
                 </label>
-                {error && <p className="font-label text-label-md text-error">{error}</p>}
+                {error && <p role="alert" className="font-label text-label-md text-error">{error}</p>}
+                {submitError && (
+                  <div
+                    role="alert"
+                    className="rounded-md border border-error/50 bg-error/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="w-6 h-6 rounded-full bg-error/20 text-error flex items-center justify-center shrink-0 mt-0.5">
+                        <Icon name="alert" className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-label text-label-md text-on-surface">
+                          We couldn’t send your message
+                        </div>
+                        <p className="text-body-sm text-on-surface-muted mt-0.5">{submitError}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={submitting}
+                        onClick={() => void sendInquiry()}
+                        startIcon={<Icon name="refresh" className="w-3.5 h-3.5" />}
+                      >
+                        Retry
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => setSubmitError(null)}
+                        aria-label="Dismiss error"
+                        className="inline-flex items-center justify-center w-7 h-7 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors"
+                      >
+                        <Icon name="x" className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="submit" variant="primary" size="md" disabled={submitting} startIcon={<Icon name="mail" className="w-4 h-4" />}>
                     {submitting ? 'Sending…' : 'Send message'}

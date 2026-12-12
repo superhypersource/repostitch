@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   Dialog,
   Input,
   Mono,
@@ -49,7 +50,7 @@ export function DashboardPage() {
   const [reposInput, setReposInput] = useState('shadcn/ui, open-webui');
   const [presetId, setPresetId] = useState<DesignPresetId>('framer');
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingDeleteProject, setPendingDeleteProject] = useState<Project | null>(null);
 
   useEffect(() => {
     void checkBackendHealth().then((health) => {
@@ -157,35 +158,9 @@ export function DashboardPage() {
                   <div className="flex items-center justify-between">
                     <Mono className="tabular-nums">{relativeTime(project.updatedAt)}</Mono>
                     <div className="flex items-center gap-1.5">
-                      {confirmDeleteId === project.id ? (
-                        <>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            onClick={() => {
-                              deleteProject(project.id);
-                              setConfirmDeleteId(null);
-                            }}
-                          >
-                            Confirm
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            Cancel
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setConfirmDeleteId(project.id)}
-                        >
-                          Delete
-                        </Button>
-                      )}
+                      <Button variant="ghost" size="sm" onClick={() => setPendingDeleteProject(project)}>
+                        Delete
+                      </Button>
                       <Button variant="outline" size="sm" onClick={() => openProject(project)}>
                         Open
                       </Button>
@@ -333,6 +308,23 @@ export function DashboardPage() {
           </Mono>
         </div>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteProject)}
+        onClose={() => setPendingDeleteProject(null)}
+        onConfirm={() => {
+          if (!pendingDeleteProject) return;
+          deleteProject(pendingDeleteProject.id);
+          setPendingDeleteProject(null);
+        }}
+        title={pendingDeleteProject ? `Delete "${pendingDeleteProject.name}"?` : 'Delete project?'}
+        description={
+          pendingDeleteProject
+            ? `This permanently removes ${pendingDeleteProject.name} (${pendingDeleteProject.slug}) and its stitched repository configuration from ${org.name}. This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete project"
+      />
     </AppShell>
   );
 }

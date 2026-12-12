@@ -20,6 +20,7 @@ import {
   type DeployProvider,
   type DeployResult,
 } from '../../services/deployProvider';
+import { copyTextToClipboard } from '../../lib/clipboard';
 import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
@@ -104,6 +105,11 @@ export function ExportShareModal() {
   const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);
   const [liveDeployUrl, setLiveDeployUrl] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [clipboardFallback, setClipboardFallback] = useState<{
+    label: string;
+    text: string;
+    error: string;
+  } | null>(null);
   const [activeExportPanel, setActiveExportPanel] = useState<'none' | 'deploy' | 'github'>('none');
 
   // GitHub New Repo & Pull Request state
@@ -191,6 +197,8 @@ export function ExportShareModal() {
       setDeployError(null);
       setDeployStatusMessage(null);
       setFeedbackMessage(null);
+      setClipboardFallback(null);
+      setCopiedLink(false);
     }
   }, [isExportModalOpen, slugifiedTitle, buildShareableUrl, productBlueprint.productName, projectTitle, workspaceRepos]);
 
@@ -401,11 +409,18 @@ export function ExportShareModal() {
     if (!liveDeployUrl) {
       setGeneratedShareUrl(targetUrl);
     }
-    try {
-      await navigator.clipboard.writeText(targetUrl);
-    } catch {
-      // Fallback silent if clipboard blocked
+    const result = await copyTextToClipboard(targetUrl);
+    if (!result.ok) {
+      setCopiedLink(false);
+      setFeedbackMessage(null);
+      setClipboardFallback({
+        label: liveDeployUrl ? 'Live deployment URL' : 'Shareable workspace URL',
+        text: targetUrl,
+        error: result.error ?? 'Could not copy to clipboard. Copy the link below manually.',
+      });
+      return;
     }
+    setClipboardFallback(null);
     setCopiedLink(true);
     setFeedbackMessage(
       liveDeployUrl
@@ -450,11 +465,17 @@ export function ExportShareModal() {
     const sep = base.includes('?') ? '&' : '?';
     const embedSrc = `${base}${sep}embed=1${hashPart ? `#${hashPart}` : ''}`;
     const snippet = `<iframe src="${embedSrc}" width="100%" height="640" style="border:1px solid #27272A;border-radius:12px;" allow="cross-origin-isolated"></iframe>`;
-    try {
-      await navigator.clipboard.writeText(snippet);
-    } catch {
-      // ignore
+    const result = await copyTextToClipboard(snippet);
+    if (!result.ok) {
+      setFeedbackMessage(null);
+      setClipboardFallback({
+        label: 'Iframe embed snippet',
+        text: snippet,
+        error: result.error ?? 'Could not copy to clipboard. Copy the embed code below manually.',
+      });
+      return;
     }
+    setClipboardFallback(null);
     setFeedbackMessage('Iframe embed snippet copied');
   };
 
@@ -1374,6 +1395,42 @@ export function ExportShareModal() {
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+
+            {clipboardFallback && (
+              <div
+                role="alert"
+                className="p-3 rounded-md bg-error/10 border border-error/50 flex flex-col gap-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="font-label text-label-md text-on-surface">
+                      Copy failed — {clipboardFallback.label}
+                    </span>
+                    <span className="text-body-sm text-on-surface-muted">
+                      {clipboardFallback.error}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setClipboardFallback(null)}
+                    aria-label="Dismiss copy notice"
+                    className="inline-flex items-center justify-center w-6 h-6 rounded text-on-surface-muted hover:text-on-surface shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  rows={2}
+                  aria-label={`Manual copy: ${clipboardFallback.label}`}
+                  value={clipboardFallback.text}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full rounded bg-background border border-outline-strong px-2.5 py-1.5 font-mono text-mono-sm text-on-surface select-all focus:outline-none focus:border-primary resize-none"
+                />
               </div>
             )}
 

@@ -4,12 +4,16 @@ import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { GitHubRecoveryBanner } from '../workspace/GitHubRecoveryBanner';
 
 export function InspectorModal() {
   const {
     inspectedRepoId,
     workspaceRepos,
     githubToken,
+    githubNotice,
+    dismissGitHubNotice,
+    retryGitHubNotice,
     closeInspector,
     toggleComponentSelection,
     setRepoBranch,
@@ -22,6 +26,9 @@ export function InspectorModal() {
       inspectedRepoId: s.inspectedRepoId,
       workspaceRepos: s.workspaceRepos,
       githubToken: s.githubToken,
+      githubNotice: s.githubNotice,
+      dismissGitHubNotice: s.dismissGitHubNotice,
+      retryGitHubNotice: s.retryGitHubNotice,
       closeInspector: s.closeInspector,
       toggleComponentSelection: s.toggleComponentSelection,
       setRepoBranch: s.setRepoBranch,
@@ -222,6 +229,19 @@ export function InspectorModal() {
             </button>
           </div>
         </header>
+
+        {githubNotice && (
+          <GitHubRecoveryBanner
+            notice={githubNotice}
+            compact
+            onRetry={() => void retryGitHubNotice()}
+            onReconnect={() => {
+              closeInspector();
+              openGitHubModal();
+            }}
+            onDismiss={dismissGitHubNotice}
+          />
+        )}
 
         {/* Modal Body (2 Columns) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-outline overflow-y-auto">

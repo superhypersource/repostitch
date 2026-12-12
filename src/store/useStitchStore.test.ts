@@ -428,6 +428,80 @@ describe('useStitchStore lazy initialization', () => {
   });
 });
 
+describe('useStitchStore GitHub error recovery notices', () => {
+  it('records and retries branch-switch failures, private repo scope failures, and expired tokens', async () => {
+    vi.resetModules();
+
+    const actualGithub = await vi.importActual<typeof import('../services/github')>(
+      '../services/github'
+    );
+
+    const fetchGitHubRepoMock = vi.fn();
+    const validateGitHubTokenMock = vi.fn();
+    const fetchUserPrivateReposMock = vi.fn();
+
+    vi.doMock('../services/github', () => ({
+      ...actualGithub,
+      fetchGitHubRepo: fetchGitHubRepoMock,
+      validateGitHubToken: validateGitHubTokenMock,
+      fetchUserPrivateRepos: fetchUserPrivateReposMock,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const repo = isolatedStore.getState().workspaceRepos[0];
+      expect(repo).toBeDefined();
+
+      // 1. Branch switch failure sets a retryable branch-switch notice
+      fetchGitHubRepoMock.mockRejectedValueOnce(new Error('GitHub API rate limit exceeded (429)'));
+      await isolatedStore.getState().setRepoBranch(repo.id, 'canary');
+
+      const afterBranchFail = isolatedStore.getState();
+      expect(afterBranchFail.githubNotice).not.toBeNull();
+      expect(afterBranchFail.githubNotice?.kind).toBe('branch-switch');
+      expect(afterBranchFail.githubNotice?.canRetry).toBe(true);
+      expect(afterBranchFail.githubNotice?.canReconnect).toBe(true);
+
+      // Retrying clears the notice on success
+      fetchGitHubRepoMock.mockResolvedValueOnce({ ...repo, selectedBranch: 'canary' });
+      await isolatedStore.getState().retryGitHubNotice();
+      expect(isolatedStore.getState().githubNotice).toBeNull();
+
+      // 2. Private repo scope failure keeps user connected and sets private-repos notice
+      validateGitHubTokenMock.mockResolvedValueOnce({
+        login: 'octocat',
+        name: 'Octocat',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+        rateLimitRemaining: 4999,
+      });
+      fetchUserPrivateReposMock.mockRejectedValueOnce(new Error('403 Forbidden'));
+      await isolatedStore.getState().connectGitHubToken('ghp_valid_public_only');
+
+      const afterPrivateFail = isolatedStore.getState();
+      expect(afterPrivateFail.githubUser?.login).toBe('octocat');
+      expect(afterPrivateFail.githubNotice?.kind).toBe('private-repos');
+      expect(afterPrivateFail.githubNotice?.canRetry).toBe(true);
+      expect(afterPrivateFail.githubNotice?.canReconnect).toBe(true);
+
+      // Dismissing clears the notice
+      isolatedStore.getState().dismissGitHubNotice();
+      expect(isolatedStore.getState().githubNotice).toBeNull();
+
+      // 3. Stale token hydration clears stored token and sets token-expired notice
+      validateGitHubTokenMock.mockRejectedValueOnce(new Error('401 Unauthorized'));
+      await isolatedStore.getState().hydrateGitHubSession(true);
+
+      const afterExpired = isolatedStore.getState();
+      expect(afterExpired.githubToken).toBeNull();
+      expect(afterExpired.githubUser).toBeNull();
+      expect(afterExpired.githubNotice?.kind).toBe('token-expired');
+      expect(afterExpired.githubNotice?.canReconnect).toBe(true);
+    } finally {
+      vi.doUnmock('../services/github');
+    }
+  });
+});
+
 describe('useStitchStore snapshot generation parity', () => {
   it('produces identical v1 WorkspaceShareSnapshot payloads for local persistence and shareable URLs', () => {
     memory.clear();

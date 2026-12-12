@@ -107,6 +107,18 @@ export interface CanvasConnection {
   accent: RepoAccent;
 }
 
+export interface GitHubRecoveryNotice {
+  kind: 'branch-switch' | 'private-repos' | 'token-expired';
+  title: string;
+  message: string;
+  canRetry: boolean;
+  canReconnect: boolean;
+  retryContext?: {
+    repoId?: string;
+    branch?: string;
+  };
+}
+
 export interface CanvasSnapshot {
   workspaceRepos: RepoItem[];
   connections: CanvasConnection[];
@@ -182,6 +194,7 @@ interface StitchState {
   isBriefModalOpen: boolean;
   githubToken: string | null;
   githubUser: GitHubUser | null;
+  githubNotice: GitHubRecoveryNotice | null;
   geminiApiKey: string | null;
   openRouterApiKey: string | null;
   llmProvider: LlmProviderId;
@@ -282,7 +295,9 @@ interface StitchState {
   }) => void;
   connectGitHubToken: (token: string) => Promise<void>;
   disconnectGitHub: () => void;
-  hydrateGitHubSession: () => Promise<void>;
+  hydrateGitHubSession: (force?: boolean) => Promise<void>;
+  dismissGitHubNotice: () => void;
+  retryGitHubNotice: () => Promise<void>;
   setViewMode: (mode: ViewMode) => void;
   setPreviewMode: (mode: PreviewMode) => void;
   setSurfaceMode: (mode: SurfaceMode) => void;
@@ -700,6 +715,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   isBriefModalOpen: false,
   githubToken: getStoredGitHubToken(),
   githubUser: null,
+  githubNotice: null,
   geminiApiKey: getStoredGeminiKey(),
   openRouterApiKey: getStoredOpenRouterKey(),
   llmProvider: getStoredLlmProvider(),
@@ -1426,13 +1442,33 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         workspaceRepos: state.workspaceRepos.map((r) =>
           r.id === repoId ? { ...updated, id: repoId } : r
         ),
+        githubNotice: state.githubNotice?.kind === 'branch-switch' ? null : state.githubNotice,
       }));
       get().appendLog(
         'success',
         `✓ Synced ${updated.components.length} components from ${target.slug}@${branch}`
       );
-    } catch {
-      // Keep local branch switch if GitHub API is rate-limited
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isRateLimit = /rate limit|429/i.test(rawMsg);
+      const isAuth = /401|403|token|unauthorized|forbidden/i.test(rawMsg);
+      const message = isRateLimit
+        ? `Could not load branch "${branch}" for ${target.slug} because GitHub's request limit was reached. Retry shortly or connect a GitHub token for a higher limit.`
+        : isAuth
+          ? `Could not access branch "${branch}" for ${target.slug}. Your GitHub token may have expired or lack permission.`
+          : `Could not load branch "${branch}" for ${target.slug}. Check your connection and try again.`;
+
+      set({
+        githubNotice: {
+          kind: 'branch-switch',
+          title: `Branch sync failed for ${target.slug}`,
+          message,
+          canRetry: true,
+          canReconnect: true,
+          retryContext: { repoId, branch },
+        },
+      });
+      get().appendLog('warning', `! ${message}`);
     }
   },
 
@@ -2399,19 +2435,31 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   connectGitHubToken: async (token) => {
-    const user = await validateGitHubToken(token);
-    setStoredGitHubToken(token);
-    set({ githubToken: token.trim(), githubUser: user });
+    const trimmed = token.trim();
+    const user = await validateGitHubToken(trimmed);
+    setStoredGitHubToken(trimmed);
+    set({ githubToken: trimmed, githubUser: user, githubNotice: null });
     get().appendLog(
       'success',
       `✓ Connected GitHub as @${user.login} (${user.rateLimitRemaining ?? '5000'} API req remaining)`
     );
     try {
-      const privates = await fetchUserPrivateRepos(token.trim());
-      set({ privateRepos: privates });
+      const privates = await fetchUserPrivateRepos(trimmed);
+      set({ privateRepos: privates, githubNotice: null });
       get().appendLog('info', `[github] Indexed ${privates.length} private repositories`);
     } catch {
-      // Token may only have public_repo scope; keep connected cleanly
+      const message = `Connected as @${user.login}, but private repositories could not be loaded. Make sure your token includes the "repo" scope, or reconnect with an updated token.`;
+      set({
+        privateRepos: [],
+        githubNotice: {
+          kind: 'private-repos',
+          title: 'Private repositories unavailable',
+          message,
+          canRetry: true,
+          canReconnect: true,
+        },
+      });
+      get().appendLog('warning', `! ${message}`);
     }
 
     const erroredRepos = get().workspaceRepos.filter(
@@ -2428,25 +2476,97 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       githubToken: null,
       githubUser: null,
       privateRepos: [],
+      githubNotice: null,
     });
     get().appendLog('info', '[github] Disconnected Personal Access Token');
   },
 
-  hydrateGitHubSession: async () => {
-    if (sessionHydrated) return;
+  hydrateGitHubSession: async (force = false) => {
+    if (sessionHydrated && !force) return;
     sessionHydrated = true;
     const token = get().githubToken;
     if (!token) return;
     try {
       const user = await validateGitHubToken(token);
-      set({ githubUser: user });
-      const privates = await fetchUserPrivateRepos(token);
-      set({ privateRepos: privates });
+      set({ githubUser: user, githubNotice: null });
+      try {
+        const privates = await fetchUserPrivateRepos(token);
+        set({ privateRepos: privates });
+      } catch {
+        const message = `Signed in as @${user.login}, but private repositories could not be loaded. Check your token's "repo" scope or retry.`;
+        set({
+          privateRepos: [],
+          githubNotice: {
+            kind: 'private-repos',
+            title: 'Private repositories unavailable',
+            message,
+            canRetry: true,
+            canReconnect: true,
+          },
+        });
+        get().appendLog('warning', `! ${message}`);
+      }
     } catch {
-      // Stale token; clear silently
       setStoredGitHubToken(null);
-      set({ githubToken: null, githubUser: null });
+      const message =
+        'Your saved GitHub token expired or is no longer valid. Reconnect GitHub to browse private repositories and use higher rate limits.';
+      set({
+        githubToken: null,
+        githubUser: null,
+        privateRepos: [],
+        githubNotice: {
+          kind: 'token-expired',
+          title: 'GitHub session expired',
+          message,
+          canRetry: false,
+          canReconnect: true,
+        },
+      });
+      get().appendLog('warning', `! ${message}`);
     }
+  },
+
+  dismissGitHubNotice: () => set({ githubNotice: null }),
+
+  retryGitHubNotice: async () => {
+    const notice = get().githubNotice;
+    if (!notice) return;
+
+    if (notice.kind === 'branch-switch' && notice.retryContext?.repoId && notice.retryContext?.branch) {
+      await get().setRepoBranch(notice.retryContext.repoId, notice.retryContext.branch);
+      return;
+    }
+
+    if (notice.kind === 'private-repos') {
+      const token = get().githubToken;
+      if (!token) {
+        get().openGitHubModal();
+        return;
+      }
+      try {
+        const privates = await fetchUserPrivateRepos(token);
+        set({ privateRepos: privates, githubNotice: null });
+        get().appendLog('info', `[github] Indexed ${privates.length} private repositories`);
+      } catch {
+        const login = get().githubUser?.login;
+        const message = login
+          ? `Still unable to load private repositories for @${login}. Confirm your token has the "repo" scope or reconnect GitHub.`
+          : 'Still unable to load private repositories. Confirm your token has the "repo" scope or reconnect GitHub.';
+        set({
+          githubNotice: {
+            kind: 'private-repos',
+            title: 'Private repositories unavailable',
+            message,
+            canRetry: true,
+            canReconnect: true,
+          },
+        });
+        get().appendLog('warning', `! ${message}`);
+      }
+      return;
+    }
+
+    get().openGitHubModal();
   },
 
   setViewMode: (viewMode) => set({ viewMode }),

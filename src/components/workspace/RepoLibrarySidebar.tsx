@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { InteractiveCard } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
+import { ConfirmDialog } from '../../design-system';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
 
 const TRENDING_REPOS: RepoItem[] = [
@@ -59,7 +60,7 @@ export function RepoLibrarySidebar() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
-  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const filteredRepos = useMemo(() => {
     const sourceList =
@@ -309,42 +310,18 @@ export function RepoLibrarySidebar() {
             </span>
           </button>
 
-          {confirmClearAll && workspaceRepos.length > 0 ? (
-            <div className="inline-flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  clearCanvasRepos();
-                  setConfirmClearAll(false);
-                }}
-                title="Confirm clearing all repository nodes from canvas"
-                className="flex-1 inline-flex items-center justify-center px-1.5 py-1.5 rounded bg-error/15 text-error border border-error/60 font-mono text-[11px] hover:bg-error/25 transition-colors"
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClearAll(false)}
-                title="Cancel clear all"
-                className="inline-flex items-center justify-center px-1.5 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-on-surface transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={workspaceRepos.length === 0}
-              onClick={() => setConfirmClearAll(true)}
-              title="Clear all repository nodes from canvas"
-              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
-            >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                delete_sweep
-              </span>
-              <span className="truncate">Clear All</span>
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={workspaceRepos.length === 0}
+            onClick={() => setConfirmClearOpen(true)}
+            title="Clear all repository nodes from canvas"
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
+          >
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              delete_sweep
+            </span>
+            <span className="truncate">Clear All</span>
+          </button>
         </div>
 
         <button
@@ -370,6 +347,18 @@ export function RepoLibrarySidebar() {
           <span>{importing ? 'Importing...' : 'Import from GitHub'}</span>
         </button>
       </div>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        onClose={() => setConfirmClearOpen(false)}
+        onConfirm={() => {
+          clearCanvasRepos();
+          setConfirmClearOpen(false);
+        }}
+        title="Clear all canvas repositories?"
+        description={`This removes all ${workspaceRepos.length} repository ${workspaceRepos.length === 1 ? 'node' : 'nodes'} and their connections from your current canvas. You can re-import repositories later, but unsaved layout changes will be lost.`}
+        confirmLabel="Clear canvas"
+      />
     </aside>
   );
 }
