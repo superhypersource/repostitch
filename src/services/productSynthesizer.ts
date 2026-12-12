@@ -14,12 +14,22 @@ import { buildDesignContract } from './designPresets';
 import { fetchRepoContextForSynthesis } from './github';
 import {
   callLlmCompletion,
+  formatProviderModelBadge,
+  getActiveModelLabel,
   getStoredGeminiKey,
   getStoredLlmConfig,
   hasActiveLlmKey,
   setStoredGeminiKey,
   type LlmConfig,
+  type LlmMessage,
+  type LlmProviderId,
 } from './llmProvider';
+import {
+  DEFAULT_LOOP_TIMEOUT_MS,
+  DEFAULT_MAX_ITERATIONS,
+  evaluateBlueprintRubric,
+  runBoundedRecursiveRefinement,
+} from './recursiveRefinementEngine';
 import {
   buildCombinedArchitectureDossierSummary,
   buildFourZoneArchitecture,
@@ -468,18 +478,97 @@ export function buildLocalBlueprint(
   };
 }
 
+function parseBlueprintJsonResponse(
+  rawText: string,
+  fallback: ProductBlueprint,
+  localLiveArch: LiveProjectArchitecture,
+  provider: LlmProviderId,
+  model: string
+): ProductBlueprint | null {
+  try {
+    const cleanedJson = rawText
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+
+    const parsed = JSON.parse(cleanedJson) as Omit<
+      ProductBlueprint,
+      'synthesizedBy' | 'synthesizedModel' | 'generatedAt'
+    >;
+
+    return {
+      productName: parsed.productName || fallback.productName,
+      tagline: parsed.tagline || fallback.tagline,
+      targetAudience: parsed.targetAudience || fallback.targetAudience,
+      coreProblemSolved: parsed.coreProblemSolved || fallback.coreProblemSolved,
+      repoRoleMap:
+        Array.isArray(parsed.repoRoleMap) && parsed.repoRoleMap.length > 0
+          ? parsed.repoRoleMap
+          : fallback.repoRoleMap,
+      liveProjectArchitecture: {
+        ...localLiveArch,
+        ...(parsed.liveProjectArchitecture || {}),
+        fileTree:
+          Array.isArray(parsed.liveProjectArchitecture?.fileTree) &&
+          parsed.liveProjectArchitecture.fileTree.length > 0
+            ? parsed.liveProjectArchitecture.fileTree
+            : localLiveArch.fileTree,
+        wiringFlows:
+          Array.isArray(parsed.liveProjectArchitecture?.wiringFlows) &&
+          parsed.liveProjectArchitecture.wiringFlows.length > 0
+            ? parsed.liveProjectArchitecture.wiringFlows
+            : localLiveArch.wiringFlows,
+        dependencies:
+          Array.isArray(parsed.liveProjectArchitecture?.dependencies) &&
+          parsed.liveProjectArchitecture.dependencies.length > 0
+            ? parsed.liveProjectArchitecture.dependencies
+            : localLiveArch.dependencies,
+        envChecklist:
+          Array.isArray(parsed.liveProjectArchitecture?.envChecklist) &&
+          parsed.liveProjectArchitecture.envChecklist.length > 0
+            ? parsed.liveProjectArchitecture.envChecklist
+            : localLiveArch.envChecklist,
+        shippingSteps:
+          Array.isArray(parsed.liveProjectArchitecture?.shippingSteps) &&
+          parsed.liveProjectArchitecture.shippingSteps.length > 0
+            ? parsed.liveProjectArchitecture.shippingSteps
+            : localLiveArch.shippingSteps,
+      },
+      landing: {
+        ...fallback.landing,
+        ...(parsed.landing || {}),
+      },
+      dashboard: {
+        ...fallback.dashboard,
+        ...(parsed.dashboard || {}),
+      },
+      mobile: {
+        ...fallback.mobile,
+        ...(parsed.mobile || {}),
+      },
+      onboarding: parsed.onboarding || fallback.onboarding,
+      pricing: parsed.pricing || fallback.pricing,
+      synthesizedBy: provider,
+      synthesizedModel: model,
+      generatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Tom & Jerry Retaker Audit Pass:
- * Verifies every stitched repo is represented across Landing, Dashboard, and Mobile,
- * checks for placeholder/empty text, and automatically repairs any structural gaps.
+ * Deterministic safety patch used if the bounded recursive LLM repair loop
+ * cannot run (no API key / provider failure) or stops with remaining defects.
  */
-function runTomJerryBlueprintRetake(
+function applyDeterministicBlueprintPatch(
   blueprint: ProductBlueprint,
   contexts: RepoEnrichedContext[]
-): { blueprint: ProductBlueprint; retakeCount: number; improvements: string[] } {
+): { candidate: ProductBlueprint; notes: string[] } {
   const improvements: string[] = [];
   const next: ProductBlueprint = {
     ...blueprint,
+    repoRoleMap: [...(blueprint.repoRoleMap || [])],
     landing: {
       ...blueprint.landing,
       features: [...(blueprint.landing.features || [])],
@@ -499,9 +588,22 @@ function runTomJerryBlueprintRetake(
     },
   };
 
-  // 1. Ensure every stitched repo has a Landing feature & Dashboard module
+  // 1. Ensure every stitched repo has a role mapping, Landing feature & Dashboard module
   for (let i = 0; i < contexts.length; i++) {
     const ctx = contexts[i];
+    const hasRole = next.repoRoleMap.some(
+      (r) => r.slug.toLowerCase() === ctx.slug.toLowerCase()
+    );
+    if (!hasRole) {
+      const inferred = inferRepoRole(ctx, i);
+      next.repoRoleMap.push({
+        slug: ctx.slug,
+        role: inferred.role,
+        contribution: ctx.description || inferred.contribution,
+      });
+      improvements.push(`Deterministic Guard: Added missing repoRoleMap entry for ${ctx.slug}`);
+    }
+
     const hasFeature = next.landing.features.some(
       (f) => f.sourceRepo.toLowerCase() === ctx.slug.toLowerCase()
     );
@@ -512,7 +614,7 @@ function runTomJerryBlueprintRetake(
         description: ctx.description || inferred.contribution,
         sourceRepo: ctx.slug,
       });
-      improvements.push(`Tom Retake: Added missing ${ctx.framework} capability feature for ${ctx.slug}`);
+      improvements.push(`Deterministic Guard: Added missing ${ctx.framework} capability feature for ${ctx.slug}`);
     }
 
     const hasDashMod = next.dashboard.modules.some(
@@ -526,14 +628,14 @@ function runTomJerryBlueprintRetake(
         summary: ctx.description || inferred.contribution,
         metric: `${ctx.selectedComponents.length || 1} active`,
       });
-      improvements.push(`Jerry Retake: Wired missing ${ctx.architectureLayer} dashboard module for ${ctx.slug}`);
+      improvements.push(`Deterministic Guard: Wired missing ${ctx.architectureLayer} dashboard module for ${ctx.slug}`);
     }
   }
 
   // 2. Ensure mobile has 4 bottom tabs and non-empty cards
   if (next.mobile.tabs.length < 4) {
     next.mobile.tabs = ['Home', 'Workspace', 'Activity', 'Profile'];
-    improvements.push('Jerry Retake: Restored 4-tab mobile navigation contract');
+    improvements.push('Deterministic Guard: Restored 4-tab mobile navigation contract');
   }
   if (next.mobile.cards.length === 0 && contexts.length > 0) {
     next.mobile.cards = contexts.slice(0, 4).map((ctx, idx) => ({
@@ -542,19 +644,31 @@ function runTomJerryBlueprintRetake(
       badge: ctx.framework,
       repoSlug: ctx.slug,
     }));
-    improvements.push('Tom Retake: Populated mobile cards from stitched repository stack');
+    improvements.push('Deterministic Guard: Populated mobile cards from stitched repository stack');
   }
 
-  // 3. Reject generic lorem ipsum if Gemini leaked any
-  if (/lorem ipsum|placeholder/i.test(next.landing.heroSubheadline)) {
+  // 3. Reject generic lorem ipsum / placeholder copy
+  const placeholderRegex = /\b(lorem ipsum|dolor sit amet|placeholder text|todo:)\b/i;
+  if (placeholderRegex.test(next.landing.heroSubheadline)) {
     next.landing.heroSubheadline = next.coreProblemSolved || next.tagline;
-    improvements.push('Tom Retake: Replaced placeholder hero copy with real repository value prop');
+    improvements.push('Deterministic Guard: Replaced placeholder hero copy with real repository value prop');
   }
+  if (placeholderRegex.test(next.tagline)) {
+    next.tagline = `Unified workspace combining ${contexts.map((c) => c.slug).join(' + ')}`;
+    improvements.push('Deterministic Guard: Replaced placeholder tagline');
+  }
+  next.landing.features = next.landing.features.map((f) =>
+    placeholderRegex.test(`${f.title} ${f.description}`)
+      ? {
+          ...f,
+          description: `Production capability powered by ${f.sourceRepo || 'stitched modules'}.`,
+        }
+      : f
+  );
 
   return {
-    blueprint: next,
-    retakeCount: improvements.length,
-    improvements,
+    candidate: next,
+    notes: improvements,
   };
 }
 
@@ -568,6 +682,9 @@ export async function synthesizeProductBlueprint(params: {
   llmConfig?: LlmConfig;
   productBrief?: ProductScreenBrief;
   onSwarmStep?: (entry: SwarmStepEntry) => void;
+  signal?: AbortSignal;
+  maxIterations?: number;
+  timeoutMs?: number;
 }): Promise<ProductBlueprint> {
   const {
     projectTitle,
@@ -579,6 +696,9 @@ export async function synthesizeProductBlueprint(params: {
     llmConfig,
     productBrief,
     onSwarmStep,
+    signal,
+    maxIterations = DEFAULT_MAX_ITERATIONS,
+    timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
   } = params;
 
   const resolvedConfig: LlmConfig = llmConfig ?? {
@@ -669,14 +789,19 @@ export async function synthesizeProductBlueprint(params: {
     liveProjectArchitecture: localLiveArch,
   };
   let synthesisError: string | undefined;
+  const initialMessages: LlmMessage[] = [];
+  const hasLlm = hasActiveLlmKey(resolvedConfig);
 
-  if (hasActiveLlmKey(resolvedConfig)) {
+  if (hasLlm && !signal?.aborted) {
     try {
       const briefSection = productBrief
         ? `\nUser Product & Screen Brief:\n- Product Goal: ${productBrief.productGoal}\n- Target Audience: ${productBrief.targetAudience}\n- Requested Screens: ${productBrief.selectedScreens.join(', ')}\n- Extra Guidance: ${productBrief.additionalNotes || 'None'}\n`
         : '';
 
-      const prompt = `You are a Principal Product & Frontend Architect in a Goal-Retaker Swarm. Given these stitched GitHub repositories, the User Product Brief, and the OpenDesign Contract, invent a cohesive, realistic software product across multiple screens AND define its concrete live-project architecture (file tree, repo-to-role wiring, and shipping checklist).
+      const systemPrompt =
+        'You are a Principal Product & Frontend Architect in a Goal-Retaker Swarm. Always return ONLY valid JSON matching the requested schema with 100% repository coverage and zero placeholder copy.';
+
+      const prompt = `Given these stitched GitHub repositories, the User Product Brief, and the OpenDesign Contract, invent a cohesive, realistic software product across multiple screens AND define its concrete live-project architecture (file tree, repo-to-role wiring, and shipping checklist).
 ${briefSection}
 OpenDesign Contract:
 ${JSON.stringify(contract, null, 2)}
@@ -736,80 +861,32 @@ Return ONLY valid JSON matching this exact schema:
   }
 }`;
 
+      initialMessages.push(
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: prompt }
+      );
+
       const completion = await callLlmCompletion({
         config: resolvedConfig,
-        prompt,
+        messages: initialMessages,
         jsonMode: true,
         temperature: 0.7,
+        signal,
+        timeoutMs: Math.min(timeoutMs, 45_000),
       });
 
-      const cleanedJson = completion.text
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-
-      const parsed = JSON.parse(cleanedJson) as Omit<
-        ProductBlueprint,
-        'synthesizedBy' | 'synthesizedModel' | 'generatedAt'
-      >;
-      const fallback = draftBlueprint;
-
-      draftBlueprint = {
-        productName: parsed.productName || fallback.productName,
-        tagline: parsed.tagline || fallback.tagline,
-        targetAudience: parsed.targetAudience || fallback.targetAudience,
-        coreProblemSolved: parsed.coreProblemSolved || fallback.coreProblemSolved,
-        repoRoleMap:
-          Array.isArray(parsed.repoRoleMap) && parsed.repoRoleMap.length > 0
-            ? parsed.repoRoleMap
-            : fallback.repoRoleMap,
-        liveProjectArchitecture: {
-          ...localLiveArch,
-          ...(parsed.liveProjectArchitecture || {}),
-          fileTree:
-            Array.isArray(parsed.liveProjectArchitecture?.fileTree) &&
-            parsed.liveProjectArchitecture.fileTree.length > 0
-              ? parsed.liveProjectArchitecture.fileTree
-              : localLiveArch.fileTree,
-          wiringFlows:
-            Array.isArray(parsed.liveProjectArchitecture?.wiringFlows) &&
-            parsed.liveProjectArchitecture.wiringFlows.length > 0
-              ? parsed.liveProjectArchitecture.wiringFlows
-              : localLiveArch.wiringFlows,
-          dependencies:
-            Array.isArray(parsed.liveProjectArchitecture?.dependencies) &&
-            parsed.liveProjectArchitecture.dependencies.length > 0
-              ? parsed.liveProjectArchitecture.dependencies
-              : localLiveArch.dependencies,
-          envChecklist:
-            Array.isArray(parsed.liveProjectArchitecture?.envChecklist) &&
-            parsed.liveProjectArchitecture.envChecklist.length > 0
-              ? parsed.liveProjectArchitecture.envChecklist
-              : localLiveArch.envChecklist,
-          shippingSteps:
-            Array.isArray(parsed.liveProjectArchitecture?.shippingSteps) &&
-            parsed.liveProjectArchitecture.shippingSteps.length > 0
-              ? parsed.liveProjectArchitecture.shippingSteps
-              : localLiveArch.shippingSteps,
-        },
-        landing: {
-          ...fallback.landing,
-          ...(parsed.landing || {}),
-        },
-        dashboard: {
-          ...fallback.dashboard,
-          ...(parsed.dashboard || {}),
-        },
-        mobile: {
-          ...fallback.mobile,
-          ...(parsed.mobile || {}),
-        },
-        onboarding: parsed.onboarding || fallback.onboarding,
-        pricing: parsed.pricing || fallback.pricing,
-        synthesizedBy: completion.provider,
-        synthesizedModel: completion.model,
-        generatedAt: new Date().toISOString(),
-      };
+      const parsed = parseBlueprintJsonResponse(
+        completion.text,
+        draftBlueprint,
+        localLiveArch,
+        completion.provider,
+        completion.model
+      );
+      if (!parsed) {
+        throw new Error('LLM returned invalid blueprint JSON');
+      }
+      draftBlueprint = parsed;
+      initialMessages.push({ role: 'assistant', content: completion.text });
     } catch (err) {
       synthesisError = err instanceof Error ? err.message : 'LLM synthesis request failed';
     }
@@ -822,32 +899,76 @@ Return ONLY valid JSON matching this exact schema:
     synthesisError
       ? `LLM call failed (${synthesisError}) — used Local Project Architect for "${draftBlueprint.productName}"`
       : `Synthesized "${draftBlueprint.productName}" (${
-          draftBlueprint.synthesizedBy === 'openrouter'
-            ? `OpenRouter · ${draftBlueprint.synthesizedModel || resolvedConfig.openRouterModel}`
-            : draftBlueprint.synthesizedBy === 'gemini'
-              ? 'Gemini 2.5 Flash'
-              : 'Local Engine'
+          draftBlueprint.synthesizedBy !== 'local'
+            ? formatProviderModelBadge(
+                draftBlueprint.synthesizedBy,
+                draftBlueprint.synthesizedModel || getActiveModelLabel(resolvedConfig)
+              )
+            : 'Local Engine'
         })`
   );
 
-  // STAGE 4: TOM & JERRY RETAIKER QUALITY PASS
-  const audited = runTomJerryBlueprintRetake(draftBlueprint, contexts);
-  recordStep(
-    'retaker',
-    'Tom/Jerry Retaker',
-    audited.retakeCount > 0 ? 'retake' : 'done',
-    audited.retakeCount > 0
-      ? `Completed ${audited.retakeCount} retake ${audited.retakeCount === 1 ? 'fix' : 'fixes'}: ${audited.improvements[0]}`
-      : 'Quality check passed (100% repo coverage, 0 placeholders)'
-  );
+  // STAGE 4: BOUNDED RECURSIVE EVALUATION & REPAIR PASS
+  const fallbackSnapshot = draftBlueprint;
+  const loopResult = await runBoundedRecursiveRefinement<ProductBlueprint>({
+    initialCandidate: draftBlueprint,
+    maxIterations,
+    timeoutMs,
+    signal,
+    agentName: 'Tom/Jerry Retaker',
+    initialMessages,
+    evaluate: (bp) => evaluateBlueprintRubric(bp, contexts),
+    repairWithLlm:
+      hasLlm && !synthesisError
+        ? async ({ messages, signal: iterSignal, remainingTimeoutMs }) => {
+            const completion = await callLlmCompletion({
+              config: resolvedConfig,
+              messages: [
+                ...messages,
+                {
+                  role: 'user',
+                  content:
+                    'Return ONLY the complete corrected blueprint JSON with all blocking findings resolved.',
+                },
+              ],
+              jsonMode: true,
+              temperature: 0.45,
+              signal: iterSignal,
+              timeoutMs: Math.min(remainingTimeoutMs, 35_000),
+            });
+            const repaired = parseBlueprintJsonResponse(
+              completion.text,
+              fallbackSnapshot,
+              localLiveArch,
+              completion.provider,
+              completion.model
+            );
+            if (!repaired) return null;
+            return {
+              candidate: repaired,
+              assistantMessage: completion.text,
+              provider: completion.provider,
+              model: completion.model,
+            };
+          }
+        : undefined,
+    deterministicPatch: (bp) => applyDeterministicBlueprintPatch(bp, contexts),
+    onSwarmStep: (entry) => {
+      swarmLog.push(entry);
+      onSwarmStep?.(entry);
+    },
+  });
 
   return {
-    ...audited.blueprint,
-    synthesisError,
+    ...loopResult.candidate,
+    synthesisError: synthesisError ?? loopResult.fallbackReason,
     fourZoneArchitecture,
     combinedDossierSummary,
-    retakeCount: audited.retakeCount,
-    retakeImprovements: audited.improvements,
+    retakeCount: loopResult.retakeNotes.length,
+    retakeImprovements: loopResult.retakeNotes,
     swarmLog,
+    stopReason: loopResult.stopReason,
+    iterationsRun: loopResult.iterationsRun,
+    defectScore: loopResult.report.score,
   };
 }

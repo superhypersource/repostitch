@@ -111,10 +111,10 @@ export function StitchCanvasInner() {
     [connections]
   );
 
-  const onNodesChange = useCallback<OnNodesChange<StitchFlowNode>>(
+  const onNodesChange: OnNodesChange<StitchFlowNode> = useCallback(
     (changes) => {
-      for (const change of changes) {
-        if (change.type === 'position' && change.position) {
+      for (const change of changes.getByType('position')) {
+        if (change.position) {
           updateNodePosition(change.id, change.position);
         }
       }
@@ -122,12 +122,10 @@ export function StitchCanvasInner() {
     [updateNodePosition]
   );
 
-  const onEdgesChange = useCallback<OnEdgesChange<GlowingFlowEdge>>(
+  const onEdgesChange: OnEdgesChange<GlowingFlowEdge> = useCallback(
     (changes) => {
-      for (const change of changes) {
-        if (change.type === 'remove') {
-          removeConnection(change.id);
-        }
+      for (const change of changes.getByType('remove')) {
+        removeConnection(change.id);
       }
     },
     [removeConnection]
