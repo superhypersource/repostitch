@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Badge, StatusDot } from './Badge';
 import { Button } from './Button';
-import { CardDescription, CardTitle } from './Card';
+import { Card, CardDescription, CardTitle } from './Card';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
 
@@ -134,6 +135,61 @@ describe('Design system primitives', () => {
 
       expect(repoHtml).not.toContain('aria-pressed');
       expect(actionHtml).not.toContain('aria-pressed');
+    });
+  });
+
+  describe('Semantic shadow and motion tokens', () => {
+    it('emits semantic shadow-* and duration-state-change classes without arbitrary shadow-[ or duration-[150ms]', () => {
+      const buttonHtml = renderToStaticMarkup(<Button variant="primary">Launch</Button>);
+      const elevatedCardHtml = renderToStaticMarkup(<Card variant="elevated">Elevated</Card>);
+      const interactiveCardHtml = renderToStaticMarkup(<Card variant="interactive">Interactive</Card>);
+      const previewCardHtml = renderToStaticMarkup(<Card variant="preview">Preview</Card>);
+      const badgeDotHtml = renderToStaticMarkup(<Badge variant="dot" tone="secondary">Live</Badge>);
+      const statusDotHtml = renderToStaticMarkup(<StatusDot tone="secondary" label="Live" />);
+      const activeChipHtml = renderToStaticMarkup(
+        <Chip variant="filter" active onClick={() => {}}>
+          Framer Kinetic
+        </Chip>
+      );
+      const dialogHtml = renderToStaticMarkup(
+        <Dialog open onClose={() => {}} title="Dialog">
+          Body
+        </Dialog>
+      );
+
+      expect(buttonHtml).toContain('shadow-glow-primary');
+      expect(buttonHtml).toContain('duration-state-change');
+      expect(buttonHtml).toContain('ease-state-change');
+
+      expect(elevatedCardHtml).toContain('shadow-card');
+      expect(elevatedCardHtml).toContain('duration-state-change');
+      expect(elevatedCardHtml).toContain('ease-state-change');
+
+      expect(interactiveCardHtml).toContain('hover:shadow-card-hover');
+      expect(previewCardHtml).toContain('shadow-dialog');
+
+      expect(badgeDotHtml).toContain('shadow-glow-accent');
+      expect(statusDotHtml).toContain('shadow-glow-accent');
+
+      expect(activeChipHtml).toContain('shadow-card-hover');
+      expect(activeChipHtml).toContain('duration-state-change');
+      expect(activeChipHtml).toContain('ease-state-change');
+
+      expect(dialogHtml).toContain('shadow-dialog');
+
+      for (const html of [
+        buttonHtml,
+        elevatedCardHtml,
+        interactiveCardHtml,
+        previewCardHtml,
+        badgeDotHtml,
+        statusDotHtml,
+        activeChipHtml,
+        dialogHtml,
+      ]) {
+        expect(html).not.toContain('shadow-[');
+        expect(html).not.toContain('duration-[150ms]');
+      }
     });
   });
 });

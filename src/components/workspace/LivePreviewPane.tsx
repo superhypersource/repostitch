@@ -367,7 +367,7 @@ export function LivePreviewPane() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setPreviewMode(m.key)}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-mono-sm truncate transition-colors duration-state-change ease-state-change ${
                   active
                     ? 'bg-surface-elevated text-on-surface border border-outline-strong'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -448,7 +448,7 @@ export function LivePreviewPane() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSurfaceMode(s.key)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-label-sm whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -465,7 +465,7 @@ export function LivePreviewPane() {
             type="button"
             onClick={openBriefModal}
             title="Edit Product Goal, Target Audience & Screen Toggles"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-mono-sm whitespace-nowrap text-secondary hover:bg-surface-elevated transition-colors"
           >
             <span>+ Screens / Brief</span>
           </button>
@@ -477,7 +477,7 @@ export function LivePreviewPane() {
             aria-label="Select Design System Preset"
             value={designPresetId}
             onChange={(e) => void setDesignPreset(e.target.value as DesignPresetId)}
-            className="px-2 py-1 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+            className="px-2 py-1 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
           >
             {DESIGN_PRESET_LIST.map((preset) => (
               <option key={preset.id} value={preset.id}>
@@ -495,7 +495,7 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isContractOpen}
             title="Inspect OpenDesign System Contract"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-mono-sm whitespace-nowrap transition-colors ${
               isContractOpen
                 ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
@@ -516,7 +516,7 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isDossierOpen}
             title="Inspect 4-Zone Architecture & Dense Repo Dossier"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-mono-sm whitespace-nowrap transition-colors ${
               isDossierOpen
                 ? 'bg-secondary/15 border-secondary/60 text-secondary'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
@@ -537,7 +537,7 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isArchitectureOpen}
             title="Inspect Live Project File Tree, Repo Wiring & Shipping Checklist"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-mono-sm whitespace-nowrap transition-colors ${
               isArchitectureOpen
                 ? 'bg-success/15 border-success/60 text-success'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
@@ -554,7 +554,7 @@ export function LivePreviewPane() {
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateDesign()}
             title="Generate bespoke interactive UI for current surface"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-mono-sm whitespace-nowrap text-secondary hover:border-secondary transition-colors disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
               auto_fix_high
@@ -567,7 +567,7 @@ export function LivePreviewPane() {
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateAllSelectedScreens()}
             title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-mono-sm whitespace-nowrap text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
           >
             <span>Build All ({productBrief.selectedScreens.length})</span>
           </button>
@@ -584,7 +584,7 @@ export function LivePreviewPane() {
             className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
           >
             <span
-              className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
+              className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-mono-sm text-on-primary-soft shrink-0"
               title="AI Provider & Model used for this screen"
             >
               {activeVersion?.source === 'openrouter' || activeVersion?.source === 'gemini'
@@ -599,13 +599,13 @@ export function LivePreviewPane() {
             {(activeVersion?.fallbackReason || productBlueprint.synthesisError) && (
               <span
                 title={activeVersion?.fallbackReason || productBlueprint.synthesisError}
-                className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/40 font-mono text-[10px] text-error truncate max-w-[180px]"
+                className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/40 font-mono text-mono-sm text-error truncate max-w-[180px]"
               >
                 LLM Fallback: {activeVersion?.fallbackReason || productBlueprint.synthesisError}
               </span>
             )}
             {totalRetakes > 0 && (
-              <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
+              <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-mono-sm text-warning shrink-0">
                 {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
               </span>
             )}
@@ -650,7 +650,7 @@ export function LivePreviewPane() {
                     type="button"
                     onClick={() => selectHtmlVersion(realIdx)}
                     title={ver.prompt}
-                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
+                    className={`px-1.5 py-0.5 rounded-sm font-mono text-mono-sm transition-colors ${
                       isActive
                         ? 'bg-primary text-on-primary font-semibold'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -672,7 +672,7 @@ export function LivePreviewPane() {
               }}
               aria-pressed={swarmReplayActive}
               title="Toggle multiplayer agent cursor rebuild replay over preview"
-              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-mono-sm transition-colors ${
                 swarmReplayActive
                   ? 'bg-secondary/20 border-secondary text-secondary'
                   : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
@@ -688,7 +688,7 @@ export function LivePreviewPane() {
               disabled={isSynthesizing}
               onClick={() => void inventProduct()}
               title="Re-synthesize product blueprint"
-              className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
+              className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface hover:border-primary disabled:opacity-50"
             >
               {isSynthesizing ? '...' : 'Invent'}
             </button>
@@ -697,9 +697,9 @@ export function LivePreviewPane() {
 
         {blueprintExpanded && (
           <div className="px-3 pb-3 pt-1.5 border-t border-outline/70 space-y-2.5 text-xs max-h-56 overflow-y-auto">
-            <div className="font-mono text-[11px] text-on-surface">{productBlueprint.tagline}</div>
+            <div className="font-mono text-mono-sm text-on-surface">{productBlueprint.tagline}</div>
             <p className="text-on-surface-muted">{productBlueprint.coreProblemSolved}</p>
-            <div className="font-mono text-[11px] text-secondary">
+            <div className="font-mono text-mono-sm text-secondary">
               Target: {productBlueprint.targetAudience}
             </div>
             <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -708,8 +708,8 @@ export function LivePreviewPane() {
                   key={item.slug}
                   className="px-2 py-1 rounded bg-surface-muted border border-outline flex flex-col gap-0.5 max-w-full"
                 >
-                  <span className="font-mono text-[11px] text-on-surface">{item.slug}</span>
-                  <span className="font-mono text-[10px] text-on-primary-soft">{item.role}</span>
+                  <span className="font-mono text-mono-sm text-on-surface">{item.slug}</span>
+                  <span className="font-mono text-mono-sm text-on-primary-soft">{item.role}</span>
                 </div>
               ))}
             </div>
@@ -717,7 +717,7 @@ export function LivePreviewPane() {
             {/* 4-Zone Business Architecture Compact View */}
             <div className="pt-2 border-t border-outline/70 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-secondary">
+                <span className="font-mono text-mono-sm uppercase tracking-wider text-secondary">
                   4-Zone Business Architecture
                 </span>
                 <button
@@ -726,7 +726,7 @@ export function LivePreviewPane() {
                     setIsDossierOpen(true);
                     setIsContractOpen(false);
                   }}
-                  className="font-mono text-[10px] text-secondary hover:underline"
+                  className="font-mono text-mono-sm text-secondary hover:underline"
                 >
                   Open Full Dossier →
                 </button>
@@ -743,17 +743,17 @@ export function LivePreviewPane() {
                     className="p-1.5 rounded bg-surface-muted border border-outline space-y-0.5"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-[10px] text-on-primary-soft uppercase">
+                      <span className="font-mono text-mono-sm text-on-primary-soft uppercase">
                         {zone.label}
                       </span>
-                      <span className="font-mono text-[10px] text-secondary">
+                      <span className="font-mono text-mono-sm text-secondary">
                         {zone.item.repos.length} repo{zone.item.repos.length === 1 ? '' : 's'}
                       </span>
                     </div>
-                    <div className="font-mono text-[10px] text-on-surface truncate">
+                    <div className="font-mono text-mono-sm text-on-surface truncate">
                       {zone.item.title}
                     </div>
-                    <div className="font-mono text-[10px] text-on-surface-muted truncate">
+                    <div className="font-mono text-mono-sm text-on-surface-muted truncate">
                       {zone.item.summary}
                     </div>
                   </div>
@@ -765,10 +765,10 @@ export function LivePreviewPane() {
             {activeSwarmLog.length > 0 && (
               <div className="pt-2 border-t border-outline/70 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                  <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                     Goal-Retaker Swarm Log
                   </span>
-                  <span className="font-mono text-[10px] text-secondary">
+                  <span className="font-mono text-mono-sm text-secondary">
                     Scout → Architect → Inventor → Retaker
                   </span>
                 </div>
@@ -776,7 +776,7 @@ export function LivePreviewPane() {
                   {activeSwarmLog.map((step) => (
                     <div
                       key={step.id}
-                      className="px-2 py-1.5 rounded bg-surface-muted border border-outline space-y-1 font-mono text-[11px]"
+                      className="px-2 py-1.5 rounded bg-surface-muted border border-outline space-y-1 font-mono text-mono-sm"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -790,12 +790,12 @@ export function LivePreviewPane() {
                             [{step.agentName}]
                           </span>
                           {typeof step.iteration === 'number' && typeof step.maxIterations === 'number' && (
-                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-secondary">
+                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-mono-sm text-secondary">
                               Pass {step.iteration}/{step.maxIterations}
                             </span>
                           )}
                           {typeof step.defectScore === 'number' && (
-                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-on-surface-muted">
+                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-mono-sm text-on-surface-muted">
                               score {step.defectScore}
                               {typeof step.blockingDefects === 'number'
                                 ? ` · ${step.blockingDefects} blocking`
@@ -803,18 +803,18 @@ export function LivePreviewPane() {
                             </span>
                           )}
                           {step.stopReason && (
-                            <span className="px-1 py-0.2 rounded bg-primary-soft border border-primary/40 text-[10px] text-on-primary-soft">
+                            <span className="px-1 py-0.2 rounded bg-primary-soft border border-primary/40 text-mono-sm text-on-primary-soft">
                               {step.stopReason}
                             </span>
                           )}
                         </div>
-                        <span className="text-[10px] text-on-surface-muted shrink-0">
+                        <span className="text-mono-sm text-on-surface-muted shrink-0">
                           {step.timestamp}
                         </span>
                       </div>
                       <div className="text-on-surface-muted">{step.summary}</div>
                       {step.findings && step.findings.length > 0 && (
-                        <div className="pl-2 border-l border-warning/40 space-y-0.5 text-[10px] text-warning/90">
+                        <div className="pl-2 border-l border-warning/40 space-y-0.5 text-mono-sm text-warning/90">
                           {step.findings.slice(0, 3).map((finding, fIdx) => (
                             <div key={fIdx}>• {finding}</div>
                           ))}
@@ -830,12 +830,12 @@ export function LivePreviewPane() {
             {((productBlueprint.retakeImprovements?.length ?? 0) > 0 ||
               (activeVersion?.retakeNotes?.length ?? 0) > 0) && (
               <div className="pt-1.5 border-t border-outline/70 space-y-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-warning">
+                <span className="font-mono text-mono-sm uppercase tracking-wider text-warning">
                   Tom / Jerry Retake Improvements
                 </span>
                 {[...(productBlueprint.retakeImprovements ?? []), ...(activeVersion?.retakeNotes ?? [])].map(
                   (note, idx) => (
-                    <div key={idx} className="font-mono text-[11px] text-on-surface-muted">
+                    <div key={idx} className="font-mono text-mono-sm text-on-surface-muted">
                       • {note}
                     </div>
                   )
@@ -853,14 +853,14 @@ export function LivePreviewPane() {
                 <div className="font-label text-label-md text-on-background truncate">
                   {designContract.name}
                 </div>
-                <div className="font-mono text-[11px] text-on-surface-muted truncate">
+                <div className="font-mono text-mono-sm text-on-surface-muted truncate">
                   {designContract.aesthetic}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyContract()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-secondary hover:border-secondary shrink-0"
               >
                 {copiedContract ? 'Copied!' : 'Copy Contract JSON'}
               </button>
@@ -871,7 +871,7 @@ export function LivePreviewPane() {
               {Object.entries(designContract.paletteTokens).map(([key, hex]) => (
                 <span
                   key={key}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] text-on-surface"
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface"
                 >
                   <span
                     className="w-2.5 h-2.5 rounded-sm border border-outline-strong shrink-0"
@@ -885,24 +885,24 @@ export function LivePreviewPane() {
             {/* Typography & Surface Contracts */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="p-2 rounded bg-surface border border-outline space-y-1">
-                <div className="font-mono text-[10px] text-secondary uppercase">Typography Scale</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Display: {designContract.typographyScale.display}</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Body: {designContract.typographyScale.body}</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Mono: {designContract.typographyScale.mono}</div>
+                <div className="font-mono text-mono-sm text-secondary uppercase">Typography Scale</div>
+                <div className="font-mono text-mono-sm text-on-surface-muted">Display: {designContract.typographyScale.display}</div>
+                <div className="font-mono text-mono-sm text-on-surface-muted">Body: {designContract.typographyScale.body}</div>
+                <div className="font-mono text-mono-sm text-on-surface-muted">Mono: {designContract.typographyScale.mono}</div>
               </div>
               <div className="p-2 rounded bg-surface border border-outline space-y-1">
-                <div className="font-mono text-[10px] text-on-primary-soft uppercase">Layout Rules</div>
+                <div className="font-mono text-mono-sm text-on-primary-soft uppercase">Layout Rules</div>
                 {designContract.layoutRules.map((rule, i) => (
-                  <div key={i} className="font-mono text-[10px] text-on-surface-muted">• {rule}</div>
+                  <div key={i} className="font-mono text-mono-sm text-on-surface-muted">• {rule}</div>
                 ))}
               </div>
             </div>
 
             <div className="p-2 rounded bg-surface border border-outline space-y-1">
-              <div className="font-mono text-[10px] text-secondary uppercase">
+              <div className="font-mono text-mono-sm text-secondary uppercase">
                 Surface Contract ({surfaceMode})
               </div>
-              <div className="font-mono text-[11px] text-on-surface">
+              <div className="font-mono text-mono-sm text-on-surface">
                 {designContract.surfaceContracts[surfaceMode]}
               </div>
             </div>
@@ -917,7 +917,7 @@ export function LivePreviewPane() {
                 <div className="font-label text-label-md text-on-background truncate">
                   4-Zone Business Architecture &amp; Dense Repo Dossier
                 </div>
-                <div className="font-mono text-[11px] text-on-surface-muted truncate">
+                <div className="font-mono text-mono-sm text-on-surface-muted truncate">
                   Routes, schemas, env vars &amp; URL context (~
                   {Math.max(1, Math.ceil(combinedDossierSummary.length / 4))} est. tokens)
                 </div>
@@ -925,7 +925,7 @@ export function LivePreviewPane() {
               <button
                 type="button"
                 onClick={() => void handleCopyDossier()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-secondary hover:border-secondary shrink-0"
               >
                 {copiedDossier ? 'Copied!' : 'Copy Dossier'}
               </button>
@@ -956,10 +956,10 @@ export function LivePreviewPane() {
                 },
               ].map((zone) => (
                 <div key={zone.title} className="p-2 rounded bg-surface border border-outline space-y-1.5">
-                  <div className={`font-mono text-[10px] uppercase tracking-wider ${zone.accent}`}>
+                  <div className={`font-mono text-mono-sm uppercase tracking-wider ${zone.accent}`}>
                     {zone.title}
                   </div>
-                  <div className="font-mono text-[10px] space-y-1">
+                  <div className="font-mono text-mono-sm space-y-1">
                     <div className="text-on-surface font-medium">{zone.item.title}</div>
                     <div className="text-on-surface-muted leading-snug">{zone.item.summary}</div>
                     {zone.item.repos.length > 0 && (
@@ -993,14 +993,14 @@ export function LivePreviewPane() {
 
             {/* Per-Repo Dense Dossiers */}
             <div className="space-y-1.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+              <div className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                 Extracted Repo Dossiers ({repoDossiers.length})
               </div>
               <div className="grid grid-cols-1 gap-1.5">
                 {repoDossiers.map(({ repo, dossier }) => (
                   <div
                     key={repo.id}
-                    className="p-2 rounded bg-surface border border-outline space-y-1 font-mono text-[10px]"
+                    className="p-2 rounded bg-surface border border-outline space-y-1 font-mono text-mono-sm"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-on-surface font-semibold">{repo.slug}</span>
@@ -1043,14 +1043,14 @@ export function LivePreviewPane() {
             {/* Bridged Web / OpenAPI / Spec URLs */}
             {externalContextUrls.length > 0 && (
               <div className="space-y-1">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-secondary">
+                <div className="font-mono text-mono-sm uppercase tracking-wider text-secondary">
                   Bridged Web / OpenAPI Context ({externalContextUrls.length})
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {externalContextUrls.map((item) => (
                     <span
                       key={item.url}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] text-on-surface"
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface"
                     >
                       <span className="uppercase text-secondary">{item.kind}</span>
                       <span className="truncate max-w-[260px]">{item.url}</span>
@@ -1070,14 +1070,14 @@ export function LivePreviewPane() {
                 <div className="font-label text-label-md text-on-background truncate">
                   Live Project Architecture &amp; Dev Readiness
                 </div>
-                <div className="font-mono text-[11px] text-on-surface-muted truncate">
+                <div className="font-mono text-mono-sm text-on-surface-muted truncate">
                   {liveProjectArchitecture.summary}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyArchitecture()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-secondary hover:border-secondary shrink-0"
               >
                 {copiedArchitecture ? 'Copied!' : 'Copy Arch JSON'}
               </button>
@@ -1086,12 +1086,12 @@ export function LivePreviewPane() {
             {/* Project Tree & Repo-to-Role Wiring */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-secondary">
+                <div className="font-mono text-mono-sm uppercase tracking-wider text-secondary">
                   Project Structure &amp; File Tree ({liveProjectArchitecture.fileTree.length})
                 </div>
                 <div className="space-y-1">
                   {liveProjectArchitecture.fileTree.map((node, idx) => (
-                    <div key={`${node.path}-${idx}`} className="font-mono text-[10px] leading-snug">
+                    <div key={`${node.path}-${idx}`} className="font-mono text-mono-sm leading-snug">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium truncate">{node.path}</span>
                         <span className="text-on-primary-soft shrink-0">{node.ownerRepo}</span>
@@ -1103,12 +1103,12 @@ export function LivePreviewPane() {
               </div>
 
               <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-on-primary-soft">
+                <div className="font-mono text-mono-sm uppercase tracking-wider text-on-primary-soft">
                   Repo-to-Role Wiring, DDD &amp; Git Reuse
                 </div>
                 <div className="space-y-2">
                   {liveProjectArchitecture.wiringFlows.map((flow, idx) => (
-                    <div key={`${flow.sourceRepo}-${idx}`} className="font-mono text-[10px] leading-snug border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0">
+                    <div key={`${flow.sourceRepo}-${idx}`} className="font-mono text-mono-sm leading-snug border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium">{flow.sourceRepo}</span>
                         <span className="text-secondary">{flow.dddLayer || flow.targetLayer}</span>
@@ -1126,7 +1126,7 @@ export function LivePreviewPane() {
                         </div>
                       )}
                       {flow.cliCommand && (
-                        <code className="block mt-0.5 text-[9px] text-secondary/90 truncate">
+                        <code className="block mt-0.5 text-mono-sm text-secondary/90 truncate">
                           $ {flow.cliCommand}
                         </code>
                       )}
@@ -1139,14 +1139,14 @@ export function LivePreviewPane() {
             {/* Integration & Shipping Checklist */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-warning">
+                <div className="font-mono text-mono-sm uppercase tracking-wider text-warning">
                   Dependencies &amp; .env Checklist
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {liveProjectArchitecture.dependencies.map((dep) => (
                     <span
                       key={dep}
-                      className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline font-mono text-[10px] text-on-surface"
+                      className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface"
                     >
                       {dep}
                     </span>
@@ -1154,7 +1154,7 @@ export function LivePreviewPane() {
                 </div>
                 <div className="space-y-1 pt-1">
                   {liveProjectArchitecture.envChecklist.map((ev) => (
-                    <div key={ev.key} className="font-mono text-[10px] flex items-center justify-between gap-2">
+                    <div key={ev.key} className="font-mono text-mono-sm flex items-center justify-between gap-2">
                       <span className="text-warning truncate">{ev.key}</span>
                       <span className="text-on-surface-muted shrink-0">
                         {ev.required ? 'required' : 'optional'}
@@ -1165,12 +1165,12 @@ export function LivePreviewPane() {
               </div>
 
               <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-success">
+                <div className="font-mono text-mono-sm uppercase tracking-wider text-success">
                   Shipping Checklist
                 </div>
                 <div className="space-y-1">
                   {liveProjectArchitecture.shippingSteps.map((step, idx) => (
-                    <div key={idx} className="font-mono text-[10px] leading-snug">
+                    <div key={idx} className="font-mono text-mono-sm leading-snug">
                       <div className="text-on-surface">{step.title}</div>
                       <code className="text-secondary">{step.commandOrAction}</code>
                     </div>
@@ -1201,7 +1201,7 @@ export function LivePreviewPane() {
                 <button
                   type="button"
                   onClick={cancelActiveAiRun}
-                  className="px-3 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
+                  className="px-3 py-1 rounded bg-surface border border-error/50 font-mono text-mono-sm text-error hover:bg-error/10 transition-colors"
                 >
                   Cancel Run
                 </button>
@@ -1225,7 +1225,7 @@ export function LivePreviewPane() {
                 {currentReplayStep ? (
                   <>
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-mono-sm">
                         <span className="w-2 h-2 rounded-full bg-secondary shrink-0" aria-hidden="true" />
                         <span className="text-on-surface font-semibold">
                           Step {clampedReplayIndex + 1}/{activeSwarmLog.length}
@@ -1233,33 +1233,33 @@ export function LivePreviewPane() {
                         <span className="text-secondary">[{currentReplayStep.agentName}]</span>
                         {typeof currentReplayStep.iteration === 'number' &&
                           typeof currentReplayStep.maxIterations === 'number' && (
-                            <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-[10px] text-on-surface">
+                            <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-mono-sm text-on-surface">
                               Pass {currentReplayStep.iteration}/{currentReplayStep.maxIterations}
                             </span>
                           )}
                         {typeof currentReplayStep.defectScore === 'number' && (
-                          <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-[10px] text-on-surface-muted">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-mono-sm text-on-surface-muted">
                             Score {currentReplayStep.defectScore} (
                             {currentReplayStep.blockingDefects ?? 0} blocking)
                           </span>
                         )}
                         {currentReplayStep.stopReason && (
-                          <span className="px-1.5 py-0.5 rounded bg-primary-soft border border-primary/40 text-[10px] text-on-primary-soft">
+                          <span className="px-1.5 py-0.5 rounded bg-primary-soft border border-primary/40 text-mono-sm text-on-primary-soft">
                             {currentReplayStep.stopReason}
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-[10px] text-on-surface-muted shrink-0">
+                      <span className="font-mono text-mono-sm text-on-surface-muted shrink-0">
                         {currentReplayStep.timestamp}
                       </span>
                     </div>
 
-                    <p className="font-mono text-[11px] text-on-surface-muted">
+                    <p className="font-mono text-mono-sm text-on-surface-muted">
                       {currentReplayStep.summary}
                     </p>
 
                     {currentReplayStep.findings && currentReplayStep.findings.length > 0 && (
-                      <div className="rounded bg-surface-muted border border-outline p-2 space-y-0.5 font-mono text-[10px] text-warning/90 max-h-24 overflow-y-auto">
+                      <div className="rounded bg-surface-muted border border-outline p-2 space-y-0.5 font-mono text-mono-sm text-warning/90 max-h-24 overflow-y-auto">
                         {currentReplayStep.findings.map((finding, idx) => (
                           <div key={idx}>• {finding}</div>
                         ))}
@@ -1272,7 +1272,7 @@ export function LivePreviewPane() {
                           type="button"
                           disabled={clampedReplayIndex <= 0}
                           onClick={() => setReplayStep((s) => Math.max(0, s - 1))}
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface hover:border-secondary disabled:opacity-40"
                         >
                           ← Prev
                         </button>
@@ -1282,7 +1282,7 @@ export function LivePreviewPane() {
                           onClick={() =>
                             setReplayStep((s) => Math.min(activeSwarmLog.length - 1, s + 1))
                           }
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface hover:border-secondary disabled:opacity-40"
                         >
                           Next →
                         </button>
@@ -1293,19 +1293,19 @@ export function LivePreviewPane() {
                           setSwarmReplayActive(false);
                           setReplayStep(0);
                         }}
-                        className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
+                        className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-mono-sm hover:bg-on-primary-soft"
                       >
                         Close Replay
                       </button>
                     </div>
                   </>
                 ) : (
-                  <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-on-surface-muted">
+                  <div className="flex items-center justify-between gap-2 font-mono text-mono-sm text-on-surface-muted">
                     <span>No swarm iterations recorded yet. Run Invent, Generate Design, or Refine to capture real telemetry.</span>
                     <button
                       type="button"
                       onClick={() => setSwarmReplayActive(false)}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline text-[10px] text-on-surface shrink-0"
+                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline text-mono-sm text-on-surface shrink-0"
                     >
                       Close
                     </button>
@@ -1384,7 +1384,7 @@ export function LivePreviewPane() {
         {previewMode === 'stitch' && (
           <div className="flex flex-col gap-1.5 shrink-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+              <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                 Quick add
               </span>
               {[
@@ -1398,7 +1398,7 @@ export function LivePreviewPane() {
                   type="button"
                   disabled={isGeneratingDesign}
                   onClick={() => void refineDesign(chip.cmd)}
-                  className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
+                  className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
                 >
                   {chip.label}
                 </button>
@@ -1480,7 +1480,7 @@ export function PreviewConsoleDrawer() {
             Console ({consoleLogs.length})
           </span>
           {!isConsoleOpen && consoleLogs[consoleLogs.length - 1] && (
-            <span className="font-mono text-[11px] text-on-surface-muted truncate">
+            <span className="font-mono text-mono-sm text-on-surface-muted truncate">
               {consoleLogs[consoleLogs.length - 1].message}
             </span>
           )}

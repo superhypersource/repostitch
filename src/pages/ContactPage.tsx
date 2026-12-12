@@ -81,7 +81,7 @@ export function ContactPage() {
                   Thanks, {name.split(' ')[0]}. We’ll reply to <span className="text-on-surface">{email}</span> within one
                   business day.
                 </Body>
-                <Mono className="text-[11px]">Reference: {sent}</Mono>
+                <Mono>Reference: {sent}</Mono>
                 <Button variant="outline" size="sm" onClick={() => { setSent(null); setMessage(''); }}>
                   Send another
                 </Button>
@@ -120,7 +120,7 @@ export function ContactPage() {
                   <Button type="submit" variant="primary" size="md" disabled={submitting} startIcon={<Icon name="mail" className="w-4 h-4" />}>
                     {submitting ? 'Sending…' : 'Send message'}
                   </Button>
-                  <Mono className="text-[11px]">We reply within one business day.</Mono>
+                  <Mono>We reply within one business day.</Mono>
                 </div>
               </form>
             )}
@@ -141,7 +141,7 @@ export function ContactPage() {
                   </span>
                   <div className="min-w-0">
                     <div className="font-label text-label-md text-on-surface truncate">{c.label}</div>
-                    <Mono className="text-[11px]">{c.hint}</Mono>
+                    <Mono>{c.hint}</Mono>
                   </div>
                 </div>
               ))}

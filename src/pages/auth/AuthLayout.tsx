@@ -75,10 +75,10 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
                 “We replaced a week of scaffolding with an afternoon of stitching.”
               </p>
               <div className="mt-2 flex items-center gap-2">
-                <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center" aria-hidden="true">
+                <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-label-sm font-label flex items-center justify-center" aria-hidden="true">
                   M
                 </span>
-                <Mono className="text-[11px]">Maya Chen · Staff Engineer, Acme Labs</Mono>
+                <Mono>Maya Chen · Staff Engineer, Acme Labs</Mono>
               </div>
             </div>
           </div>
@@ -87,7 +87,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
 
       <footer className="relative z-10 border-t border-outline">
         <Container className="py-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <Mono className="text-[11px]">© {new Date().getFullYear()} RepoStitch Contributors · MIT</Mono>
+          <Mono>© {new Date().getFullYear()} RepoStitch Contributors · MIT</Mono>
           <div className="flex items-center gap-4">
             <Link to="/terms" className="font-label text-label-md text-on-surface-muted hover:text-on-surface">Terms</Link>
             <Link to="/privacy" className="font-label text-label-md text-on-surface-muted hover:text-on-surface">Privacy</Link>
@@ -127,7 +127,7 @@ export function OrDivider() {
   return (
     <div className="flex items-center gap-3 my-4">
       <span className="h-px flex-1 bg-outline" />
-      <span className="font-mono text-[11px] text-on-surface-muted">or</span>
+      <span className="font-mono text-mono-sm text-on-surface-muted">or</span>
       <span className="h-px flex-1 bg-outline" />
     </div>
   );

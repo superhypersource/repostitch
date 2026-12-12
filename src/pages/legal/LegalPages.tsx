@@ -34,7 +34,7 @@ function LegalPage({
         description={
           <span className="inline-flex items-center gap-2">
             <Badge variant="outline" tone="secondary">Last updated {updated}</Badge>
-            <Mono className="text-[11px]">Plain-language summary first, binding text below.</Mono>
+            <Mono>Plain-language summary first, binding text below.</Mono>
           </span>
         }
         align="left"
@@ -300,7 +300,7 @@ export function LicensePage() {
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-gutter-md items-start">
           <Card variant="minimal" padding="lg">
             <div className="flex items-center justify-between mb-3">
-              <Mono className="text-[11px] uppercase tracking-wider">LICENSE</Mono>
+              <Mono className="uppercase tracking-wider">LICENSE</Mono>
               <Badge variant="outline" tone="neutral">MIT</Badge>
             </div>
             <pre className="font-mono text-[12px] text-on-surface-muted leading-relaxed whitespace-pre-wrap">
@@ -335,7 +335,7 @@ export function LicensePage() {
             <Card variant="minimal" padding="lg" className="flex flex-col gap-2">
               <Title className="text-title-md text-on-surface">Third-party notices</Title>
               <Body className="text-body-md">
-                Dependencies retain their own licenses. Run <Mono className="text-[11px]">npm run licenses</Mono> to
+                Dependencies retain their own licenses. Run <Mono>npm run licenses</Mono> to
                 generate the full notice file for a release.
               </Body>
             </Card>

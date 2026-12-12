@@ -9,7 +9,7 @@ export function DocsSidebar({ activeSlug }: { activeSlug?: string }) {
     <nav aria-label="Documentation" className="flex flex-col gap-5">
       {DOCS_BY_CATEGORY.map((group) => (
         <div key={group.category} className="flex flex-col gap-1">
-          <span className="px-2 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+          <span className="px-2 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
             {group.category}
           </span>
           {group.docs.map((doc) => {
@@ -72,7 +72,7 @@ export function DocsPage() {
                           <Icon name="arrowRight" className="w-4 h-4 text-on-surface-muted group-hover:text-secondary transition-colors shrink-0" />
                         </div>
                         <p className="text-body-md text-on-surface-muted">{doc.description}</p>
-                        <Mono className="text-[11px] mt-auto">{doc.readMinutes} min read · updated {doc.updated}</Mono>
+                        <Mono className="mt-auto">{doc.readMinutes} min read · updated {doc.updated}</Mono>
                       </Card>
                     </Link>
                   ))}
@@ -122,7 +122,7 @@ export function DocDetailPage() {
             <div className="flex flex-col gap-2 mt-3 mb-6">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="soft" tone="secondary">{doc.category}</Badge>
-                <Mono className="text-[11px]">{doc.readMinutes} min read · updated {doc.updated}</Mono>
+                <Mono>{doc.readMinutes} min read · updated {doc.updated}</Mono>
               </div>
               <h1 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-background">{doc.title}</h1>
               <p className="text-body-lg text-on-surface-muted">{doc.description}</p>
@@ -146,7 +146,7 @@ export function DocDetailPage() {
                   {section.code && (
                     <div className="rounded-md border border-outline bg-background/80 overflow-hidden">
                       <div className="flex items-center justify-between px-3 py-1.5 border-b border-outline">
-                        <Mono className="text-[10px] uppercase tracking-wider">{section.code.lang}</Mono>
+                        <Mono className="uppercase tracking-wider">{section.code.lang}</Mono>
                       </div>
                       <pre className="p-4 overflow-x-auto font-mono text-[12px] text-on-surface-muted leading-relaxed">
                         {section.code.content}
@@ -166,13 +166,13 @@ export function DocDetailPage() {
             <div className="mt-10 pt-5 border-t border-outline flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
               {prev ? (
                 <Link to={`/docs/${prev.slug}`} className="group flex flex-col">
-                  <Mono className="text-[10px] uppercase tracking-wider">Previous</Mono>
+                  <Mono className="uppercase tracking-wider">Previous</Mono>
                   <span className="font-label text-label-lg text-on-surface group-hover:text-secondary">← {prev.title}</span>
                 </Link>
               ) : <span />}
               {next ? (
                 <Link to={`/docs/${next.slug}`} className="group flex flex-col sm:text-right">
-                  <Mono className="text-[10px] uppercase tracking-wider">Next</Mono>
+                  <Mono className="uppercase tracking-wider">Next</Mono>
                   <span className="font-label text-label-lg text-on-surface group-hover:text-secondary">{next.title} →</span>
                 </Link>
               ) : <span />}
