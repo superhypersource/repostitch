@@ -1,5 +1,5 @@
 import forms from '@tailwindcss/forms';
-import shsTokensPreset from './design/tokens/tailwind.preset.js';
+import shsTokensPreset from '@superhypersource/tokens/tailwind.preset.js';
 
 /** @type {import('tailwindcss').Config} */
 export default {
