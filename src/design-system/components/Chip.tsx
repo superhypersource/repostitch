@@ -58,6 +58,7 @@ export const Chip = forwardRef<HTMLSpanElement, ChipProps>(
         ref={ref}
         onClick={onClick}
         role={onClick ? 'button' : undefined}
+        aria-pressed={isFilter ? Boolean(active) : undefined}
         tabIndex={onClick ? 0 : undefined}
         onKeyDown={
           onClick

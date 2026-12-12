@@ -650,6 +650,20 @@ export function LivePreviewPane() {
                 undo
               </span>
             </IconButton>
+            <IconButton
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={activeIdx >= currentVersions.length - 1}
+              onClick={() => selectHtmlVersion(activeIdx + 1)}
+              aria-label="Redo to next version"
+              title="Redo to next version"
+              className="disabled:opacity-30"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                redo
+              </span>
+            </IconButton>
             <div className="flex items-center gap-0.5 bg-surface-muted border border-outline rounded p-0.5">
               {currentVersions.slice(-4).map((ver) => {
                 const realIdx = currentVersions.indexOf(ver);
