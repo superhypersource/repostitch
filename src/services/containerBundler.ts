@@ -183,23 +183,36 @@ export function buildContainerBundleFiles(
     '',
   ].join('\n');
 
-  const serviceBlocks: string[] = [
-    [
-      '  web:',
-      '    build: .',
-      `    container_name: ${slugifiedTitle}-web`,
-      '    restart: unless-stopped',
-      '    ports:',
-      '      - "3000:80"',
-      '    networks:',
-      '      - repostitch-net',
-    ].join('\n'),
+  const includePostgres = signals.hasDataOrDb || signals.hasApiOrBackend;
+  const dbName = slugifiedTitle.replace(/-/g, '_');
+
+  const webServiceLines = [
+    '  web:',
+    '    build: .',
+    `    container_name: ${slugifiedTitle}-web`,
+    '    restart: unless-stopped',
+    '    ports:',
+    '      - "3000:80"',
   ];
+
+  if (includePostgres) {
+    webServiceLines.push(
+      '    environment:',
+      `      DATABASE_URL: \${DATABASE_URL:-postgresql://repostitch:repostitch@postgres:5432/${dbName}}`,
+      '    depends_on:',
+      '      postgres:',
+      '        condition: service_healthy'
+    );
+  }
+
+  webServiceLines.push('    networks:', '      - repostitch-net');
+
+  const serviceBlocks: string[] = [webServiceLines.join('\n')];
 
   const volumes: string[] = [];
   const forwardPorts: number[] = [3000];
 
-  if (signals.hasDataOrDb || signals.hasApiOrBackend) {
+  if (includePostgres) {
     serviceBlocks.push(
       [
         '  postgres:',
@@ -208,11 +221,16 @@ export function buildContainerBundleFiles(
         '    environment:',
         '      POSTGRES_USER: ${POSTGRES_USER:-repostitch}',
         '      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repostitch}',
-        `      POSTGRES_DB: \${POSTGRES_DB:-${slugifiedTitle.replace(/-/g, '_')}}`,
+        `      POSTGRES_DB: \${POSTGRES_DB:-${dbName}}`,
         '    ports:',
         '      - "5432:5432"',
         '    volumes:',
         '      - postgres_data:/var/lib/postgresql/data',
+        '    healthcheck:',
+        `      test: ["CMD-SHELL", "pg_isready -U \${POSTGRES_USER:-repostitch} -d \${POSTGRES_DB:-${dbName}}"]`,
+        '      interval: 10s',
+        '      timeout: 5s',
+        '      retries: 5',
         '    networks:',
         '      - repostitch-net',
       ].join('\n')
@@ -268,7 +286,7 @@ export function buildContainerBundleFiles(
     },
   };
 
-  return [
+  const bundleFiles: GeneratedBundleFile[] = [
     { path: 'Dockerfile', content: dockerfile },
     { path: 'nginx.conf', content: nginxConf },
     { path: 'docker-compose.yml', content: composeParts.join('\n') + '\n' },
@@ -277,4 +295,19 @@ export function buildContainerBundleFiles(
       content: JSON.stringify(devcontainer, null, 2) + '\n',
     },
   ];
+
+  if (includePostgres) {
+    bundleFiles.push({
+      path: '.env.example',
+      content: [
+        'POSTGRES_USER=repostitch',
+        'POSTGRES_PASSWORD=repostitch',
+        `POSTGRES_DB=${dbName}`,
+        `DATABASE_URL=postgresql://repostitch:repostitch@postgres:5432/${dbName}`,
+        '',
+      ].join('\n'),
+    });
+  }
+
+  return bundleFiles;
 }

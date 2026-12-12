@@ -79,6 +79,23 @@ describe('containerBundler', () => {
     expect(map['docker-compose.yml']).toContain('smart-ai-studio-web');
     expect(map['docker-compose.yml']).toContain('ollama/ollama:latest');
     expect(map['docker-compose.yml']).toContain('postgres:16-alpine');
+    expect(map['docker-compose.yml']).toContain(
+      'test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repostitch} -d ${POSTGRES_DB:-smart_ai_studio}"]'
+    );
+    expect(map['docker-compose.yml']).toMatch(
+      /depends_on:\s*\n\s+postgres:\s*\n\s+condition: service_healthy/
+    );
+    expect(map['docker-compose.yml']).toContain(
+      'DATABASE_URL: ${DATABASE_URL:-postgresql://repostitch:repostitch@postgres:5432/smart_ai_studio}'
+    );
+
+    expect(map['.env.example']).toBeDefined();
+    expect(map['.env.example']).toContain('POSTGRES_USER=repostitch');
+    expect(map['.env.example']).toContain('POSTGRES_PASSWORD=repostitch');
+    expect(map['.env.example']).toContain('POSTGRES_DB=smart_ai_studio');
+    expect(map['.env.example']).toContain(
+      'DATABASE_URL=postgresql://repostitch:repostitch@postgres:5432/smart_ai_studio'
+    );
 
     const optInFiles = buildContainerBundleFiles({
       projectName: 'Smart AI Studio',
@@ -94,5 +111,29 @@ describe('containerBundler', () => {
     expect(devcontainer.customizations.vscode.extensions).toContain(
       'ms-azuretools.vscode-docker'
     );
+  });
+
+  it('omits postgres, depends_on, DATABASE_URL, and .env.example for UI-only bundles', () => {
+    const uiRepo = makeRepo({
+      id: 'ui-only',
+      slug: 'acme/landing-ui',
+      framework: 'React',
+      architectureLayer: 'UI / Edge',
+      detectedStacks: ['React', 'Tailwind CSS'],
+      description: 'Static marketing landing page',
+    });
+
+    const files = buildContainerBundleFiles({
+      projectName: 'Landing UI',
+      slugifiedTitle: 'landing-ui',
+      repos: [uiRepo],
+    });
+
+    const map = Object.fromEntries(files.map((f) => [f.path, f.content]));
+    expect(map['docker-compose.yml']).toContain('landing-ui-web');
+    expect(map['docker-compose.yml']).not.toContain('postgres:');
+    expect(map['docker-compose.yml']).not.toContain('depends_on:');
+    expect(map['docker-compose.yml']).not.toContain('DATABASE_URL');
+    expect(map['.env.example']).toBeUndefined();
   });
 });

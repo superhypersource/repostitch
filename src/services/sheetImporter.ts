@@ -1,5 +1,7 @@
 import type { ExternalContextUrl } from '../types/repostitch';
 
+import { fetchWithResilience } from './httpResilience';
+
 export interface ExtractedRepoEntry {
   slug: string;
   sourceUrl: string;
@@ -214,7 +216,7 @@ export async function fetchGoogleSheetCsv(sheetUrl: string): Promise<string> {
 
   let res: Response;
   try {
-    res = await fetch(csvUrl);
+    res = await fetchWithResilience(csvUrl);
   } catch {
     throw new Error(
       'Unable to reach Google Sheets directly. Make sure the sheet is shared as "Anyone with the link can view", or File → Download → CSV and use the Upload CSV tab.'

@@ -8,9 +8,11 @@ import type {
   PreviewMode,
   ProductBlueprint,
   ProductScreenBrief,
+  RefinementTurn,
   RepoAccent,
   RepoItem,
   RepoLibraryTab,
+  RuntimePreviewError,
   StitchHtmlVersion,
   SurfaceMode,
   SwarmStepEntry,
@@ -51,6 +53,7 @@ import {
   encodeWorkspaceSnapshot,
   loadLocalWorkspaceSnapshot,
   saveLocalWorkspaceSnapshot,
+  type WorkspaceShareSnapshot,
 } from '../services/shareState';
 import {
   getPreferredSandboxRunnerKind,
@@ -59,6 +62,7 @@ import {
   setPreferredSandboxRunnerKind,
   type SandboxRunnerKind,
 } from '../services/sandboxRunner';
+import { escapeHtml, nowTime } from '../lib/format';
 
 type ProductSynthesizerModule = typeof import('../services/productSynthesizer');
 type GenerativeUiEngineModule = typeof import('../services/generativeUiEngine');
@@ -109,6 +113,62 @@ export interface CanvasConnection {
   accent: RepoAccent;
 }
 
+export interface CanvasSnapshot {
+  workspaceRepos: RepoItem[];
+  connections: CanvasConnection[];
+  nodePositions: Record<string, { x: number; y: number }>;
+  label: string;
+}
+
+const MAX_CANVAS_HISTORY = 20;
+const MAX_REFINEMENT_HISTORY = 12;
+const MAX_RUNTIME_REPAIR_ATTEMPTS = 2;
+
+let activeAiAbortController: AbortController | null = null;
+
+function createEmptyRefinementHistory(): Record<SurfaceMode, RefinementTurn[]> {
+  return {
+    landing: [],
+    dashboard: [],
+    mobile: [],
+    onboarding: [],
+    pricing: [],
+  };
+}
+
+function startActiveAiRun(): AbortController {
+  if (activeAiAbortController) {
+    activeAiAbortController.abort('Superseded by new AI run');
+  }
+  const controller = new AbortController();
+  activeAiAbortController = controller;
+  return controller;
+}
+
+function finishActiveAiRun(controller: AbortController): void {
+  if (activeAiAbortController === controller) {
+    activeAiAbortController = null;
+  }
+}
+
+function createCanvasSnapshot(state: StitchState, label: string): CanvasSnapshot {
+  return {
+    workspaceRepos: state.workspaceRepos,
+    connections: state.connections,
+    nodePositions: { ...state.nodePositions },
+    label,
+  };
+}
+
+function pushCanvasHistory(state: StitchState, label: string) {
+  const snapshot = createCanvasSnapshot(state, label);
+  return {
+    canvasUndoStack: [...state.canvasUndoStack, snapshot].slice(-MAX_CANVAS_HISTORY),
+    canvasRedoStack: [] as CanvasSnapshot[],
+    canvasUndoToast: { id: Date.now(), message: label },
+  };
+}
+
 interface StitchState {
   projectTitle: string;
   landingRepos: string[];
@@ -117,6 +177,9 @@ interface StitchState {
   privateRepos: RepoItem[];
   connections: CanvasConnection[];
   nodePositions: Record<string, { x: number; y: number }>;
+  canvasUndoStack: CanvasSnapshot[];
+  canvasRedoStack: CanvasSnapshot[];
+  canvasUndoToast: { id: number; message: string } | null;
   inspectedRepoId: string | null;
   isExportModalOpen: boolean;
   isGitHubModalOpen: boolean;
@@ -137,6 +200,9 @@ interface StitchState {
   designPresetId: DesignPresetId;
   htmlVersions: Record<SurfaceMode, StitchHtmlVersion[]>;
   activeHtmlVersionIndex: Record<SurfaceMode, number>;
+  refinementHistory: Record<SurfaceMode, RefinementTurn[]>;
+  lastRuntimeError: RuntimePreviewError | null;
+  runtimeRepairAttempts: Record<string, number>;
   isGeneratingDesign: boolean;
   productBlueprint: ProductBlueprint;
   externalContextUrls: ExternalContextUrl[];
@@ -155,7 +221,6 @@ interface StitchState {
   allowRemix: boolean;
   previewRefreshKey: number;
   hmrLatencyMs: number;
-  lastStitchActionAt: number;
 
   // Actions
   setProjectTitle: (title: string) => void;
@@ -173,9 +238,13 @@ interface StitchState {
     }
   ) => Promise<void>;
   addRepoToCanvas: (input: string) => Promise<void>;
+  retryRepoFetch: (repoId: string) => Promise<void>;
   removeRepoFromCanvas: (repoId: string) => void;
   clearCanvasRepos: () => void;
   removeInvalidCanvasRepos: () => void;
+  undoCanvas: () => void;
+  redoCanvas: () => void;
+  dismissCanvasUndoToast: () => void;
   toggleComponentSelection: (repoId: string, componentId: string) => void;
   setRepoBranch: (repoId: string, branch: string) => Promise<void>;
   refreshRepoFromGitHub: (repoId: string) => Promise<void>;
@@ -193,11 +262,12 @@ interface StitchState {
   generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
   generateAllSelectedScreens: () => Promise<void>;
   refineDesign: (instruction: string) => Promise<void>;
+  cancelActiveAiRun: () => void;
+  handlePreviewRuntimeError: (error: RuntimePreviewError) => Promise<void>;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
   selectHtmlVersion: (index: number) => void;
   importReposFromSheet: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
   addExternalContextUrls: (urls: ExternalContextUrl[]) => void;
-  clearExternalContextUrls: () => void;
   openInspector: (repoId: string) => void;
   closeInspector: () => void;
   openExportModal: () => void;
@@ -212,7 +282,6 @@ interface StitchState {
   closeBriefModal: () => void;
   updateProductBrief: (updates: Partial<ProductScreenBrief>) => void;
   proposeBriefFromRepos: () => ProductScreenBrief;
-  saveGeminiApiKey: (key: string | null) => void;
   saveLlmSettings: (settings: {
     provider: LlmProviderId;
     geminiApiKey: string | null;
@@ -273,11 +342,6 @@ function computeDefaultPositions(repos: RepoItem[]): Record<string, { x: number;
   return positions;
 }
 
-function nowTime(): string {
-  const d = new Date();
-  return d.toTimeString().slice(0, 8);
-}
-
 function createEmptyBlueprint(projectTitle: string): ProductBlueprint {
   return {
     productName: projectTitle,
@@ -318,14 +382,6 @@ function createEmptyHtmlVersions(): Record<SurfaceMode, StitchHtmlVersion[]> {
     onboarding: [],
     pricing: [],
   };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function buildImmediatePreviewHtml(
@@ -491,44 +547,77 @@ function getActiveWorkspaceRepos(state: StitchState): RepoItem[] {
   return connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
 }
 
-function buildGraphSyncedPatch(
-  state: StitchState,
-  synth: ProductSynthesizerModule,
-  ui: GenerativeUiEngineModule
-) {
-  const activeRepos = getActiveWorkspaceRepos(state);
+interface SynthesizedWorkspacePatchInput {
+  projectTitle: string;
+  repos: RepoItem[];
+  externalContextUrls: ExternalContextUrl[];
+  designPresetId: DesignPresetId;
+  productBrief?: ProductScreenBrief;
+  synth: ProductSynthesizerModule;
+  ui: GenerativeUiEngineModule;
+  includePlaceholderComponents?: boolean;
+  includeRepoMetadata?: boolean;
+}
+
+function buildSynthesizedWorkspacePatch({
+  projectTitle,
+  repos,
+  externalContextUrls,
+  designPresetId,
+  productBrief,
+  synth,
+  ui,
+  includePlaceholderComponents = false,
+  includeRepoMetadata = true,
+}: SynthesizedWorkspacePatchInput) {
   const nextBlueprint: ProductBlueprint = {
     ...synth.buildLocalBlueprint(
-      state.projectTitle,
-      activeRepos.map((r) => ({
+      projectTitle,
+      repos.map((r) => ({
         slug: r.slug,
         description: r.description,
         topics: r.topics ?? [],
-        readmeExcerpt: r.readmeSummary || '',
+        readmeExcerpt: includeRepoMetadata ? r.readmeSummary || '' : '',
         selectedComponents: r.components
-          .filter((c) => c.selected && !c.isPlaceholder)
+          .filter((c) => c.selected && (includePlaceholderComponents || !c.isPlaceholder))
           .map((c) => c.name),
         framework: r.framework,
-        architectureLayer: r.architectureLayer,
+        ...(includeRepoMetadata ? { architectureLayer: r.architectureLayer } : {}),
       })),
-      state.productBrief
+      productBrief
     ),
-    fourZoneArchitecture: buildFourZoneArchitecture(activeRepos, state.externalContextUrls),
-    combinedDossierSummary: buildCombinedArchitectureDossierSummary(
-      activeRepos,
-      state.externalContextUrls
-    ),
+    fourZoneArchitecture: buildFourZoneArchitecture(repos, externalContextUrls),
+    combinedDossierSummary: buildCombinedArchitectureDossierSummary(repos, externalContextUrls),
   };
 
   return {
     productBlueprint: nextBlueprint,
     htmlVersions: buildInitialHtmlVersions(
       nextBlueprint,
-      activeRepos,
-      state.designPresetId,
+      repos,
+      designPresetId,
       ui.buildLocalStitchHtml
     ),
     activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+  };
+}
+
+function buildGraphSyncedPatch(
+  state: StitchState,
+  synth: ProductSynthesizerModule,
+  ui: GenerativeUiEngineModule
+) {
+  const activeRepos = getActiveWorkspaceRepos(state);
+  return {
+    ...buildSynthesizedWorkspacePatch({
+      projectTitle: state.projectTitle,
+      repos: activeRepos,
+      externalContextUrls: state.externalContextUrls,
+      designPresetId: state.designPresetId,
+      productBrief: state.productBrief,
+      synth,
+      ui,
+    }),
     previewRefreshKey: state.previewRefreshKey + 1,
   };
 }
@@ -559,17 +648,41 @@ function buildSyncOrDeferredGraphPatch(
   };
 }
 
-function persistWorkspaceState(get: () => StitchState) {
-  const s = get();
-  saveLocalWorkspaceSnapshot({
+const SHEET_IMPORT_MAX_CONCURRENCY = 4;
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const currentIndex = nextIndex++;
+        await worker(items[currentIndex]);
+      }
+    })
+  );
+}
+
+function buildWorkspaceSnapshot(state: StitchState): WorkspaceShareSnapshot {
+  return {
     v: 1,
-    projectTitle: s.projectTitle,
-    repoSlugs: s.workspaceRepos.map((r) => r.slug).slice(0, 12),
-    externalContextUrls: s.externalContextUrls,
-    designPresetId: s.designPresetId,
-    surfaceMode: s.surfaceMode,
-    productBrief: s.productBrief,
-  });
+    projectTitle: state.projectTitle,
+    repoSlugs: state.workspaceRepos.map((r) => r.slug).slice(0, 12),
+    externalContextUrls: state.externalContextUrls,
+    designPresetId: state.designPresetId,
+    surfaceMode: state.surfaceMode,
+    productBrief: state.productBrief,
+  };
+}
+
+function persistWorkspaceState(get: () => StitchState) {
+  saveLocalWorkspaceSnapshot(buildWorkspaceSnapshot(get()));
 }
 
 export const useStitchStore = create<StitchState>((set, get) => ({
@@ -585,6 +698,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     accent: repo.accent,
   })),
   nodePositions: computeDefaultPositions(DEFAULT_WORKSPACE_REPOS),
+  canvasUndoStack: [],
+  canvasRedoStack: [],
+  canvasUndoToast: null,
   inspectedRepoId: null,
   isExportModalOpen: false,
   isGitHubModalOpen: false,
@@ -605,6 +721,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   designPresetId: 'auto',
   htmlVersions: createEmptyHtmlVersions(),
   activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+  refinementHistory: createEmptyRefinementHistory(),
+  lastRuntimeError: null,
+  runtimeRepairAttempts: {},
   isGeneratingDesign: false,
   productBlueprint: createEmptyBlueprint('My AI Workspace Stitch'),
   externalContextUrls: [],
@@ -636,7 +755,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   allowRemix: true,
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
-  lastStitchActionAt: Date.now(),
 
   setProjectTitle: (title) => {
     set({ projectTitle: title });
@@ -714,38 +832,22 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         productSynthesizerModule && generativeUiEngineModule
           ? (() => {
               workspaceInitialized = true;
-              const nextBlueprint: ProductBlueprint = {
-                ...productSynthesizerModule.buildLocalBlueprint(
-                  resolvedTitle,
-                  initialRepos.map((r) => ({
-                    slug: r.slug,
-                    description: r.description,
-                    topics: r.topics ?? [],
-                    readmeExcerpt: '',
-                    selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-                    framework: r.framework,
-                  })),
-                  nextBrief
-                ),
-                fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
-                combinedDossierSummary: buildCombinedArchitectureDossierSummary(
-                  initialRepos,
-                  webUrls
-                ),
-              };
-              return {
-                productBlueprint: nextBlueprint,
-                htmlVersions: buildInitialHtmlVersions(
-                  nextBlueprint,
-                  initialRepos,
-                  chosenPreset,
-                  generativeUiEngineModule.buildLocalStitchHtml
-                ),
-              };
+              return buildSynthesizedWorkspacePatch({
+                projectTitle: resolvedTitle,
+                repos: initialRepos,
+                externalContextUrls: webUrls,
+                designPresetId: chosenPreset,
+                productBrief: nextBrief,
+                synth: productSynthesizerModule,
+                ui: generativeUiEngineModule,
+                includePlaceholderComponents: true,
+                includeRepoMetadata: false,
+              });
             })()
           : {
               productBlueprint: createEmptyBlueprint(resolvedTitle),
               htmlVersions: buildImmediateHtmlVersions(resolvedTitle, initialRepos, chosenPreset),
+              activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
             };
 
       return {
@@ -757,13 +859,14 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ],
         connections,
         nodePositions: computeDefaultPositions(initialRepos),
+        canvasRedoStack: [],
+        canvasUndoToast: null,
         inspectedRepoId: null,
         isExportModalOpen: false,
         externalContextUrls: webUrls,
         designPresetId: chosenPreset,
         productBrief: nextBrief,
         ...syncPatch,
-        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         consoleLogs: [
           {
             id: `launch-${Date.now()}`,
@@ -787,35 +890,19 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : loadWorkspaceEngines().then(([synth, ui]) => {
             if (launchSeq !== graphSyncSeq) return;
             workspaceInitialized = true;
-            const nextBlueprint: ProductBlueprint = {
-              ...synth.buildLocalBlueprint(
-                resolvedTitleForInit,
-                initialRepos.map((r) => ({
-                  slug: r.slug,
-                  description: r.description,
-                  topics: r.topics ?? [],
-                  readmeExcerpt: '',
-                  selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-                  framework: r.framework,
-                })),
-                nextBriefForInit ?? undefined
-              ),
-              fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
-              combinedDossierSummary: buildCombinedArchitectureDossierSummary(
-                initialRepos,
-                webUrls
-              ),
-            };
-            set({
-              productBlueprint: nextBlueprint,
-              htmlVersions: buildInitialHtmlVersions(
-                nextBlueprint,
-                initialRepos,
-                chosenPresetForInit,
-                ui.buildLocalStitchHtml
-              ),
-              activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
-            });
+            set(
+              buildSynthesizedWorkspacePatch({
+                projectTitle: resolvedTitleForInit,
+                repos: initialRepos,
+                externalContextUrls: webUrls,
+                designPresetId: chosenPresetForInit,
+                productBrief: nextBriefForInit ?? undefined,
+                synth,
+                ui,
+                includePlaceholderComponents: true,
+                includeRepoMetadata: false,
+              })
+            );
           });
 
     const token = get().githubToken;
@@ -854,7 +941,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                     isRateLimited: rateLimited,
                     statusNotice: rateLimited
                       ? 'Rate limited — Connect GitHub'
-                      : 'No UI components found',
+                      : message,
                     components: [],
                   }
                 : r
@@ -868,7 +955,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                     isRateLimited: rateLimited,
                     statusNotice: rateLimited
                       ? 'Rate limited — Connect GitHub'
-                      : 'No UI components found',
+                      : message,
                     components: [],
                   }
                 : r
@@ -936,6 +1023,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           },
         ],
         nodePositions: nextPos,
+        canvasRedoStack: [],
         hmrLatencyMs: 32 + Math.floor(Math.random() * 18),
       };
     });
@@ -990,7 +1078,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   isRateLimited: rateLimited,
                   statusNotice: rateLimited
                     ? 'Rate limited — Connect GitHub'
-                    : 'No UI components found',
+                    : message,
                   components: [],
                 }
               : r
@@ -1004,7 +1092,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   isRateLimited: rateLimited,
                   statusNotice: rateLimited
                     ? 'Rate limited — Connect GitHub'
-                    : 'No UI components found',
+                    : message,
                   components: [],
                 }
               : r
@@ -1021,12 +1109,121 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }
   },
 
+  retryRepoFetch: async (repoId) => {
+    const target =
+      get().workspaceRepos.find((r) => r.id === repoId) ??
+      get().libraryRepos.find((r) => r.id === repoId);
+    if (!target) return;
+
+    set((state) => ({
+      workspaceRepos: state.workspaceRepos.map((r) =>
+        r.id === repoId
+          ? {
+              ...r,
+              fetchStatus: 'loading',
+              fetchError: undefined,
+              statusNotice: undefined,
+              isRateLimited: false,
+            }
+          : r
+      ),
+      libraryRepos: state.libraryRepos.map((r) =>
+        r.id === repoId
+          ? {
+              ...r,
+              fetchStatus: 'loading',
+              fetchError: undefined,
+              statusNotice: undefined,
+              isRateLimited: false,
+            }
+          : r
+      ),
+    }));
+
+    get().appendLog('info', `[github] Retrying ${target.owner}/${target.repo}...`);
+
+    try {
+      const liveRepo = await fetchGitHubRepo(target.slug, {
+        branchOverride: target.selectedBranch,
+        accent: target.accent,
+        existing: target,
+        token: get().githubToken,
+      });
+
+      const [synth, ui] = await loadWorkspaceEngines();
+      workspaceInitialized = true;
+      graphSyncSeq += 1;
+      set((state) => {
+        const nextRepos = state.workspaceRepos.map((r) =>
+          r.id === repoId ? { ...liveRepo, id: repoId } : r
+        );
+        const nextState = {
+          ...state,
+          workspaceRepos: nextRepos,
+          libraryRepos: state.libraryRepos.map((r) =>
+            r.id === repoId ? { ...liveRepo, id: repoId } : r
+          ),
+        };
+        return {
+          workspaceRepos: nextState.workspaceRepos,
+          libraryRepos: nextState.libraryRepos,
+          ...buildGraphSyncedPatch(nextState, synth, ui),
+        };
+      });
+      persistWorkspaceState(get);
+
+      get().appendLog(
+        'success',
+        `✓ Retried ${liveRepo.slug} · ${liveRepo.components.length} components from ${liveRepo.selectedBranch}`
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'GitHub fetch failed';
+      const rateLimited = /rate limit|403|429/i.test(message);
+      set((state) => ({
+        workspaceRepos: state.workspaceRepos.map((r) =>
+          r.id === repoId
+            ? {
+                ...r,
+                fetchStatus: 'error',
+                fetchError: message,
+                description: message,
+                isRateLimited: rateLimited,
+                statusNotice: rateLimited
+                  ? 'Rate limited — Connect GitHub'
+                  : message,
+                components: [],
+              }
+            : r
+        ),
+        libraryRepos: state.libraryRepos.map((r) =>
+          r.id === repoId
+            ? {
+                ...r,
+                fetchStatus: 'error',
+                fetchError: message,
+                isRateLimited: rateLimited,
+                statusNotice: rateLimited
+                  ? 'Rate limited — Connect GitHub'
+                  : message,
+                components: [],
+              }
+            : r
+        ),
+      }));
+      get().appendLog('warning', `! ${message}`);
+    }
+  },
+
   removeRepoFromCanvas: (repoId) => {
     set((state) => {
+      const target = state.workspaceRepos.find((r) => r.id === repoId);
+      if (!target) return state;
+      const historyPatch = pushCanvasHistory(state, `Removed ${target.slug}`);
       const nextRepos = state.workspaceRepos.filter((r) => r.id !== repoId);
       const nextConnections = state.connections.filter((c) => c.source !== repoId);
       const nextState = { ...state, workspaceRepos: nextRepos, connections: nextConnections };
       return {
+        ...historyPatch,
         workspaceRepos: nextRepos,
         connections: nextConnections,
         inspectedRepoId: state.inspectedRepoId === repoId ? null : state.inspectedRepoId,
@@ -1047,8 +1244,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   clearCanvasRepos: () => {
     set((state) => {
+      if (state.workspaceRepos.length === 0) return state;
+      const count = state.workspaceRepos.length;
+      const historyPatch = pushCanvasHistory(
+        state,
+        `Cleared ${count} ${count === 1 ? 'repo' : 'repos'} from canvas`
+      );
       const nextState = { ...state, workspaceRepos: [], connections: [] };
       return {
+        ...historyPatch,
         workspaceRepos: [],
         connections: [],
         inspectedRepoId: null,
@@ -1069,12 +1273,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     const state = get();
     const invalidIds = new Set(state.workspaceRepos.filter(isInvalid).map((r) => r.id));
+    if (invalidIds.size === 0) {
+      get().appendLog('info', '[canvas] No invalid or empty nodes found');
+      return;
+    }
     const remaining = state.workspaceRepos.filter((r) => !invalidIds.has(r.id));
 
     set((prev) => {
+      const historyPatch = pushCanvasHistory(
+        prev,
+        `Removed ${invalidIds.size} invalid ${invalidIds.size === 1 ? 'node' : 'nodes'}`
+      );
       const nextConnections = prev.connections.filter((c) => !invalidIds.has(c.source));
       const nextState = { ...prev, workspaceRepos: remaining, connections: nextConnections };
       return {
+        ...historyPatch,
         workspaceRepos: remaining,
         libraryRepos: prev.libraryRepos.filter((r) => !invalidIds.has(r.id) && !isInvalid(r)),
         connections: nextConnections,
@@ -1090,11 +1303,83 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     get().appendLog(
       'info',
-      invalidIds.size > 0
-        ? `✓ Removed ${invalidIds.size} invalid/empty ${invalidIds.size === 1 ? 'node' : 'nodes'} from canvas`
-        : '[canvas] No invalid or empty nodes found'
+      `✓ Removed ${invalidIds.size} invalid/empty ${invalidIds.size === 1 ? 'node' : 'nodes'} from canvas`
     );
   },
+
+  undoCanvas: () => {
+    const current = get();
+    if (current.canvasUndoStack.length === 0) return;
+    const snapshot = current.canvasUndoStack[current.canvasUndoStack.length - 1];
+
+    set((state) => {
+      if (state.canvasUndoStack.length === 0) return state;
+      const last = state.canvasUndoStack[state.canvasUndoStack.length - 1];
+      const nextUndo = state.canvasUndoStack.slice(0, -1);
+      const redoSnapshot = createCanvasSnapshot(state, last.label);
+      const nextRedo = [...state.canvasRedoStack, redoSnapshot].slice(-MAX_CANVAS_HISTORY);
+      const nextState = {
+        ...state,
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+      };
+      return {
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+        canvasUndoStack: nextUndo,
+        canvasRedoStack: nextRedo,
+        canvasUndoToast: null,
+        inspectedRepoId:
+          state.inspectedRepoId &&
+          last.workspaceRepos.some((r) => r.id === state.inspectedRepoId)
+            ? state.inspectedRepoId
+            : null,
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
+      };
+    });
+    persistWorkspaceState(get);
+    get().appendLog('info', `[canvas] Undid: ${snapshot.label}`);
+  },
+
+  redoCanvas: () => {
+    const current = get();
+    if (current.canvasRedoStack.length === 0) return;
+    const snapshot = current.canvasRedoStack[current.canvasRedoStack.length - 1];
+
+    set((state) => {
+      if (state.canvasRedoStack.length === 0) return state;
+      const last = state.canvasRedoStack[state.canvasRedoStack.length - 1];
+      const nextRedo = state.canvasRedoStack.slice(0, -1);
+      const undoSnapshot = createCanvasSnapshot(state, last.label);
+      const nextUndo = [...state.canvasUndoStack, undoSnapshot].slice(-MAX_CANVAS_HISTORY);
+      const nextState = {
+        ...state,
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+      };
+      return {
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+        canvasUndoStack: nextUndo,
+        canvasRedoStack: nextRedo,
+        canvasUndoToast: null,
+        inspectedRepoId:
+          state.inspectedRepoId &&
+          last.workspaceRepos.some((r) => r.id === state.inspectedRepoId)
+            ? state.inspectedRepoId
+            : null,
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
+      };
+    });
+    persistWorkspaceState(get);
+    get().appendLog('info', `[canvas] Redid: ${snapshot.label}`);
+  },
+
+  dismissCanvasUndoToast: () => set({ canvasUndoToast: null }),
 
   toggleComponentSelection: (repoId, componentId) => {
     let toggledName = '';
@@ -1195,9 +1480,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   isRateLimited: rateLimited,
                   statusNotice: rateLimited
                     ? 'Rate limited — Connect GitHub'
-                    : r.components.length === 0
-                      ? 'No UI components found'
-                      : undefined,
+                    : msg,
                 }
               : r
           ),
@@ -1239,6 +1522,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       ];
       return {
         connections: nextConnections,
+        canvasRedoStack: [],
         ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
@@ -1248,6 +1532,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       const nextConnections = state.connections.filter((c) => c.id !== connectionId);
       return {
         connections: nextConnections,
+        canvasRedoStack: [],
         ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
@@ -1262,9 +1547,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   runStitch: () => {
     const state = get();
-    const connectedIds = new Set(state.connections.map((c) => c.source));
-    const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
-    const reposToStitch = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const reposToStitch = getActiveWorkspaceRepos(state);
     const runnerKind = state.sandboxRunnerKind;
 
     set({
@@ -1273,7 +1556,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       webContainerError: null,
       sandboxFallbackPrompt: false,
       webContainerStatus: 'booting',
-      lastStitchActionAt: Date.now(),
       previewRefreshKey: state.previewRefreshKey + 1,
     });
 
@@ -1315,9 +1597,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   inventProduct: async () => {
     const state = get();
-    const connectedIds = new Set(state.connections.map((c) => c.source));
-    const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
-    const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const targetRepos = getActiveWorkspaceRepos(state);
     const llmConfig: LlmConfig = {
       provider: state.llmProvider,
       geminiApiKey: state.geminiApiKey,
@@ -1330,10 +1610,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : `Gemini · ${DEFAULT_GEMINI_MODEL}`
       : 'local engine';
 
+    const controller = startActiveAiRun();
     set({ isSynthesizing: true, swarmSteps: [] });
     get().appendLog(
       'info',
-      `[swarm] Starting Scout → Architect → Inventor → Tom/Jerry Retaker (${modelDesc})...`
+      `[swarm] Starting Scout → Architect → Inventor → Bounded Retaker (${modelDesc})...`
     );
 
     try {
@@ -1348,6 +1629,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
+        signal: controller.signal,
         onSwarmStep: (entry) => {
           set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
           get().appendLog(
@@ -1362,6 +1644,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         productBlueprint: blueprint,
         swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
         isSynthesizing: false,
+        refinementHistory: createEmptyRefinementHistory(),
+        runtimeRepairAttempts: {},
         htmlVersions: buildInitialHtmlVersions(
           blueprint,
           targetRepos,
@@ -1379,22 +1663,22 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
+          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.stopReason ? ` · ${blueprint.stopReason}` : ''}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
         );
       }
     } catch (err) {
       set({ isSynthesizing: false });
       const msg = err instanceof Error ? err.message : 'Synthesis failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
     }
   },
 
   generateDesign: async (surfaceOverride) => {
     const state = get();
     const targetSurface = surfaceOverride ?? state.surfaceMode;
-    const connectedIds = new Set(state.connections.map((c) => c.source));
-    const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
-    const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const targetRepos = getActiveWorkspaceRepos(state);
     const llmConfig: LlmConfig = {
       provider: state.llmProvider,
       geminiApiKey: state.geminiApiKey,
@@ -1407,6 +1691,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : `Gemini · ${DEFAULT_GEMINI_MODEL}`
       : 'local generator';
 
+    const controller = startActiveAiRun();
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog(
       'info',
@@ -1425,6 +1710,14 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
+        signal: controller.signal,
+        onSwarmStep: (entry) => {
+          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+          get().appendLog(
+            entry.status === 'retake' ? 'warning' : 'info',
+            `[${entry.agentName}] ${entry.summary}`
+          );
+        },
       });
 
       set((prev) => {
@@ -1441,6 +1734,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           fallbackReason: result.fallbackReason,
           retakeCount: result.retakeCount ?? 0,
           retakeNotes: result.retakeNotes ?? [],
+          stopReason: result.stopReason,
+          iterationsRun: result.iterationsRun,
+          defectScore: result.defectScore,
+          swarmLog: result.swarmLog,
+          budgetWarning: result.budgetWarning,
           timestamp: nowTime(),
         };
         const updatedList = [...list, newEntry];
@@ -1465,13 +1763,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
+          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.stopReason ? ` · ${result.stopReason}` : ''}${result.retakeCount ? ` · ${result.retakeCount} retakes` : ''})`
         );
       }
     } catch (err) {
       set({ isGeneratingDesign: false });
       const msg = err instanceof Error ? err.message : 'Design generation failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
     }
   },
 
@@ -1506,9 +1806,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     if (!trimmed) return;
     const state = get();
     const surface = state.surfaceMode;
-    const connectedIds = new Set(state.connections.map((c) => c.source));
-    const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
-    const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const targetRepos = getActiveWorkspaceRepos(state);
     const llmConfig: LlmConfig = {
       provider: state.llmProvider,
       geminiApiKey: state.geminiApiKey,
@@ -1516,6 +1814,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       openRouterModel: state.openRouterModel,
     };
 
+    const controller = startActiveAiRun();
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
 
@@ -1533,6 +1832,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           surface,
           presetId: latestState.designPresetId,
         });
+      const priorHistory = latestState.refinementHistory[surface] ?? [];
 
       const result = await refineStitchHtml({
         currentHtml,
@@ -1543,23 +1843,49 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         repos: targetRepos,
         geminiApiKey: latestState.geminiApiKey,
         llmConfig,
+        history: priorHistory,
+        signal: controller.signal,
+        onSwarmStep: (entry) => {
+          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+          get().appendLog(
+            entry.status === 'retake' ? 'warning' : 'info',
+            `[${entry.agentName}] ${entry.summary}`
+          );
+        },
       });
 
+      const turnTimestamp = nowTime();
       set((prev) => {
         const list = prev.htmlVersions[surface] ?? [];
         const nextVersionNum = list.length + 1;
+        const versionLabel = `v${nextVersionNum}`;
         const newEntry: StitchHtmlVersion = {
-          id: `v${nextVersionNum}-${surface}-${Date.now()}`,
-          versionLabel: `v${nextVersionNum}`,
+          id: `${versionLabel}-${surface}-${Date.now()}`,
+          versionLabel,
           html: result.html,
           prompt: trimmed,
           presetId: prev.designPresetId,
           source: result.source,
           modelId: result.modelId,
           fallbackReason: result.fallbackReason,
-          timestamp: nowTime(),
+          retakeCount: result.retakeCount ?? 0,
+          retakeNotes: result.retakeNotes ?? [],
+          stopReason: result.stopReason,
+          iterationsRun: result.iterationsRun,
+          defectScore: result.defectScore,
+          swarmLog: result.swarmLog,
+          budgetWarning: result.budgetWarning,
+          timestamp: turnTimestamp,
         };
         const updatedList = [...list, newEntry];
+        const prevTurns = prev.refinementHistory[surface] ?? [];
+        const newTurn: RefinementTurn = {
+          id: `turn-${surface}-${Date.now()}`,
+          instruction: trimmed,
+          summary: `${versionLabel} (${result.source}${result.stopReason ? ` · ${result.stopReason}` : ''})`,
+          timestamp: turnTimestamp,
+          versionLabel,
+        };
         return {
           isGeneratingDesign: false,
           htmlVersions: {
@@ -1570,21 +1896,195 @@ export const useStitchStore = create<StitchState>((set, get) => ({
             ...prev.activeHtmlVersionIndex,
             [surface]: updatedList.length - 1,
           },
+          refinementHistory: {
+            ...prev.refinementHistory,
+            [surface]: [...prevTurns, newTurn].slice(-MAX_REFINEMENT_HISTORY),
+          },
         };
       });
 
+      if (result.budgetWarning) {
+        get().appendLog('warning', `[refine-budget] ${result.budgetWarning}`);
+      }
       if (result.fallbackReason) {
         get().appendLog(
           'warning',
           `! LLM refinement failed (${result.fallbackReason}) — applied local refinement`
         );
       } else {
-        get().appendLog('success', `✓ Refined ${surface} UI → saved new version`);
+        get().appendLog(
+          'success',
+          `✓ Refined ${surface} UI → saved new version (${result.stopReason ?? 'passed'})`
+        );
       }
     } catch (err) {
       set({ isGeneratingDesign: false });
       const msg = err instanceof Error ? err.message : 'Refinement failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
+    }
+  },
+
+  cancelActiveAiRun: () => {
+    if (activeAiAbortController) {
+      activeAiAbortController.abort('Cancelled by user');
+      activeAiAbortController = null;
+      set({ isGeneratingDesign: false, isSynthesizing: false });
+      get().appendLog('warning', '[swarm] Cancelled active AI refinement run');
+    }
+  },
+
+  handlePreviewRuntimeError: async (error) => {
+    const state = get();
+    const targetSurface = error.surface ?? state.surfaceMode;
+    const sourceLabel = error.source === 'webcontainer' ? 'WebContainer' : 'Preview Iframe';
+    const contextPrefix = error.componentTitle
+      ? `${error.componentTitle}${error.repoSlug ? ` (${error.repoSlug})` : ''}: `
+      : '';
+    const detailMessage = `${contextPrefix}${error.message}`;
+
+    const guardStep: SwarmStepEntry = {
+      id: `swarm-runtime-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      stage: 'retaker',
+      agentName: 'Runtime Guard',
+      status: 'retake',
+      surface: targetSurface,
+      summary: `${sourceLabel} runtime error captured: ${detailMessage}`,
+      findings: [detailMessage, ...(error.stack ? [error.stack.split('\n')[0]] : [])],
+      timestamp: error.timestamp || nowTime(),
+    };
+
+    set((prev) => ({
+      lastRuntimeError: error,
+      swarmSteps: [...prev.swarmSteps, guardStep],
+    }));
+    get().appendLog('error', `[runtime-error:${error.source}] ${detailMessage}`);
+
+    if (state.isGeneratingDesign || state.isSynthesizing) {
+      return;
+    }
+
+    const versions = state.htmlVersions[targetSurface] ?? [];
+    const activeIdx = state.activeHtmlVersionIndex[targetSurface] ?? versions.length - 1;
+    const activeVersion = versions[activeIdx];
+    const attemptKey = `${targetSurface}:${activeVersion?.id ?? 'initial'}`;
+    const priorAttempts = state.runtimeRepairAttempts[attemptKey] ?? 0;
+
+    if (priorAttempts >= MAX_RUNTIME_REPAIR_ATTEMPTS) {
+      get().appendLog(
+        'warning',
+        `[runtime-repair] Reached auto-repair cap (${MAX_RUNTIME_REPAIR_ATTEMPTS}) for ${targetSurface}; awaiting manual refinement.`
+      );
+      return;
+    }
+
+    set((prev) => ({
+      runtimeRepairAttempts: {
+        ...prev.runtimeRepairAttempts,
+        [attemptKey]: priorAttempts + 1,
+      },
+      isGeneratingDesign: true,
+    }));
+
+    const controller = startActiveAiRun();
+    get().appendLog(
+      'info',
+      `[runtime-repair] Running bounded auto-repair pass ${priorAttempts + 1}/${MAX_RUNTIME_REPAIR_ATTEMPTS} for ${targetSurface}...`
+    );
+
+    try {
+      await get().ensureWorkspaceInitialized();
+      const { buildLocalStitchHtml, refineStitchHtml } = await loadGenerativeUiEngine();
+      const latestState = get();
+      const latestVersions = latestState.htmlVersions[targetSurface] ?? [];
+      const latestIdx = latestState.activeHtmlVersionIndex[targetSurface] ?? latestVersions.length - 1;
+      const currentHtml =
+        latestVersions[latestIdx]?.html ??
+        buildLocalStitchHtml({
+          blueprint: latestState.productBlueprint,
+          repos: latestState.workspaceRepos,
+          surface: targetSurface,
+          presetId: latestState.designPresetId,
+        });
+
+      const connectedIds = new Set(latestState.connections.map((c) => c.source));
+      const connectedRepos = latestState.workspaceRepos.filter((r) => connectedIds.has(r.id));
+      const targetRepos = connectedRepos.length > 0 ? connectedRepos : latestState.workspaceRepos;
+      const llmConfig: LlmConfig = {
+        provider: latestState.llmProvider,
+        geminiApiKey: latestState.geminiApiKey,
+        openRouterApiKey: latestState.openRouterApiKey,
+        openRouterModel: latestState.openRouterModel,
+      };
+
+      const repairInstruction = `Fix the following live ${sourceLabel} runtime error without removing existing features:\nError: ${detailMessage}${
+        error.stack ? `\nStack:\n${error.stack.slice(0, 600)}` : ''
+      }\nEnsure all scripts guard against null DOM queries, undefined variables, and unhandled promise rejections.`;
+
+      const result = await refineStitchHtml({
+        currentHtml,
+        instruction: repairInstruction,
+        surface: targetSurface,
+        presetId: latestState.designPresetId,
+        blueprint: latestState.productBlueprint,
+        repos: targetRepos,
+        geminiApiKey: latestState.geminiApiKey,
+        llmConfig,
+        history: latestState.refinementHistory[targetSurface] ?? [],
+        signal: controller.signal,
+        maxIterations: 2,
+        onSwarmStep: (entry) => {
+          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+        },
+      });
+
+      set((prev) => {
+        const list = prev.htmlVersions[targetSurface] ?? [];
+        const nextVersionNum = list.length + 1;
+        const versionLabel = `v${nextVersionNum}`;
+        const repairedEntry: StitchHtmlVersion = {
+          id: `${versionLabel}-${targetSurface}-repair-${Date.now()}`,
+          versionLabel,
+          html: result.html,
+          prompt: `Auto-repair: ${error.message.slice(0, 80)}`,
+          presetId: prev.designPresetId,
+          source: result.source,
+          modelId: result.modelId,
+          fallbackReason: result.fallbackReason,
+          retakeCount: result.retakeCount ?? 0,
+          retakeNotes: result.retakeNotes ?? [],
+          stopReason: result.stopReason,
+          iterationsRun: result.iterationsRun,
+          defectScore: result.defectScore,
+          swarmLog: result.swarmLog,
+          timestamp: nowTime(),
+        };
+        const updatedList = [...list, repairedEntry];
+        return {
+          isGeneratingDesign: false,
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [targetSurface]: updatedList,
+          },
+          activeHtmlVersionIndex: {
+            ...prev.activeHtmlVersionIndex,
+            [targetSurface]: updatedList.length - 1,
+          },
+          previewRefreshKey: prev.previewRefreshKey + 1,
+        };
+      });
+
+      get().appendLog(
+        'success',
+        `✓ Auto-repaired ${targetSurface} after runtime error (${result.stopReason ?? 'passed'})`
+      );
+    } catch (err) {
+      set({ isGeneratingDesign: false });
+      const msg = err instanceof Error ? err.message : 'Runtime auto-repair failed';
+      get().appendLog('warning', `! [runtime-repair] ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
     }
   },
 
@@ -1668,10 +2168,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       return { externalContextUrls: merged };
     }),
 
-  clearExternalContextUrls: () => set({ externalContextUrls: [] }),
-
   importReposFromSheet: async (slugs, webUrls = []) => {
-    const cleanSlugs = slugs.slice(0, 12);
+    const cleanSlugs = slugs
+      .slice(0, 12)
+      .map((slug) => slug.trim())
+      .filter(Boolean);
     if (webUrls.length > 0) {
       get().addExternalContextUrls(webUrls);
       get().appendLog(
@@ -1679,11 +2180,159 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         `[url-bridge] Bridged ${webUrls.length} external web/OpenAPI/spec URL(s) into product context.`
       );
     }
+
+    let didSeedRepos = false;
     if (cleanSlugs.length > 0) {
       get().appendLog('info', `[sheet] Importing ${cleanSlugs.length} repositories into canvas...`);
-      for (const slug of cleanSlugs) {
-        await get().addRepoToCanvas(slug);
+
+      const initialState = get();
+      const seenIds = new Set(initialState.workspaceRepos.map((r) => r.id));
+      const baseCount = initialState.workspaceRepos.length;
+
+      interface SeededSheetEntry {
+        input: string;
+        seedRepo: RepoItem;
+        isPresetOrPrivate: boolean;
+        repoIndex: number;
       }
+
+      const seededEntries: SeededSheetEntry[] = [];
+
+      for (const trimmed of cleanSlugs) {
+        const existingPrivate = initialState.privateRepos.find(
+          (r) => r.id === trimmed || r.slug === trimmed
+        );
+        const existingPreset = PRESET_REPOS[trimmed];
+        const parsed = parseGitHubRepoUrl(trimmed);
+        const id = existingPrivate?.id ?? existingPreset?.id ?? parsed?.displaySlug ?? trimmed;
+
+        if (seenIds.has(id)) {
+          get().appendLog('info', `[canvas] ${id} is already linked on the canvas`);
+          continue;
+        }
+        seenIds.add(id);
+
+        const repoIndex = baseCount + seededEntries.length;
+        const nextAccent: RepoAccent = repoIndex % 2 === 0 ? 'primary' : 'secondary';
+        const seedRepo: RepoItem = existingPrivate
+          ? { ...existingPrivate, accent: nextAccent }
+          : existingPreset
+            ? { ...existingPreset, accent: nextAccent }
+            : createPlaceholderRepo(trimmed, nextAccent);
+
+        seededEntries.push({
+          input: trimmed,
+          seedRepo,
+          isPresetOrPrivate: Boolean(existingPreset || existingPrivate),
+          repoIndex,
+        });
+      }
+
+      if (seededEntries.length > 0) {
+        didSeedRepos = true;
+        graphSyncSeq += 1;
+        set((state) => {
+          const seedRepos = seededEntries.map((entry) => entry.seedRepo);
+          const existingLibraryIds = new Set(state.libraryRepos.map((r) => r.id));
+          const newLibraryRepos = seedRepos
+            .filter((r) => !existingLibraryIds.has(r.id))
+            .reverse();
+          const nextPositions = { ...state.nodePositions };
+          const newConnections: CanvasConnection[] = [];
+
+          for (const entry of seededEntries) {
+            nextPositions[entry.seedRepo.id] = {
+              x: 24,
+              y: 40 + entry.repoIndex * 128,
+            };
+            newConnections.push({
+              id: `edge-${entry.seedRepo.id}-to-master`,
+              source: entry.seedRepo.id,
+              target: 'stitched-frontend',
+              accent: entry.seedRepo.accent,
+            });
+          }
+
+          return {
+            workspaceRepos: [...state.workspaceRepos, ...seedRepos],
+            libraryRepos:
+              newLibraryRepos.length > 0
+                ? [...newLibraryRepos, ...state.libraryRepos]
+                : state.libraryRepos,
+            connections: [...state.connections, ...newConnections],
+            nodePositions: nextPositions,
+            hmrLatencyMs: 32 + Math.floor(Math.random() * 18),
+          };
+        });
+
+        await runWithConcurrency(seededEntries, SHEET_IMPORT_MAX_CONCURRENCY, async (entry) => {
+          const { input, seedRepo, isPresetOrPrivate } = entry;
+          get().appendLog('info', `[github] Inspecting ${seedRepo.owner}/${seedRepo.repo}...`);
+
+          try {
+            const liveRepo = await fetchGitHubRepo(input, {
+              accent: seedRepo.accent,
+              existing: seedRepo,
+              token: get().githubToken,
+            });
+
+            set((state) => ({
+              workspaceRepos: state.workspaceRepos.map((r) =>
+                r.id === seedRepo.id ? { ...liveRepo, id: seedRepo.id } : r
+              ),
+              libraryRepos: state.libraryRepos.map((r) =>
+                r.id === seedRepo.id ? { ...liveRepo, id: seedRepo.id } : r
+              ),
+            }));
+
+            get().appendLog(
+              'success',
+              `✓ Linked ${liveRepo.slug} · ${liveRepo.components.length} components from ${liveRepo.selectedBranch}`
+            );
+          } catch (err) {
+            const message = err instanceof Error ? err.message : 'GitHub fetch failed';
+            const rateLimited = /rate limit|403|429/i.test(message);
+            if (!isPresetOrPrivate) {
+              set((state) => ({
+                workspaceRepos: state.workspaceRepos.map((r) =>
+                  r.id === seedRepo.id
+                    ? {
+                        ...r,
+                        fetchStatus: 'error',
+                        fetchError: message,
+                        description: message,
+                        isRateLimited: rateLimited,
+                        statusNotice: rateLimited
+                          ? 'Rate limited — Connect GitHub'
+                          : message,
+                        components: [],
+                      }
+                    : r
+                ),
+                libraryRepos: state.libraryRepos.map((r) =>
+                  r.id === seedRepo.id
+                    ? {
+                        ...r,
+                        fetchStatus: 'error',
+                        fetchError: message,
+                        isRateLimited: rateLimited,
+                        statusNotice: rateLimited
+                          ? 'Rate limited — Connect GitHub'
+                          : message,
+                        components: [],
+                      }
+                    : r
+                ),
+              }));
+            }
+            get().appendLog('warning', `! ${message}`);
+          }
+        });
+      }
+    }
+
+    if (didSeedRepos || webUrls.length > 0) {
+      persistWorkspaceState(get);
     }
     await get().inventProduct();
   },
@@ -1735,14 +2384,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     set({ productBrief: proposed });
     return proposed;
   },
-  saveGeminiApiKey: (key) => {
-    setStoredGeminiKey(key);
-    set({ geminiApiKey: key });
-    get().appendLog(
-      'info',
-      key ? '[ai] Saved Gemini 2.5 Flash API key' : '[ai] Cleared Gemini API key'
-    );
-  },
   saveLlmSettings: ({ provider, geminiApiKey, openRouterApiKey, openRouterModel }) => {
     setStoredLlmProvider(provider);
     setStoredGeminiKey(geminiApiKey);
@@ -1787,6 +2428,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       get().appendLog('info', `[github] Indexed ${privates.length} private repositories`);
     } catch {
       // Token may only have public_repo scope; keep connected cleanly
+    }
+
+    const erroredRepos = get().workspaceRepos.filter(
+      (r) => r.fetchStatus === 'error' || r.isRateLimited
+    );
+    if (erroredRepos.length > 0) {
+      await Promise.all(erroredRepos.map((r) => get().retryRepoFetch(r.id)));
     }
   },
 
@@ -2004,38 +2652,17 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         workspaceInitialized = true;
         const state = get();
         const activeRepos = getActiveWorkspaceRepos(state);
-        const nextBlueprint: ProductBlueprint = {
-          ...synth.buildLocalBlueprint(
-            state.projectTitle,
-            activeRepos.map((r) => ({
-              slug: r.slug,
-              description: r.description,
-              topics: r.topics ?? [],
-              readmeExcerpt: r.readmeSummary || '',
-              selectedComponents: r.components
-                .filter((c) => c.selected && !c.isPlaceholder)
-                .map((c) => c.name),
-              framework: r.framework,
-              architectureLayer: r.architectureLayer,
-            })),
-            state.productBrief
-          ),
-          fourZoneArchitecture: buildFourZoneArchitecture(activeRepos, state.externalContextUrls),
-          combinedDossierSummary: buildCombinedArchitectureDossierSummary(
-            activeRepos,
-            state.externalContextUrls
-          ),
-        };
-        set({
-          productBlueprint: nextBlueprint,
-          htmlVersions: buildInitialHtmlVersions(
-            nextBlueprint,
-            activeRepos,
-            state.designPresetId,
-            ui.buildLocalStitchHtml
-          ),
-          activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
-        });
+        set(
+          buildSynthesizedWorkspacePatch({
+            projectTitle: state.projectTitle,
+            repos: activeRepos,
+            externalContextUrls: state.externalContextUrls,
+            designPresetId: state.designPresetId,
+            productBrief: state.productBrief,
+            synth,
+            ui,
+          })
+        );
       })
       .finally(() => {
         workspaceInitPromise = null;
@@ -2045,16 +2672,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   buildShareableUrl: () => {
-    const s = get();
-    const token = encodeWorkspaceSnapshot({
-      v: 1,
-      projectTitle: s.projectTitle,
-      repoSlugs: s.workspaceRepos.map((r) => r.slug).slice(0, 12),
-      externalContextUrls: s.externalContextUrls,
-      designPresetId: s.designPresetId,
-      surfaceMode: s.surfaceMode,
-      productBrief: s.productBrief,
-    });
+    const token = encodeWorkspaceSnapshot(buildWorkspaceSnapshot(get()));
     if (typeof window === 'undefined') return `https://repostitch.vercel.app/workspace#s=${token}`;
     const fullUrl = `${window.location.origin}/workspace#s=${token}`;
     try {

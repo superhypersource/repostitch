@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { RepoStitchLogo, GitHubIcon } from '../Logo';
 import { Container, Badge, StatusDot } from '../../design-system';
 

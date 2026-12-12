@@ -1,8 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
-import { pushProjectToNewGitHubRepo } from '../../services/github';
+import {
+  fetchUserRepos,
+  parseGitHubRepoUrl,
+  pushProjectAsPullRequest,
+  pushProjectToNewGitHubRepo,
+  type UserGitHubRepoOption,
+} from '../../services/github';
+import {
+  buildGitDeployHandoffUrl,
+  clearStoredDeployToken,
+  deployToNetlify,
+  deployToVercel,
+  getStoredDeployToken,
+  normalizeExternalUrl,
+  setStoredDeployToken,
+  type DeployProvider,
+  type DeployResult,
+} from '../../services/deployProvider';
 import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
@@ -30,7 +47,6 @@ function loadProjectSynthesizerModule() {
   }
   return projectSynthesizerModulePromise;
 }
-
 let productSynthesizerModulePromise: Promise<typeof import('../../services/productSynthesizer')> | null =
   null;
 function loadProductSynthesizerModule() {
@@ -41,6 +57,19 @@ function loadProductSynthesizerModule() {
     });
   }
   return productSynthesizerModulePromise;
+}
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildExportIndexHtml(productName: unknown): string {
+  return `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(productName)}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`;
 }
 
 export function ExportShareModal() {
@@ -82,13 +111,44 @@ export function ExportShareModal() {
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);
+  const [liveDeployUrl, setLiveDeployUrl] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-  const [showGitHubPush, setShowGitHubPush] = useState(false);
+  const [activeExportPanel, setActiveExportPanel] = useState<'none' | 'deploy' | 'github'>('none');
+
+  // GitHub New Repo & Pull Request state
+  const [githubMode, setGithubMode] = useState<'new-repo' | 'pull-request'>('new-repo');
   const [repoNameInput, setRepoNameInput] = useState('');
   const [isPrivateRepo, setIsPrivateRepo] = useState(false);
   const [pushingGitHub, setPushingGitHub] = useState(false);
   const [pushedRepoUrl, setPushedRepoUrl] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
+
+  const [userRepos, setUserRepos] = useState<UserGitHubRepoOption[]>([]);
+  const [loadingUserRepos, setLoadingUserRepos] = useState(false);
+  const [prTargetRepoInput, setPrTargetRepoInput] = useState('');
+  const [prBaseBranchInput, setPrBaseBranchInput] = useState('main');
+  const [prBranchNameInput, setPrBranchNameInput] = useState('');
+  const [prTitleInput, setPrTitleInput] = useState('');
+  const [creatingPr, setCreatingPr] = useState(false);
+  const [createdPrResult, setCreatedPrResult] = useState<{
+    prUrl: string;
+    prNumber: number;
+    branchName: string;
+    fullName: string;
+  } | null>(null);
+  const [prError, setPrError] = useState<string | null>(null);
+
+  // Cloud Deploy Live state (Vercel / Netlify)
+  const [deployProvider, setDeployProvider] = useState<DeployProvider>('vercel');
+  const [deployTokenInput, setDeployTokenInput] = useState('');
+  const [hasSavedDeployToken, setHasSavedDeployToken] = useState(false);
+  const [showDeployToken, setShowDeployToken] = useState(false);
+  const [deploying, setDeploying] = useState(false);
+  const [deployStatusMessage, setDeployStatusMessage] = useState<string | null>(null);
+  const [deployResult, setDeployResult] = useState<DeployResult | null>(null);
+  const [deployError, setDeployError] = useState<string | null>(null);
+  const [handoffRepoUrlInput, setHandoffRepoUrlInput] = useState('');
+
   const [includeDockerBundle, setIncludeDockerBundle] = useState(true);
 
   const slugifiedTitle =
@@ -97,14 +157,82 @@ export function ExportShareModal() {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'ai-canvas-mix';
 
+  const prRepoCandidates = useMemo(() => {
+    const map = new Map<string, { fullName: string; defaultBranch: string; source: 'workspace' | 'account' }>();
+    for (const r of workspaceRepos) {
+      const fullName = `${r.owner}/${r.repo}`;
+      if (r.owner && r.repo && !map.has(fullName)) {
+        map.set(fullName, {
+          fullName,
+          defaultBranch: r.selectedBranch || r.defaultBranch || 'main',
+          source: 'workspace',
+        });
+      }
+    }
+    for (const r of userRepos) {
+      if (!map.has(r.fullName)) {
+        map.set(r.fullName, {
+          fullName: r.fullName,
+          defaultBranch: r.defaultBranch || 'main',
+          source: 'account',
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [workspaceRepos, userRepos]);
+
   useEffect(() => {
     if (isExportModalOpen) {
+      const initialShareUrl = buildShareableUrl();
+      setGeneratedShareUrl(initialShareUrl);
       setRepoNameInput(slugifiedTitle);
+      setPrBranchNameInput(`repostitch/${slugifiedTitle}`);
+      setPrTitleInput(`feat: stitch ${productBlueprint.productName || projectTitle} via RepoStitch`);
+      if (workspaceRepos.length > 0) {
+        const first = workspaceRepos[0];
+        setPrTargetRepoInput(`${first.owner}/${first.repo}`);
+        setPrBaseBranchInput(first.selectedBranch || first.defaultBranch || 'main');
+      }
       setPushError(null);
       setPushedRepoUrl(null);
+      setPrError(null);
+      setCreatedPrResult(null);
+      setDeployError(null);
+      setDeployStatusMessage(null);
       setFeedbackMessage(null);
     }
-  }, [isExportModalOpen, slugifiedTitle]);
+  }, [isExportModalOpen, slugifiedTitle, buildShareableUrl, productBlueprint.productName, projectTitle, workspaceRepos]);
+
+  useEffect(() => {
+    if (!isExportModalOpen) return;
+    const saved = getStoredDeployToken(deployProvider);
+    setDeployTokenInput(saved ?? '');
+    setHasSavedDeployToken(Boolean(saved));
+    setDeployError(null);
+  }, [isExportModalOpen, deployProvider]);
+
+  useEffect(() => {
+    if (!isExportModalOpen || activeExportPanel !== 'github' || githubMode !== 'pull-request' || !githubToken) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingUserRepos(true);
+    fetchUserRepos(githubToken)
+      .then((repos) => {
+        if (!cancelled) {
+          setUserRepos(repos);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: users can still pick workspace repos or enter owner/repo manually
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingUserRepos(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isExportModalOpen, activeExportPanel, githubMode, githubToken]);
 
   useEffect(() => {
     if (!isExportModalOpen) return;
@@ -117,7 +245,7 @@ export function ExportShareModal() {
 
   if (!isExportModalOpen) return null;
 
-  const shareUrl = generatedShareUrl || `repostitch.dev/run/${slugifiedTitle}`;
+  const shareUrl = liveDeployUrl || generatedShareUrl || '';
 
   const buildProjectFiles = async (): Promise<Array<{ path: string; content: string }>> => {
     const pkg = {
@@ -216,7 +344,7 @@ export function ExportShareModal() {
       },
       {
         path: 'index.html',
-        content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${productBlueprint.productName}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+        content: buildExportIndexHtml(productBlueprint.productName),
       },
       { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
       {
@@ -278,16 +406,27 @@ export function ExportShareModal() {
   const possibilities = analyzeStitchPossibilities(workspaceRepos);
 
   const handleCopyLink = async () => {
-    const liveUrl = buildShareableUrl();
-    setGeneratedShareUrl(liveUrl);
+    const targetUrl = liveDeployUrl || buildShareableUrl();
+    if (!liveDeployUrl) {
+      setGeneratedShareUrl(targetUrl);
+    }
     try {
-      await navigator.clipboard.writeText(liveUrl);
+      await navigator.clipboard.writeText(targetUrl);
     } catch {
       // Fallback silent if clipboard blocked
     }
     setCopiedLink(true);
-    setFeedbackMessage('Shareable workspace URL (#s=...) copied to clipboard');
-    appendLog('success', '✓ Generated shareable browser-state URL (#s=...)');
+    setFeedbackMessage(
+      liveDeployUrl
+        ? `Live deployment URL (${liveDeployUrl}) copied to clipboard`
+        : 'Shareable workspace URL (#s=...) copied to clipboard'
+    );
+    appendLog(
+      'success',
+      liveDeployUrl
+        ? `✓ Copied live deployment URL: ${liveDeployUrl}`
+        : '✓ Generated shareable browser-state URL (#s=...)'
+    );
     setTimeout(() => setCopiedLink(false), 1800);
   };
 
@@ -346,6 +485,7 @@ export function ExportShareModal() {
         files,
       });
       setPushedRepoUrl(result.htmlUrl);
+      setHandoffRepoUrlInput(result.htmlUrl);
       setFeedbackMessage(`Pushed ${files.length} files to ${result.fullName}`);
       appendLog('success', `✓ Pushed stitched project to https://github.com/${result.fullName}`);
     } catch (err) {
@@ -357,9 +497,170 @@ export function ExportShareModal() {
     }
   };
 
+  const handleSelectPrRepo = (fullName: string) => {
+    setPrTargetRepoInput(fullName);
+    const match = prRepoCandidates.find((c) => c.fullName === fullName);
+    if (match) {
+      setPrBaseBranchInput(match.defaultBranch);
+    }
+  };
+
+  const handleCreatePullRequest = async () => {
+    if (!githubToken || !githubUser) {
+      closeExportModal();
+      openGitHubModal();
+      return;
+    }
+    setPrError(null);
+    setCreatedPrResult(null);
+
+    const parsed = parseGitHubRepoUrl(prTargetRepoInput);
+    if (!parsed) {
+      setPrError('Enter a valid target repository in "owner/repo" format.');
+      return;
+    }
+
+    setCreatingPr(true);
+    try {
+      const files = await buildProjectFiles();
+      const result = await pushProjectAsPullRequest({
+        token: githubToken,
+        owner: parsed.owner,
+        repo: parsed.repo,
+        baseBranch: prBaseBranchInput.trim() || 'main',
+        branchName: prBranchNameInput.trim() || `repostitch/${slugifiedTitle}`,
+        title:
+          prTitleInput.trim() ||
+          `feat: stitch ${productBlueprint.productName || projectTitle} via RepoStitch`,
+        body: [
+          `Stitched in RepoStitch from: ${workspaceRepos.map((r) => `\`${r.slug}\``).join(', ')}.`,
+          '',
+          productBlueprint.tagline || '',
+          '',
+          `- Files added/updated: ${files.length}`,
+          `- Feature branch: \`${prBranchNameInput.trim() || `repostitch/${slugifiedTitle}`}\``,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        files,
+      });
+      setCreatedPrResult({
+        prUrl: result.prUrl,
+        prNumber: result.prNumber,
+        branchName: result.branchName,
+        fullName: result.fullName,
+      });
+      setFeedbackMessage(
+        `Opened PR #${result.prNumber} on ${result.fullName} (${result.branchName})`
+      );
+      appendLog('success', `✓ Opened GitHub PR #${result.prNumber}: ${result.prUrl}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to create pull request on GitHub.';
+      setPrError(msg);
+      appendLog('error', `✗ GitHub PR creation failed: ${msg}`);
+    } finally {
+      setCreatingPr(false);
+    }
+  };
+
+  const handleDirectDeploy = async () => {
+    const trimmedToken = deployTokenInput.trim();
+    if (!trimmedToken) {
+      setDeployError(
+        `Enter a ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} API token for direct browser upload, or use the zero-token Git handoff below.`
+      );
+      return;
+    }
+
+    setDeployError(null);
+    setDeploying(true);
+    setDeployStatusMessage('Generating stitched Vite/React bundle...');
+    setStoredDeployToken(deployProvider, trimmedToken);
+    setHasSavedDeployToken(true);
+
+    try {
+      const files = await buildProjectFiles();
+      const onStatus = (update: { message: string }) => {
+        setDeployStatusMessage(update.message);
+      };
+
+      const result =
+        deployProvider === 'vercel'
+          ? await deployToVercel({
+              token: trimmedToken,
+              projectName: slugifiedTitle,
+              files,
+              onStatus,
+            })
+          : await deployToNetlify({
+              token: trimmedToken,
+              projectName: slugifiedTitle,
+              files,
+              onStatus,
+            });
+
+      setDeployResult(result);
+      setLiveDeployUrl(result.url);
+      setDeployStatusMessage(
+        `Deployed to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} (${result.readyState})`
+      );
+      setFeedbackMessage(`Live at ${result.url} — share bar and Post to X updated`);
+      appendLog(
+        'success',
+        `✓ Deployed stitched app to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}: ${result.url}`
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : `Failed to deploy to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}.`;
+      setDeployError(msg);
+      setDeployStatusMessage(null);
+      appendLog('error', `✗ Cloud deploy failed: ${msg}`);
+    } finally {
+      setDeploying(false);
+    }
+  };
+
+  const handleDisconnectDeployProvider = () => {
+    clearStoredDeployToken(deployProvider);
+    setDeployTokenInput('');
+    setHasSavedDeployToken(false);
+    setDeployError(null);
+    setFeedbackMessage(
+      `Disconnected ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} token from local storage`
+    );
+  };
+
+  const handleGitDeployHandoff = () => {
+    const repoUrl = (handoffRepoUrlInput || pushedRepoUrl || '').trim();
+    if (!repoUrl) {
+      setDeployError(
+        'Push to a GitHub repository first (or paste an existing GitHub repository URL) to launch a zero-token deploy.'
+      );
+      return;
+    }
+    try {
+      const handoffUrl = buildGitDeployHandoffUrl(deployProvider, repoUrl, slugifiedTitle);
+      setDeployError(null);
+      window.open(handoffUrl, '_blank', 'noopener,noreferrer');
+      setFeedbackMessage(
+        `Opened ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git deploy handoff`
+      );
+      appendLog(
+        'info',
+        `↗ Launched ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git handoff for ${repoUrl}`
+      );
+    } catch (err) {
+      setDeployError(err instanceof Error ? err.message : 'Invalid GitHub repository URL.');
+    }
+  };
+
   const handlePostToX = () => {
+    const rawTarget = liveDeployUrl || generatedShareUrl || buildShareableUrl();
+    const normalizedTarget = normalizeExternalUrl(rawTarget);
     const text = encodeURIComponent(
-      `Just stitched ${workspaceRepos.map((r) => r.slug).join(' + ')} into one live frontend with @RepoStitch: https://${shareUrl}`
+      `Just stitched ${workspaceRepos.map((r) => r.slug).join(' + ')} into one live frontend with @RepoStitch: ${normalizedTarget}`
     );
     window.open(`https://twitter.com/intent/tweet?text=${text}`, '_blank', 'noopener,noreferrer');
   };
@@ -414,17 +715,19 @@ export function ExportShareModal() {
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="font-label text-label-md text-on-surface">
-                Shareable Zero-DB Workspace Link
+                {liveDeployUrl ? 'Live Deployment URL' : 'Shareable Zero-DB Workspace Link'}
               </h2>
               <span className="font-mono text-mono-sm text-secondary">
-                Browser State (#s=...)
+                {liveDeployUrl
+                  ? `Live · ${deployResult?.provider === 'netlify' ? 'Netlify' : 'Vercel'}`
+                  : 'Browser State (#s=...)'}
               </span>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <div className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 rounded bg-surface border border-outline-strong min-w-0">
                 <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                  link
+                  {liveDeployUrl ? 'public' : 'link'}
                 </span>
                 <span className="font-mono text-mono-md text-on-surface truncate">{shareUrl}</span>
               </div>
@@ -437,7 +740,7 @@ export function ExportShareModal() {
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   content_copy
                 </span>
-                <span>{copiedLink ? 'Copied!' : 'Generate Shareable Link'}</span>
+                <span>{copiedLink ? 'Copied!' : liveDeployUrl ? 'Copy Live URL' : 'Copy Shareable Link'}</span>
               </button>
             </div>
 
@@ -546,23 +849,63 @@ export function ExportShareModal() {
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
               <button
                 type="button"
-                onClick={() => setShowGitHubPush((v) => !v)}
-                className={`h-full text-left p-4 rounded-md bg-surface border transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  showGitHubPush ? 'border-primary bg-surface-elevated' : 'border-outline hover:border-primary hover:bg-surface-elevated'
+                onClick={() =>
+                  setActiveExportPanel((prev) => (prev === 'deploy' ? 'none' : 'deploy'))
+                }
+                aria-expanded={activeExportPanel === 'deploy'}
+                className={`h-full text-left p-4 rounded-md bg-surface border transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
+                  activeExportPanel === 'deploy'
+                    ? 'border-secondary bg-surface-elevated'
+                    : 'border-outline hover:border-secondary hover:bg-surface-elevated'
                 }`}
               >
-                <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <GitHubIcon className="w-4 h-4 text-on-surface" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
+                    <span className="material-symbols-outlined text-[18px] text-secondary">
+                      rocket_launch
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary">
+                    Vercel · Netlify
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <h3 className="font-label text-label-lg text-on-surface">Deploy Live</h3>
+                  <p className="text-body-md text-on-surface-muted">
+                    One-click browser deploy or zero-token Git handoff to a live HTTPS URL.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveExportPanel((prev) => (prev === 'github' ? 'none' : 'github'))
+                }
+                aria-expanded={activeExportPanel === 'github'}
+                className={`h-full text-left p-4 rounded-md bg-surface border transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  activeExportPanel === 'github'
+                    ? 'border-primary bg-surface-elevated'
+                    : 'border-outline hover:border-primary hover:bg-surface-elevated'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
+                    <GitHubIcon className="w-4 h-4 text-on-surface" />
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-primary-soft">
+                    New Repo · PR
+                  </span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="font-label text-label-lg text-on-surface">
-                    Push to New GitHub Repo
+                    Push to GitHub
                   </h3>
                   <p className="text-body-md text-on-surface-muted">
-                    Creates a clean unified repo with resolved imports.
+                    Create a new repository or open a Pull Request on an existing repo.
                   </p>
                 </div>
               </button>
@@ -606,12 +949,216 @@ export function ExportShareModal() {
               </button>
             </div>
 
-            {showGitHubPush && (
-              <div className="p-4 rounded-md bg-surface border border-primary/40 flex flex-col gap-3">
+            {activeExportPanel === 'deploy' && (
+              <div className="p-4 rounded-md bg-surface border border-secondary/40 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-label text-label-md text-on-surface">
-                    Create &amp; Push Unified GitHub Repository
+                    Deploy Live to Cloud Hosting
                   </span>
+                  <div
+                    role="tablist"
+                    aria-label="Cloud hosting provider"
+                    className="inline-flex rounded bg-background border border-outline p-0.5 gap-0.5"
+                  >
+                    {(['vercel', 'netlify'] as const).map((provider) => (
+                      <button
+                        key={provider}
+                        type="button"
+                        role="tab"
+                        aria-selected={deployProvider === provider}
+                        onClick={() => setDeployProvider(provider)}
+                        className={`px-3 py-1 rounded font-mono text-mono-sm transition-colors ${
+                          deployProvider === provider
+                            ? 'bg-secondary text-background font-semibold'
+                            : 'text-on-surface-muted hover:text-on-surface'
+                        }`}
+                      >
+                        {provider === 'vercel' ? 'Vercel' : 'Netlify'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Path A: Direct browser upload with user-supplied provider API token */}
+                <div className="flex flex-col gap-2.5 p-3 rounded bg-background/70 border border-outline">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-label-md text-on-surface">
+                      Direct Browser Upload ({deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} API Token)
+                    </span>
+                    {hasSavedDeployToken && (
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-mono-sm text-success">Token saved locally</span>
+                        <button
+                          type="button"
+                          onClick={handleDisconnectDeployProvider}
+                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-muted hover:text-error hover:border-error/60 transition-colors"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1 flex items-center min-w-0">
+                      <input
+                        type={showDeployToken ? 'text' : 'password'}
+                        value={deployTokenInput}
+                        onChange={(e) => setDeployTokenInput(e.target.value)}
+                        aria-label={`${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} API token`}
+                        placeholder={
+                          deployProvider === 'vercel'
+                            ? 'Vercel API token (stored in localStorage)'
+                            : 'Netlify Personal Access Token (stored in localStorage)'
+                        }
+                        className="w-full pl-3 pr-9 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-secondary focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowDeployToken((v) => !v)}
+                        aria-label={showDeployToken ? 'Hide provider token' : 'Show provider token'}
+                        className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
+                      >
+                        <span className="material-symbols-outlined text-[17px]">
+                          {showDeployToken ? 'visibility_off' : 'visibility'}
+                        </span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={deploying || !deployTokenInput.trim()}
+                      onClick={() => void handleDirectDeploy()}
+                      className="px-4 py-2 rounded bg-secondary text-background font-label text-label-md font-semibold hover:opacity-90 disabled:opacity-50 shrink-0"
+                    >
+                      {deploying
+                        ? 'Deploying...'
+                        : `Deploy to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}`}
+                    </button>
+                  </div>
+
+                  <p className="text-body-sm text-on-surface-muted">
+                    Stored only in browser <code className="font-mono text-secondary">localStorage</code> and sent exclusively to{' '}
+                    <code className="font-mono text-on-surface">
+                      {deployProvider === 'vercel' ? 'api.vercel.com' : 'api.netlify.com'}
+                    </code>.
+                  </p>
+
+                  {deployStatusMessage && (
+                    <p role="status" className="font-mono text-mono-sm text-secondary">
+                      {deploying ? '⏳ ' : '✓ '}
+                      {deployStatusMessage}
+                    </p>
+                  )}
+
+                  {deployResult && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-surface border border-success/40">
+                      <a
+                        href={deployResult.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-mono-sm text-success hover:underline truncate"
+                      >
+                        ↗ Live URL: {deployResult.url}
+                      </a>
+                      {deployResult.inspectorUrl && (
+                        <a
+                          href={deployResult.inspectorUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-mono-sm text-on-surface-muted hover:text-on-surface hover:underline shrink-0"
+                        >
+                          Build Logs ↗
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Path B: Zero-token Git deploy handoff */}
+                <div className="flex flex-col gap-2.5 p-3 rounded bg-background/70 border border-outline">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-label-md text-on-surface">
+                      Zero-Token Git Deploy Handoff
+                    </span>
+                    {!pushedRepoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGithubMode('new-repo');
+                          setActiveExportPanel('github');
+                        }}
+                        className="font-mono text-mono-sm text-on-primary-soft hover:underline"
+                      >
+                        Push to GitHub first →
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="url"
+                      value={handoffRepoUrlInput}
+                      onChange={(e) => setHandoffRepoUrlInput(e.target.value)}
+                      aria-label="GitHub repository URL for zero-token deploy"
+                      placeholder="https://github.com/owner/repo"
+                      className="flex-1 min-w-0 px-3 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-secondary focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleGitDeployHandoff}
+                      className="px-4 py-2 rounded bg-surface-elevated border border-outline-strong text-on-surface font-label text-label-md hover:border-secondary shrink-0"
+                    >
+                      Open in {deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} ↗
+                    </button>
+                  </div>
+                  <p className="text-body-sm text-on-surface-muted">
+                    No API token needed — opens {deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} prefilled with your pushed GitHub repository.
+                  </p>
+                </div>
+
+                {deployError && (
+                  <p role="alert" className="font-mono text-mono-sm text-error">
+                    {deployError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {activeExportPanel === 'github' && (
+              <div className="p-4 rounded-md bg-surface border border-primary/40 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="tablist"
+                    aria-label="GitHub export mode"
+                    className="inline-flex rounded bg-background border border-outline p-0.5 gap-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={githubMode === 'new-repo'}
+                      onClick={() => setGithubMode('new-repo')}
+                      className={`px-3 py-1 rounded font-mono text-mono-sm transition-colors ${
+                        githubMode === 'new-repo'
+                          ? 'bg-primary text-on-primary font-semibold'
+                          : 'text-on-surface-muted hover:text-on-surface'
+                      }`}
+                    >
+                      New Repository
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={githubMode === 'pull-request'}
+                      onClick={() => setGithubMode('pull-request')}
+                      className={`px-3 py-1 rounded font-mono text-mono-sm transition-colors ${
+                        githubMode === 'pull-request'
+                          ? 'bg-primary text-on-primary font-semibold'
+                          : 'text-on-surface-muted hover:text-on-surface'
+                      }`}
+                    >
+                      Pull Request
+                    </button>
+                  </div>
+
                   {githubUser ? (
                     <span className="font-mono text-mono-sm text-secondary">
                       @{githubUser.login}
@@ -624,50 +1171,205 @@ export function ExportShareModal() {
                 </div>
 
                 {githubUser && githubToken ? (
-                  <>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={repoNameInput}
-                        onChange={(e) => setRepoNameInput(e.target.value)}
-                        aria-label="New GitHub repository name"
-                        placeholder="my-stitched-app"
-                        className="flex-1 min-w-0 px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setIsPrivateRepo((v) => !v)}
-                        className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface hover:border-primary shrink-0"
-                      >
-                        {isPrivateRepo ? 'Private' : 'Public'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={pushingGitHub || !repoNameInput.trim()}
-                        onClick={() => void handleConfirmGitHubPush()}
-                        className="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft disabled:opacity-50 shrink-0"
-                      >
-                        {pushingGitHub ? 'Pushing...' : 'Push Repo'}
-                      </button>
-                    </div>
-                    {pushedRepoUrl && (
-                      <a
-                        href={pushedRepoUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-mono-sm text-secondary hover:underline"
-                      >
-                        ↗ Open {pushedRepoUrl}
-                      </a>
-                    )}
-                    {pushError && (
-                      <p className="font-mono text-mono-sm text-error">{pushError}</p>
-                    )}
-                  </>
+                  githubMode === 'new-repo' ? (
+                    <>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={repoNameInput}
+                          onChange={(e) => setRepoNameInput(e.target.value)}
+                          aria-label="New GitHub repository name"
+                          placeholder="my-stitched-app"
+                          className="flex-1 min-w-0 px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setIsPrivateRepo((v) => !v)}
+                          className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface hover:border-primary shrink-0"
+                        >
+                          {isPrivateRepo ? 'Private' : 'Public'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pushingGitHub || !repoNameInput.trim()}
+                          onClick={() => void handleConfirmGitHubPush()}
+                          className="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft disabled:opacity-50 shrink-0"
+                        >
+                          {pushingGitHub ? 'Pushing...' : 'Push Repo'}
+                        </button>
+                      </div>
+                      {pushedRepoUrl && (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <a
+                            href={pushedRepoUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono text-mono-sm text-secondary hover:underline"
+                          >
+                            ↗ Open {pushedRepoUrl}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => setActiveExportPanel('deploy')}
+                            className="font-mono text-mono-sm text-on-primary-soft hover:underline"
+                          >
+                            Deploy this repo live →
+                          </button>
+                        </div>
+                      )}
+                      {pushError && (
+                        <p role="alert" className="font-mono text-mono-sm text-error">
+                          {pushError}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <div className="sm:col-span-8 flex flex-col gap-1">
+                          <label
+                            htmlFor="pr-target-repo"
+                            className="font-mono text-mono-sm text-on-surface-muted"
+                          >
+                            Target Repository (owner/repo)
+                          </label>
+                          <input
+                            id="pr-target-repo"
+                            type="text"
+                            list="pr-repo-candidates"
+                            value={prTargetRepoInput}
+                            onChange={(e) => handleSelectPrRepo(e.target.value)}
+                            placeholder="owner/repository"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                          />
+                          <datalist id="pr-repo-candidates">
+                            {prRepoCandidates.map((candidate) => (
+                              <option key={candidate.fullName} value={candidate.fullName}>
+                                {candidate.fullName} ({candidate.source})
+                              </option>
+                            ))}
+                          </datalist>
+                        </div>
+
+                        <div className="sm:col-span-4 flex flex-col gap-1">
+                          <label
+                            htmlFor="pr-base-branch"
+                            className="font-mono text-mono-sm text-on-surface-muted"
+                          >
+                            Base Branch
+                          </label>
+                          <input
+                            id="pr-base-branch"
+                            type="text"
+                            value={prBaseBranchInput}
+                            onChange={(e) => setPrBaseBranchInput(e.target.value)}
+                            placeholder="main"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {prRepoCandidates.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[11px] text-on-surface-muted">
+                            {loadingUserRepos ? 'Loading repos...' : 'Quick pick:'}
+                          </span>
+                          {prRepoCandidates.slice(0, 5).map((candidate) => (
+                            <button
+                              key={candidate.fullName}
+                              type="button"
+                              onClick={() => handleSelectPrRepo(candidate.fullName)}
+                              className={`px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                                prTargetRepoInput === candidate.fullName
+                                  ? 'bg-primary/20 border-primary text-on-surface'
+                                  : 'bg-background border-outline text-on-surface-muted hover:border-outline-strong hover:text-on-surface'
+                              }`}
+                            >
+                              {candidate.fullName}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <div className="sm:col-span-5 flex flex-col gap-1">
+                          <label
+                            htmlFor="pr-feature-branch"
+                            className="font-mono text-mono-sm text-on-surface-muted"
+                          >
+                            New Feature Branch
+                          </label>
+                          <input
+                            id="pr-feature-branch"
+                            type="text"
+                            value={prBranchNameInput}
+                            onChange={(e) => setPrBranchNameInput(e.target.value)}
+                            placeholder="repostitch/my-feature"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-7 flex flex-col gap-1">
+                          <label
+                            htmlFor="pr-title-input"
+                            className="font-mono text-mono-sm text-on-surface-muted"
+                          >
+                            Pull Request Title
+                          </label>
+                          <input
+                            id="pr-title-input"
+                            type="text"
+                            value={prTitleInput}
+                            onChange={(e) => setPrTitleInput(e.target.value)}
+                            placeholder="feat: add stitched app from RepoStitch"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-body-sm text-on-surface-muted">
+                          Creates a new branch with one atomic commit — never writes directly to{' '}
+                          <code className="font-mono text-on-surface">{prBaseBranchInput || 'main'}</code>.
+                        </span>
+                        <button
+                          type="button"
+                          disabled={
+                            creatingPr ||
+                            !prTargetRepoInput.trim() ||
+                            !prBranchNameInput.trim() ||
+                            !prTitleInput.trim()
+                          }
+                          onClick={() => void handleCreatePullRequest()}
+                          className="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft disabled:opacity-50 shrink-0"
+                        >
+                          {creatingPr ? 'Creating PR...' : 'Create PR'}
+                        </button>
+                      </div>
+
+                      {createdPrResult && (
+                        <a
+                          href={createdPrResult.prUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-mono-sm text-success hover:underline"
+                        >
+                          ↗ Open PR #{createdPrResult.prNumber} on {createdPrResult.fullName} (
+                          {createdPrResult.branchName})
+                        </a>
+                      )}
+                      {prError && (
+                        <p role="alert" className="font-mono text-mono-sm text-error">
+                          {prError}
+                        </p>
+                      )}
+                    </>
+                  )
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-body-md text-on-surface-muted">
-                      Connect a GitHub Personal Access Token with <code className="font-mono text-on-surface">repo</code> scope to publish directly.
+                      Connect a GitHub Personal Access Token with{' '}
+                      <code className="font-mono text-on-surface">repo</code> scope to publish repositories or open pull requests.
                     </span>
                     <button
                       type="button"
