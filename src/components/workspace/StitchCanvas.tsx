@@ -113,8 +113,8 @@ export function StitchCanvasInner() {
 
   const onNodesChange: OnNodesChange<StitchFlowNode> = useCallback(
     (changes) => {
-      for (const change of changes) {
-        if (change.type === 'position' && change.position) {
+      for (const change of changes.getByType('position')) {
+        if (change.position) {
           updateNodePosition(change.id, change.position);
         }
       }
@@ -124,10 +124,8 @@ export function StitchCanvasInner() {
 
   const onEdgesChange: OnEdgesChange<GlowingFlowEdge> = useCallback(
     (changes) => {
-      for (const change of changes) {
-        if (change.type === 'remove') {
-          removeConnection(change.id);
-        }
+      for (const change of changes.getByType('remove')) {
+        removeConnection(change.id);
       }
     },
     [removeConnection],
@@ -147,7 +145,7 @@ export function StitchCanvasInner() {
   }, []);
 
   useEffect(() => {
-    void workspaceRepos.length;
+    if (workspaceRepos.length < 0) return;
     const timer = setTimeout(() => {
       void fitView({ padding: 0.2, duration: 250 });
     }, 60);
@@ -213,9 +211,8 @@ export function StitchCanvasInner() {
   };
 
   return (
-    <div
-      role="application"
-      aria-label="Stitch canvas"
+    <section
+      aria-label="Repository stitching canvas"
       className="relative flex-1 flex flex-col min-h-[460px] lg:min-h-0 bg-background"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
@@ -411,7 +408,7 @@ export function StitchCanvasInner() {
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 

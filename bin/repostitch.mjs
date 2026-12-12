@@ -267,6 +267,7 @@ Usage:
   repostitch projects delete <id> [--json]
   repostitch stitch --repo <slug> [--preset <id>] [--name <name>] [--out <dir>] [--json]
   repostitch export (--project <id> | --build <id>) [--output <dir>] [--json]
+  repostitch mcp
 `);
 }
 
@@ -282,6 +283,14 @@ async function main() {
   if (!cmd || flags.help || cmd === 'help') {
     printHelp();
     process.exit(0);
+  }
+
+  if (cmd === 'mcp') {
+    const { startMcpStdioServer } = await import('./repostitch-mcp.mjs');
+    await startMcpStdioServer({
+      defaults: { apiUrl, token, config },
+    });
+    return;
   }
 
   if (cmd === 'login') {

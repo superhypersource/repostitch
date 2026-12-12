@@ -78,38 +78,36 @@ type HookSlot = {
   getSnapshot?: () => unknown;
 };
 
-interface LegacyReactInternals {
-  ReactCurrentDispatcher?: { current: unknown };
+interface React18Internals {
+  ReactCurrentDispatcher: { current: unknown };
 }
 
 interface React19Internals {
   H: unknown;
 }
 
-function getCurrentDispatcher(): unknown {
-  const reactAny = React as unknown as {
-    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
-    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: LegacyReactInternals;
-  };
-  if (reactAny.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
-    return reactAny.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H;
+const reactInternals18 = (
+  React as unknown as {
+    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: React18Internals;
   }
-  return reactAny.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?.ReactCurrentDispatcher
-    ?.current;
+).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+
+const reactInternals19 = (
+  React as unknown as {
+    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
+  }
+).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+
+function getCurrentDispatcher(): unknown {
+  if (reactInternals19) return reactInternals19.H;
+  return reactInternals18?.ReactCurrentDispatcher.current;
 }
 
 function setCurrentDispatcher(dispatcher: unknown): void {
-  const reactAny = React as unknown as {
-    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
-    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: LegacyReactInternals;
-  };
-  if (reactAny.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
-    reactAny.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H = dispatcher;
-    return;
-  }
-  if (reactAny.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?.ReactCurrentDispatcher) {
-    reactAny.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher.current =
-      dispatcher;
+  if (reactInternals19) {
+    reactInternals19.H = dispatcher;
+  } else if (reactInternals18) {
+    reactInternals18.ReactCurrentDispatcher.current = dispatcher;
   }
 }
 
@@ -316,9 +314,9 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(injectSpy).toHaveBeenCalledTimes(1);
 
     // 1. Simulate 60Hz canvas node drag via 60 updateNodePosition mutations
-    for (const c of allComponents) {
+    allComponents.forEach((c) => {
       c.resetRenderCount();
-    }
+    });
     injectSpy.mockClear();
 
     const targetRepoId = useStitchStore.getState().workspaceRepos[0]?.id ?? 'stitched-frontend';
@@ -331,15 +329,15 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(preview.getRenderCount()).toBe(0);
     expect(consoleDrawer.getRenderCount()).toBe(0);
     expect(sidebar.getRenderCount()).toBe(0);
-    for (const m of modals) {
+    modals.forEach((m) => {
       expect(m.getRenderCount()).toBe(0);
-    }
+    });
     expect(injectSpy).toHaveBeenCalledTimes(0);
 
     // 2. Simulate 50 rapid WebContainer stdout log entries via appendLog
-    for (const c of allComponents) {
+    allComponents.forEach((c) => {
       c.resetRenderCount();
-    }
+    });
     injectSpy.mockClear();
 
     for (let i = 0; i < 50; i++) {
@@ -351,15 +349,15 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(preview.getRenderCount()).toBe(0);
     expect(canvas.getRenderCount()).toBe(0);
     expect(sidebar.getRenderCount()).toBe(0);
-    for (const m of modals) {
+    modals.forEach((m) => {
       expect(m.getRenderCount()).toBe(0);
-    }
+    });
     expect(injectSpy).toHaveBeenCalledTimes(0);
 
     // 3. Simulate sidebar repository search updates via setRepoSearchQuery
-    for (const c of allComponents) {
+    allComponents.forEach((c) => {
       c.resetRenderCount();
-    }
+    });
     injectSpy.mockClear();
 
     useStitchStore.getState().setRepoSearchQuery('shadcn');
@@ -371,9 +369,9 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(canvas.getRenderCount()).toBe(0);
     expect(preview.getRenderCount()).toBe(0);
     expect(consoleDrawer.getRenderCount()).toBe(0);
-    for (const m of modals) {
+    modals.forEach((m) => {
       expect(m.getRenderCount()).toBe(0);
-    }
+    });
     expect(injectSpy).toHaveBeenCalledTimes(0);
 
     // 4. Verify injectGuaranteedBaseStyles is memoized across unrelated LivePreviewPane re-renders

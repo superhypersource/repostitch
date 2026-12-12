@@ -1,11 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildLocalStitchHtml,
   injectGuaranteedBaseStyles,
+  injectPreviewRuntimeBridge,
   refineStitchHtml,
 } from './generativeUiEngine';
 import { PRESET_REPOS } from './github';
 import { buildLocalBlueprint } from './productSynthesizer';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const sampleRepos = [PRESET_REPOS['shadcn/ui'], PRESET_REPOS['open-webui']];
 const sampleBlueprint = buildLocalBlueprint(
@@ -86,5 +91,93 @@ describe('generativeUiEngine local synthesis & refinement', () => {
     );
     expect(styled).toContain('--rs-bg: #F8FAFC');
     expect(styled).toContain('--rs-surface: #FFFFFF');
+  });
+
+  it('preserves HTML documents larger than 24000 chars without silent slicing and runs rubric audit in refineStitchHtml', async () => {
+    const filler = `<section data-marker="bulk">${'A'.repeat(28_000)}</section>`;
+    const tailMarker = 'TAIL_MARKER_PRESERVED_999';
+    const largeHtml = `<!DOCTYPE html>
+<html lang="en">
+<head><title>Large App</title></head>
+<body>
+  <main>
+    <h1>Agent Studio</h1>
+    <p>Integrates shadcn/ui and open-webui</p>
+    ${filler}
+    <footer>${tailMarker}</footer>
+    <button id="go" type="button">Go</button>
+  </main>
+  <script>document.getElementById('go').addEventListener('click', function(){});</script>
+</body>
+</html>`;
+    expect(largeHtml.length).toBeGreaterThan(24_000);
+
+    let sentPromptContent = '';
+    let callCount = 0;
+    const mockFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      callCount += 1;
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      const userMessages = (body.messages ?? []).filter((m: { role: string }) => m.role === 'user');
+      if (callCount === 1) {
+        sentPromptContent = userMessages[userMessages.length - 1]?.content ?? '';
+        // First response has a blocking defect (Lorem ipsum placeholder) -> triggers bounded repair pass
+        return new Response(
+          JSON.stringify({
+            model: 'nvidia/nemotron-3-nano-30b-a3b:free',
+            choices: [
+              {
+                message: {
+                  content: largeHtml.replace('Agent Studio', 'Lorem ipsum placeholder'),
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      // Second response (repair pass) fixes the placeholder and preserves the tail marker
+      return new Response(
+        JSON.stringify({
+          model: 'nvidia/nemotron-3-nano-30b-a3b:free',
+          choices: [{ message: { content: largeHtml } }],
+        }),
+        { status: 200 },
+      );
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await refineStitchHtml({
+      currentHtml: largeHtml,
+      instruction: 'Polish footer typography',
+      surface: 'dashboard',
+      presetId: 'obsidian',
+      blueprint: sampleBlueprint,
+      repos: sampleRepos,
+      llmConfig: {
+        provider: 'openrouter',
+        openRouterApiKey: 'test-key',
+        openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
+        geminiApiKey: null,
+      },
+    });
+
+    // Full document (>24KB) including tailMarker was sent without silent slicing
+    expect(sentPromptContent).toContain(tailMarker);
+    // Bounded audit detected Lorem ipsum on pass 0 and repaired it on pass 1
+    expect(callCount).toBe(2);
+    expect(res.stopReason).toBe('passed');
+    expect(res.iterationsRun).toBe(1);
+    expect(res.html).toContain(tailMarker);
+    expect(res.html).not.toMatch(/lorem ipsum/i);
+    expect(res.html).toContain('repostitch-runtime-bridge');
+  });
+
+  it('injects preview runtime error bridge idempotently', () => {
+    const base = '<!DOCTYPE html><html><head><title>T</title></head><body><p>Hi</p></body></html>';
+    const once = injectPreviewRuntimeBridge(base, 'dashboard');
+    const twice = injectPreviewRuntimeBridge(once, 'dashboard');
+    expect(once).toContain('repostitch:runtime-error');
+    expect(once).toContain('unhandledrejection');
+    expect(twice.match(/id="repostitch-runtime-bridge"/g)?.length).toBe(1);
   });
 });
