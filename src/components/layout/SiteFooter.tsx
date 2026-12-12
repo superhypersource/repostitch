@@ -49,12 +49,12 @@ export function SiteFooter() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-outline bg-background/90 relative z-10">
+    <footer className="border-t-2 border-rule-green bg-surface-footer relative z-10">
       <Container className="py-12 lg:py-16">
         <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_repeat(4,1fr)] gap-10 lg:gap-8">
           <div className="flex flex-col gap-4 max-w-xs">
             <Link to="/" className="inline-flex items-center gap-2.5" aria-label="RepoStitch home">
-              <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]">
+              <span className="w-8 h-8 rounded-md bg-background border border-outline-strong flex items-center justify-center text-on-background">
                 <RepoStitchLogo size={18} />
               </span>
               <span className="font-headline text-title-md text-on-background tracking-tight">RepoStitch</span>
@@ -63,7 +63,7 @@ export function SiteFooter() {
               Stitch open-source repos into one live, playable frontend — in the browser, in the open.
             </p>
             <div className="flex items-center gap-2">
-              <Badge variant="soft" tone="success" className="whitespace-nowrap">
+              <Badge variant="soft" tone="primary" className="whitespace-nowrap">
                 <StatusDot tone="success" className="mr-1" /> All systems normal
               </Badge>
             </div>
@@ -72,7 +72,7 @@ export function SiteFooter() {
                 href="https://github.com/superhypersource/repostitch"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-surface border border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong transition-colors font-label text-label-md"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm bg-surface-elevated border border-outline-strong text-on-background hover:border-on-surface-muted transition-colors font-label text-label-md"
               >
                 <GitHubIcon className="w-4 h-4" /> Star on GitHub
               </a>
@@ -82,7 +82,7 @@ export function SiteFooter() {
 
           {COLUMNS.map((col) => (
             <nav key={col.title} aria-label={col.title} className="flex flex-col gap-2.5">
-              <h3 className="font-mono text-[11px] uppercase tracking-wider text-on-surface-muted">
+              <h3 className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-muted">
                 {col.title}
               </h3>
               {col.links.map((link) =>
@@ -92,7 +92,7 @@ export function SiteFooter() {
                     href={link.to}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-label-md text-on-surface hover:text-secondary transition-colors"
+                    className="text-label-md text-on-surface hover:text-link transition-colors"
                   >
                     {link.label}
                   </a>
@@ -100,7 +100,7 @@ export function SiteFooter() {
                   <Link
                     key={link.label}
                     to={link.to}
-                    className="text-label-md text-on-surface hover:text-secondary transition-colors"
+                    className="text-label-md text-on-surface hover:text-link transition-colors"
                   >
                     {link.label}
                   </Link>

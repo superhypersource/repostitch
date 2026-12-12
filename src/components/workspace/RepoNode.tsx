@@ -21,11 +21,6 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
   const isPrimary = repo.accent === 'primary';
   const isError = repo.fetchStatus === 'error' && !repo.isRateLimited;
   const dotBg = isError ? 'bg-error' : isPrimary ? 'bg-primary' : 'bg-secondary';
-  const glowShadow = isError
-    ? 'shadow-[0_0_20px_rgba(239,68,68,0.16)]'
-    : isPrimary
-      ? 'shadow-[0_0_20px_rgba(139,92,246,0.12)]'
-      : 'shadow-[0_0_20px_rgba(6,182,212,0.12)]';
   const borderClass = isError
     ? selected
       ? 'border-error'
@@ -45,7 +40,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
 
   return (
     <article
-      className={`min-w-[248px] max-w-[272px] p-3 rounded-md bg-surface/95 border ${borderClass} ${glowShadow} flex flex-col gap-2 relative transition-colors duration-state-change ease-state-change cursor-grab active:cursor-grabbing`}
+      className={`min-w-[248px] max-w-[272px] p-3 rounded bg-surface border ${borderClass} flex flex-col gap-2 relative transition-colors duration-state-change ease-state-change cursor-grab active:cursor-grabbing`}
     >
       <header className="flex items-center justify-between gap-2">
         <h3 className="min-w-0 flex-1 font-mono text-mono-md text-on-surface">

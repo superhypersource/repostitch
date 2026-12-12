@@ -14,7 +14,7 @@ export function MasterNode({ data }: NodeProps<MasterFlowNode>) {
   const surfaceMode = useStitchStore((s) => s.surfaceMode);
 
   return (
-    <article className="min-w-[220px] p-3.5 rounded-md bg-surface-elevated border border-secondary shadow-[0_0_28px_rgba(6,182,212,0.18)] flex flex-col gap-2.5 relative">
+    <article className="min-w-[220px] p-3.5 rounded bg-surface border border-primary flex flex-col gap-2.5 relative">
       <Handle
         type="target"
         position={Position.Left}

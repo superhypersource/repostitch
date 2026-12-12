@@ -17,7 +17,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
 import {
-  Badge,
   BareInput,
   Body,
   Button,
@@ -30,11 +29,11 @@ import {
   Chip,
   Container,
   Display,
+  Eyebrow,
   Headline,
   Mono,
   Section,
   SectionHeader,
-  StatusDot,
   Title,
 } from '../design-system';
 
@@ -371,34 +370,20 @@ export function LandingPage() {
   }, [previewRepos, promptInput, selectedPreset, previewSurface, llmProvider]);
 
   return (
-    <div className="min-h-screen relative overflow-x-clip dot-grid-bg flex flex-col bg-background text-on-background">
+    <div className="min-h-screen relative overflow-x-clip flex flex-col bg-background text-on-background">
       <SkipLink />
-      {/* Ambient glows */}
-      <div
-        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[300px] rounded-full bg-primary/10 blur-[100px]"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute top-20 left-1/3 -translate-x-1/3 w-[440px] h-[220px] rounded-full bg-secondary/8 blur-[90px]"
-        aria-hidden="true"
-      />
 
       {/* 1. Top navbar */}
       <SiteHeader />
 
       <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 focus:outline-none">
         {/* 2. Hero + studio entry bar */}
-        <section className="pt-14 pb-12">
+        <section className="pt-14 pb-12 border-b border-outline dot-grid-bg">
           <Container className="flex flex-col items-center gap-gutter-lg">
-            <div className="mx-auto flex flex-col items-center gap-gutter-sm text-center max-w-3xl framer-reveal">
-              <Badge variant="soft" tone="success" icon={<StatusDot tone="success" pulse />}>
-                WebContainer v2 · Zero-Backend Live Runtime
-              </Badge>
+            <div className="mx-auto flex flex-col items-center gap-4 text-center max-w-3xl framer-reveal">
+              <Eyebrow>WebContainer v2 · Zero-Backend Live Runtime</Eyebrow>
               <Display>
-                Stitch open-source repos into{' '}
-                <span className="bg-gradient-to-r from-on-background via-primary to-secondary bg-clip-text text-transparent">
-                  one live frontend.
-                </span>
+                Stitch open-source repos into one live frontend.
               </Display>
               <Body className="text-body-lg max-w-2xl text-pretty">
                 Mount multiple GitHub repositories or sheets into a browser-native WebContainer with
@@ -406,18 +391,13 @@ export function LandingPage() {
               </Body>
             </div>
 
-            {/* Elevated Hero Command Studio Card */}
+            {/* Hairline-framed Hero Command Studio */}
             <div className="w-full max-w-4xl mx-auto relative mt-2 text-left">
-              <div
-                className="pointer-events-none absolute -inset-px rounded-xl bg-gradient-to-r from-primary/35 via-secondary/25 to-primary/35 opacity-60 blur-[1px]"
-                aria-hidden="true"
-              />
-              <div className="relative rounded-xl studio-glass border border-outline-strong p-4 md:p-5 flex flex-col gap-3.5 shadow-[0_24px_72px_rgba(0,0,0,0.6)]">
-                <div className="pointer-events-none absolute inset-x-8 top-0 h-px studio-top-highlight" aria-hidden="true" />
+              <div className="relative rounded-none bg-surface border border-outline-strong p-4 md:p-5 flex flex-col gap-3.5">
                 {/* Row 1: prompt */}
-                <div className="flex flex-col gap-2 px-3 py-2.5 rounded-lg bg-background/70 border border-outline focus-within:border-primary/70 transition-colors">
+                <div className="flex flex-col gap-2 px-3 py-2.5 rounded-sm bg-background border border-outline-strong focus-within:border-primary transition-colors">
                   <div className="flex items-center gap-2">
-                    <span className="hidden sm:inline text-primary shrink-0" aria-hidden="true">
+                    <span className="hidden sm:inline text-secondary shrink-0" aria-hidden="true">
                       <SparklesIcon className="w-[18px] h-[18px]" />
                     </span>
                     <input
@@ -437,7 +417,7 @@ export function LandingPage() {
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted mr-0.5">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-on-surface-muted mr-0.5">
                       Try
                     </span>
                     {STARTER_PROMPTS.map((sp) => (
@@ -458,9 +438,9 @@ export function LandingPage() {
                 </div>
 
                 {/* Row 2: mounted repos + actions */}
-                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 pt-2 border-t border-outline/60">
-                  <div className="flex-1 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-elevated/60 border border-outline focus-within:border-primary/70">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted mr-0.5">
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 pt-2.5 border-t border-outline">
+                  <div className="flex-1 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-sm bg-background border border-outline-strong focus-within:border-primary">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-on-surface-muted mr-0.5">
                       Mounted:
                     </span>
                     {landingRepos.map((slug, idx) => (
@@ -490,7 +470,7 @@ export function LandingPage() {
                       variant="secondary"
                       size="md"
                       onClick={openImportSheetModal}
-                      startIcon={<TableIcon />}
+                      startIcon={<TableIcon className="w-4 h-4 text-on-surface-muted" />}
                       title="Extract repos & URLs from Google Sheets, CSV, or bulk notes"
                     >
                       Import sheet
@@ -504,7 +484,6 @@ export function LandingPage() {
                       size="md"
                       onClick={() => handleLaunchWorkspace(true)}
                       endIcon={<ArrowRightIcon />}
-                      className="shadow-[0_0_24px_rgba(139,92,246,0.45)]"
                     >
                       Stitch &amp; Preview
                     </Button>
@@ -512,8 +491,8 @@ export function LandingPage() {
                 </div>
 
                 {/* Row 3: aesthetic picker */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline/60">
-                  <span className="font-mono text-[11px] text-on-surface-muted">Visual aesthetic</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-outline">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-on-surface-muted">Visual aesthetic</span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {FEATURED_AESTHETICS.map((aes) => {
                       const preset = DESIGN_PRESETS[aes.id];
@@ -528,11 +507,11 @@ export function LandingPage() {
                         >
                           <span className="inline-flex items-center gap-0.5 mr-1.5" aria-hidden="true">
                             <span
-                              className="w-2 h-2 rounded-full border border-white/20"
+                              className="w-2 h-2 rounded-full border border-outline-strong"
                               style={{ backgroundColor: preset.swatchColors[1] }}
                             />
                             <span
-                              className="w-2 h-2 rounded-full border border-white/20"
+                              className="w-2 h-2 rounded-full border border-outline-strong"
                               style={{ backgroundColor: preset.swatchColors[2] }}
                             />
                           </span>
@@ -549,9 +528,9 @@ export function LandingPage() {
         </section>
 
         {/* 3. Framed 3-Pane Architecture Showcase */}
-        <Section id="preview" className="pt-0 pb-20">
+        <Section id="preview" className="pt-12 pb-16 border-b border-outline">
           <Container>
-            <div className="rounded-xl border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-surface/80">
+            <div className="rounded-none border border-outline-strong overflow-hidden bg-surface">
               {/* Window chrome */}
               <div className="px-gutter-md py-2.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-gutter-md">
                 <div className="flex items-center gap-2">
@@ -567,7 +546,7 @@ export function LandingPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
                     Vite HMR · Live
                   </span>
-                  <div className="flex items-center p-0.5 rounded bg-surface border border-outline" role="tablist" aria-label="Preview surface">
+                  <div className="flex items-center p-0.5 rounded-sm bg-background border border-outline-strong" role="tablist" aria-label="Preview surface">
                     {(
                       [
                         { key: 'landing', label: 'Landing' },
@@ -581,17 +560,17 @@ export function LandingPage() {
                         role="tab"
                         aria-selected={previewSurface === s.key}
                         onClick={() => setPreviewSurface(s.key)}
-                        className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                        className={`px-2 py-0.5 rounded-kbd font-mono text-[11px] transition-colors ${
                           previewSurface === s.key
                             ? 'bg-primary text-on-primary'
-                            : 'text-on-surface-muted hover:text-on-surface'
+                            : 'text-on-surface-muted hover:text-on-background'
                         }`}
                       >
                         {s.label}
                       </button>
                     ))}
                   </div>
-                  <span className="font-mono text-mono-sm text-secondary hidden sm:inline">
+                  <span className="font-mono text-mono-sm text-primary hidden sm:inline tabular-nums">
                     {previewRepos.length} repos linked
                   </span>
                 </div>
@@ -601,10 +580,10 @@ export function LandingPage() {
               <div className="canvas-dot-grid p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative text-left">
                 <div className="lg:col-span-4 flex flex-col justify-between gap-3 relative z-10">
                   <div className="flex items-center justify-between px-1">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-muted">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-on-surface-muted">
                       Repo Library
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] text-secondary">
+                    <span className="px-2 py-0.5 rounded-kbd bg-background border border-outline-strong font-mono text-[10px] text-secondary">
                       AST Graph · Synced
                     </span>
                   </div>
@@ -614,9 +593,9 @@ export function LandingPage() {
                         key={repo.id}
                         variant="elevated"
                         padding="sm"
-                        className="p-3.5 shadow-[0_0_20px_rgba(139,92,246,0.08)] border-l-2"
+                        className="p-3.5 border-l-2 bg-background"
                         style={{
-                          borderLeftColor: idx % 2 === 0 ? '#8B5CF6' : '#06B6D4',
+                          borderLeftColor: idx % 2 === 0 ? '#08872b' : 'var(--gh-rule-green)',
                         }}
                       >
                         <CardHeader>
@@ -625,7 +604,7 @@ export function LandingPage() {
                               className={`w-2 h-2 rounded-full shrink-0 ${idx % 2 === 0 ? 'bg-primary' : 'bg-secondary'}`}
                               aria-hidden="true"
                             />
-                            <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
+                            <h3 className="font-mono text-mono-md text-on-background truncate">{repo.slug}</h3>
                           </div>
                           <span className="font-mono text-[10px] text-secondary shrink-0">{repo.framework}</span>
                         </CardHeader>
@@ -648,7 +627,7 @@ export function LandingPage() {
                 </div>
 
                 {/* Live iframe preview + WebContainer console footer */}
-                <div className="lg:col-span-8 rounded-lg bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[480px]">
+                <div className="lg:col-span-8 rounded-none bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[480px]">
                   <iframe
                     key={`${selectedPreset}-${previewSurface}-${previewRepos.map((r) => r.slug).join(',')}-${promptInput}`}
                     srcDoc={liveLandingPreviewHtml}
@@ -668,40 +647,50 @@ export function LandingPage() {
           </Container>
         </Section>
 
-        {/* 4. Open design principles (4-column Capabilities Strip) */}
-        <Section className="pt-0 pb-20">
+        {/* 4. Open design principles (4-column Hairline Grid Frame) */}
+        <Section className="py-16 border-b border-outline">
           <Container>
             <SectionHeader
               eyebrow="Why RepoStitch"
               title="Built in the open, from tokens to runtime."
               description="A landing page you can inspect, a design system you can fork, and a runtime that ships entirely in the browser."
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md p-5 rounded-xl bg-surface/75 border border-outline">
-              {PRINCIPLES.map((p) => (
-                <Card key={p.title} variant="minimal" padding="md" className="flex flex-col gap-3 framer-card-hover hover:border-outline-strong">
-                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-surface-elevated border border-outline-strong text-primary">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-outline bg-surface">
+              {PRINCIPLES.map((p, idx) => (
+                <div
+                  key={p.title}
+                  className={`p-6 flex flex-col gap-3 border-outline ${
+                    idx > 0 ? 'border-t sm:border-t-0' : ''
+                  } ${idx % 2 === 1 ? 'sm:border-l' : ''} ${
+                    idx >= 2 ? 'sm:border-t lg:border-t-0' : ''
+                  } ${idx > 0 ? 'lg:border-l' : ''}`}
+                >
+                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-md bg-primary-soft border border-outline-strong text-secondary">
                     {p.icon}
                   </span>
-                  <Title className="text-title-md text-on-surface">{p.title}</Title>
+                  <Title className="text-title-md text-on-background">{p.title}</Title>
                   <Body>{p.description}</Body>
-                </Card>
+                </div>
               ))}
             </div>
           </Container>
         </Section>
 
         {/* 5. How it works */}
-        <Section className="pt-0 pb-20">
+        <Section className="py-16 border-b border-outline bg-surface-band">
           <Container>
             <SectionHeader eyebrow="How it works" title="Three steps from repo to running app." />
-            <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
-              {STEPS.map((s) => (
-                <li key={s.step}>
-                  <Card variant="action" padding="lg" className="h-full gap-3">
-                    <span className="font-mono text-mono-sm text-secondary">{s.step}</span>
-                    <Title className="text-title-md text-on-surface">{s.title}</Title>
-                    <Body>{s.description}</Body>
-                  </Card>
+            <ol className="grid grid-cols-1 md:grid-cols-3 border border-outline-strong bg-background">
+              {STEPS.map((s, idx) => (
+                <li
+                  key={s.step}
+                  className={`p-6 flex flex-col gap-3 border-outline ${
+                    idx > 0 ? 'border-t md:border-t-0 md:border-l' : ''
+                  }`}
+                >
+                  <span className="font-mono text-mono-md text-primary tabular-nums">{s.step}</span>
+                  <Title className="text-title-md text-on-background">{s.title}</Title>
+                  <Body>{s.description}</Body>
                 </li>
               ))}
             </ol>
@@ -709,15 +698,16 @@ export function LandingPage() {
         </Section>
 
         {/* 6. Templates */}
-        <Section id="templates" className="pt-0 pb-20">
+        <Section id="templates" className="py-16 border-b border-outline">
           <Container>
             <SectionHeader
+              eyebrow="Starter Stitches"
               title="Popular multi-repo stitches"
               description="Instant browser templates. Remix one to prefill the studio."
               action={
                 <Link
                   to="/templates"
-                  className="inline-flex items-center gap-1.5 font-label text-label-md text-secondary hover:underline whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 font-label text-label-md text-link hover:underline whitespace-nowrap"
                 >
                   Browse all templates →
                 </Link>
@@ -729,11 +719,11 @@ export function LandingPage() {
                   key={tpl.title}
                   variant="action"
                   padding="lg"
-                  className="h-full justify-between gap-4 framer-card-hover hover:border-primary/50"
+                  className="h-full justify-between gap-4 framer-card-hover hover:border-outline-strong"
                   footer={
                     <CardFooter>
                       <Mono className="tabular-nums">{tpl.meta}</Mono>
-                      <Button variant="outline" size="sm" onClick={() => handleLoadTemplate(tpl)}>
+                      <Button variant="secondary" size="sm" onClick={() => handleLoadTemplate(tpl)}>
                         Remix
                       </Button>
                     </CardFooter>
@@ -751,20 +741,21 @@ export function LandingPage() {
         </Section>
 
         {/* 7. CTA band */}
-        <Section className="pt-0 pb-20">
+        <Section className="py-16 dot-grid-bg">
           <Container>
-            <div className="relative rounded-lg border border-outline-strong bg-surface/80 overflow-hidden p-8 lg:p-12 text-center flex flex-col items-center gap-gutter-md">
+            <div className="relative rounded-none border border-outline-strong bg-surface p-8 lg:p-12 text-center flex flex-col items-center gap-gutter-md">
+              <Eyebrow>Open Source · Local-First</Eyebrow>
               <Headline className="relative">
                 Ship your next idea from other people’s code.
               </Headline>
               <Body className="relative text-body-lg max-w-xl">
                 MIT licensed and local-first. Paste a repo or describe a product — RepoStitch does the rest.
               </Body>
-              <div className="relative flex flex-wrap items-center justify-center gap-2">
+              <div className="relative flex flex-wrap items-center justify-center gap-2.5">
                 <Button variant="primary" size="lg" onClick={() => handleLaunchWorkspace(true)} endIcon={<ArrowRightIcon />}>
                   Launch canvas
                 </Button>
-                <Button variant="outline" size="lg" onClick={openGitHubModal} startIcon={<GitHubIcon className="w-4 h-4" />}>
+                <Button variant="secondary" size="lg" onClick={openGitHubModal} startIcon={<GitHubIcon className="w-4 h-4" />}>
                   Connect GitHub
                 </Button>
               </div>

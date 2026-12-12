@@ -244,7 +244,7 @@ export function StitchCanvasInner() {
 
       {/* Inline Add Repo Popover */}
       {showAddPopover && (
-        <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col gap-2">
+        <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded bg-surface border border-outline-strong flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="font-label text-label-md text-on-surface">Link GitHub Repository</span>
             <button
@@ -285,7 +285,7 @@ export function StitchCanvasInner() {
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-4 z-30 inline-flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
+          className="absolute bottom-16 left-4 z-30 inline-flex items-center gap-2.5 px-3 py-2 rounded bg-surface border border-outline-strong"
         >
           <span className="font-mono text-mono-sm text-on-surface">{canvasUndoToast.message}</span>
           <button
@@ -371,7 +371,7 @@ export function StitchCanvasInner() {
           </button>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 p-1.5 rounded-md bg-surface/95 border border-outline-strong shadow-[0_8px_24px_rgba(0,0,0,0.5)] pointer-events-auto">
+        <div className="inline-flex items-center gap-1.5 p-1.5 rounded bg-surface border border-outline-strong pointer-events-auto">
           <button
             type="button"
             onClick={() => setShowAddPopover((v) => !v)}
@@ -395,7 +395,7 @@ export function StitchCanvasInner() {
           <button
             type="button"
             onClick={runStitch}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-[0_0_16px_rgba(139,92,246,0.4)]"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-sm bg-primary text-on-primary font-label text-label-md hover:brightness-110 transition-all duration-state-change ease-state-change"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
               play_arrow

@@ -1220,7 +1220,7 @@ export function LivePreviewPane() {
             {swarmReplayActive && (
               <div
                 aria-label="Swarm Build Replay Overlay"
-                className="absolute inset-x-3 bottom-3 z-20 pointer-events-auto rounded-lg bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.65)] p-3 space-y-2"
+                className="absolute inset-x-3 bottom-3 z-20 pointer-events-auto rounded bg-surface border border-outline-strong p-3 space-y-2"
               >
                 {currentReplayStep ? (
                   <>
@@ -1328,7 +1328,7 @@ export function LivePreviewPane() {
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
-                <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_24px_rgba(6,182,212,0.18)]">
+                <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center">
                   <span
                     className={`material-symbols-outlined text-[22px] ${
                       webContainerPhase === 'error'
@@ -1406,7 +1406,7 @@ export function LivePreviewPane() {
             </div>
             <form
               onSubmit={(e) => void handleRefineSubmit(e)}
-              className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+              className="rounded-sm bg-surface border border-outline-strong p-1.5 flex items-center gap-2"
             >
               <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
                 auto_awesome

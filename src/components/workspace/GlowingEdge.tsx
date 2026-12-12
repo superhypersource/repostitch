@@ -26,17 +26,17 @@ export function GlowingEdge({
   });
 
   const isSecondary = data?.accent === 'secondary';
-  const strokeColor = isSecondary ? '#06B6D4' : '#8B5CF6';
+  const strokeColor = isSecondary ? '#5fed83' : '#08872b';
 
   return (
     <g className="react-flow__edge">
-      {/* Diffused neon glow path */}
+      {/* Subtle hairline halo */}
       <path
         d={edgePath}
         fill="none"
         stroke={strokeColor}
-        strokeWidth={6}
-        strokeOpacity={0.18}
+        strokeWidth={4}
+        strokeOpacity={0.14}
         strokeLinecap="round"
       />
       {/* Base solid wire */}
@@ -45,16 +45,16 @@ export function GlowingEdge({
         path={edgePath}
         style={{
           stroke: strokeColor,
-          strokeWidth: isSecondary ? 2.5 : 2,
-          strokeOpacity: 0.75,
+          strokeWidth: isSecondary ? 2 : 1.75,
+          strokeOpacity: 0.85,
         }}
       />
       {/* Animated signal pulse */}
       <path
         d={edgePath}
         fill="none"
-        stroke={isSecondary ? '#ACEDFF' : '#E9DDFF'}
-        strokeWidth={1.75}
+        stroke={isSecondary ? '#23ea57' : '#5fed83'}
+        strokeWidth={1.5}
         strokeOpacity={0.9}
         className="stitch-edge-animated"
       />

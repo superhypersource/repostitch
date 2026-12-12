@@ -8,11 +8,11 @@ export function RepoStitchLogo({ size = 18 }: { size?: number }) {
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
-      <circle cx="6" cy="7" r="2.5" stroke="#8B5CF6" strokeWidth="2" />
-      <circle cx="6" cy="17" r="2.5" stroke="#06B6D4" strokeWidth="2" />
-      <circle cx="18" cy="12" r="2.5" stroke="#FAFAFA" strokeWidth="2" />
-      <path d="M8.5 7.5C12 7.5 12 12 15.5 12" stroke="#8B5CF6" strokeWidth="1.75" strokeLinecap="round" />
-      <path d="M8.5 16.5C12 16.5 12 12 15.5 12" stroke="#06B6D4" strokeWidth="1.75" strokeLinecap="round" />
+      <circle cx="6" cy="7" r="2.5" stroke="#08872b" strokeWidth="2" />
+      <circle cx="6" cy="17" r="2.5" stroke="var(--gh-rule-green, #5fed83)" strokeWidth="2" />
+      <circle cx="18" cy="12" r="2.5" stroke="currentColor" strokeWidth="2" />
+      <path d="M8.5 7.5C12 7.5 12 12 15.5 12" stroke="#08872b" strokeWidth="1.75" strokeLinecap="round" />
+      <path d="M8.5 16.5C12 16.5 12 12 15.5 12" stroke="var(--gh-rule-green, #5fed83)" strokeWidth="1.75" strokeLinecap="round" />
     </svg>
   );
 }
