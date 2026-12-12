@@ -164,6 +164,39 @@ export interface RuntimePreviewError {
   timestamp: string;
 }
 
+export type PreviewTelemetryKind =
+  | 'window.onerror'
+  | 'unhandledrejection'
+  | 'console.error'
+  | 'broken-navigation'
+  | 'missing-handlers'
+  | 'verification-report';
+
+export interface PreviewTelemetryEvent {
+  type: 'repostitch:telemetry';
+  kind: PreviewTelemetryKind;
+  surface: SurfaceMode;
+  message: string;
+  stack?: string;
+  targetSurface?: string;
+  verificationId?: string;
+  details?: Record<string, unknown>;
+  timestamp?: string;
+}
+
+export interface SurfaceVerificationResult {
+  surface: SurfaceMode;
+  passed: boolean;
+  timedOut: boolean;
+  errors: PreviewTelemetryEvent[];
+  warnings: PreviewTelemetryEvent[];
+  checkedAt: string;
+  repairPassesRun?: number;
+}
+
+export type SharedSurfaceStateValue = string | number | boolean | null;
+export type SharedSurfaceState = Record<string, SharedSurfaceStateValue>;
+
 export interface SwarmStepEntry {
   id: string;
   stage: SwarmStage;
@@ -367,6 +400,8 @@ export interface StitchHtmlVersion {
   defectScore?: number;
   swarmLog?: SwarmStepEntry[];
   budgetWarning?: string;
+  runtimeVerified?: boolean;
+  runtimeWarnings?: string[];
   timestamp: string;
 }
 

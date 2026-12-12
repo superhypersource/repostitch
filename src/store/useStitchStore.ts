@@ -6,6 +6,7 @@ import type {
   GitHubUser,
   PreviewDevice,
   PreviewMode,
+  PreviewTelemetryEvent,
   ProductBlueprint,
   ProductScreenBrief,
   RefinementTurn,
@@ -13,8 +14,10 @@ import type {
   RepoItem,
   RepoLibraryTab,
   RuntimePreviewError,
+  SharedSurfaceState,
   StitchHtmlVersion,
   SurfaceMode,
+  SurfaceVerificationResult,
   SwarmStepEntry,
   ViewMode,
   WebContainerPhase,
@@ -56,6 +59,10 @@ import {
   type WorkspaceShareSnapshot,
 } from '../services/shareState';
 import { escapeHtml, nowTime } from '../lib/format';
+import {
+  applyDeterministicRuntimeRepair,
+  verifySurfaceHtmlInIframe,
+} from '../services/iframeVerifier';
 import { loadWebContainerModule } from '../services/webcontainerLoader';
 
 type ProductSynthesizerModule = typeof import('../services/productSynthesizer');
@@ -197,6 +204,9 @@ interface StitchState {
   refinementHistory: Record<SurfaceMode, RefinementTurn[]>;
   lastRuntimeError: RuntimePreviewError | null;
   runtimeRepairAttempts: Record<string, number>;
+  sharedSurfaceState: SharedSurfaceState;
+  surfaceVerification: Partial<Record<SurfaceMode, SurfaceVerificationResult>>;
+  telemetryEvents: PreviewTelemetryEvent[];
   isGeneratingDesign: boolean;
   productBlueprint: ProductBlueprint;
   externalContextUrls: ExternalContextUrl[];
@@ -256,6 +266,12 @@ interface StitchState {
   refineDesign: (instruction: string) => Promise<void>;
   cancelActiveAiRun: () => void;
   handlePreviewRuntimeError: (error: RuntimePreviewError) => Promise<void>;
+  mergeSharedSurfaceState: (patch: SharedSurfaceState) => void;
+  recordPreviewTelemetry: (event: PreviewTelemetryEvent) => void;
+  verifyAndRepairSurface: (
+    surface: SurfaceMode,
+    options?: { maxRepairPasses?: number; timeoutMs?: number }
+  ) => Promise<SurfaceVerificationResult>;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
   selectHtmlVersion: (index: number) => void;
   importReposFromSheet: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
@@ -715,6 +731,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   refinementHistory: createEmptyRefinementHistory(),
   lastRuntimeError: null,
   runtimeRepairAttempts: {},
+  sharedSurfaceState: {},
+  surfaceVerification: {},
+  telemetryEvents: [],
   isGeneratingDesign: false,
   productBlueprint: createEmptyBlueprint('My AI Workspace Stitch'),
   externalContextUrls: [],
@@ -1768,20 +1787,27 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     get().appendLog(
       'info',
-      `[multi-screen] Building ${screens.length} screens from Product Brief (${screens.join(', ')})...`
+      `[multi-screen] Building & verifying ${screens.length} screens from Product Brief (${screens.join(', ')})...`
     );
     await get().inventProduct();
 
+    let verifiedCount = 0;
     for (const screen of screens) {
       await get().generateDesign(screen);
+      const verification = await get().verifyAndRepairSurface(screen);
+      if (verification.passed) {
+        verifiedCount += 1;
+      }
     }
 
     if (!screens.includes(get().surfaceMode)) {
       set({ surfaceMode: screens[0] });
     }
     get().appendLog(
-      'success',
-      `✓ Built all ${screens.length} selected screens (${screens.join(', ')})`
+      verifiedCount === screens.length ? 'success' : 'warning',
+      verifiedCount === screens.length
+        ? `✓ Built & runtime-verified all ${screens.length} selected screens (${screens.join(', ')})`
+        : `! Built ${screens.length} screens (${verifiedCount}/${screens.length} passed runtime verification)`
     );
   },
 
@@ -1859,6 +1885,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           defectScore: result.defectScore,
           swarmLog: result.swarmLog,
           budgetWarning: result.budgetWarning,
+          runtimeVerified: result.runtimeVerified,
+          runtimeWarnings: result.runtimeWarnings,
           timestamp: turnTimestamp,
         };
         const updatedList = [...list, newEntry];
@@ -1889,6 +1917,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
       if (result.budgetWarning) {
         get().appendLog('warning', `[refine-budget] ${result.budgetWarning}`);
+      }
+      if (result.runtimeWarnings && result.runtimeWarnings.length > 0) {
+        get().appendLog(
+          'warning',
+          `[runtime-verify:${surface}] ${result.runtimeWarnings.join('; ')}`
+        );
       }
       if (result.fallbackReason) {
         get().appendLog(
@@ -2072,6 +2106,236 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }
   },
 
+  mergeSharedSurfaceState: (patch) => {
+    set((prev) => ({
+      sharedSurfaceState: {
+        ...prev.sharedSurfaceState,
+        ...patch,
+      },
+    }));
+  },
+
+  recordPreviewTelemetry: (event) => {
+    set((prev) => ({
+      telemetryEvents: [...prev.telemetryEvents, event].slice(-60),
+    }));
+    const logType =
+      event.kind === 'missing-handlers' || event.kind === 'verification-report'
+        ? 'warning'
+        : 'error';
+    get().appendLog(
+      logType,
+      `[telemetry:${event.kind}:${event.surface}] ${event.message}`
+    );
+  },
+
+  verifyAndRepairSurface: async (surface, options) => {
+    const maxRepairPasses = Math.min(
+      Math.max(0, options?.maxRepairPasses ?? MAX_RUNTIME_REPAIR_ATTEMPTS),
+      MAX_RUNTIME_REPAIR_ATTEMPTS
+    );
+    const timeoutMs = options?.timeoutMs;
+
+    await get().ensureWorkspaceInitialized();
+    const {
+      buildLocalStitchHtml,
+      injectGuaranteedBaseStyles,
+      injectPreviewRuntimeBridge,
+      refineStitchHtml,
+    } = await loadGenerativeUiEngine();
+
+    const getCurrentSurfaceHtml = () => {
+      const s = get();
+      const versions = s.htmlVersions[surface] ?? [];
+      const activeIdx = s.activeHtmlVersionIndex[surface] ?? versions.length - 1;
+      return (
+        versions[activeIdx]?.html ??
+        buildLocalStitchHtml({
+          blueprint: s.productBlueprint,
+          repos: s.workspaceRepos,
+          surface,
+          presetId: s.designPresetId,
+        })
+      );
+    };
+
+    let currentHtml = getCurrentSurfaceHtml();
+    let result = await verifySurfaceHtmlInIframe({
+      html: currentHtml,
+      surface,
+      timeoutMs,
+    });
+    let repairPassesRun = 0;
+
+    while (!result.passed && repairPassesRun < maxRepairPasses) {
+      repairPassesRun += 1;
+      const errorSummary = result.errors
+        .map((e) => `[${e.kind}] ${e.message}`)
+        .join('\n');
+
+      for (const errEvent of result.errors) {
+        get().recordPreviewTelemetry(errEvent);
+      }
+
+      const verifierStep: SwarmStepEntry = {
+        id: `swarm-verify-${surface}-${Date.now()}-${repairPassesRun}`,
+        stage: 'retaker',
+        agentName: 'Runtime Verifier',
+        status: 'retake',
+        surface,
+        iteration: repairPassesRun,
+        maxIterations: maxRepairPasses,
+        summary: `Runtime verification found ${result.errors.length} error(s) on ${surface}; running repair pass ${repairPassesRun}/${maxRepairPasses}`,
+        findings: result.errors.map((e) => `[${e.kind}] ${e.message}`),
+        timestamp: nowTime(),
+      };
+      set((prev) => ({ swarmSteps: [...prev.swarmSteps, verifierStep] }));
+      get().appendLog(
+        'warning',
+        `[verify:${surface}] Pass ${repairPassesRun}/${maxRepairPasses}: repairing ${result.errors.length} runtime issue(s)...`
+      );
+
+      const latestState = get();
+      const targetRepos = getActiveWorkspaceRepos(latestState);
+      const llmConfig: LlmConfig = {
+        provider: latestState.llmProvider,
+        geminiApiKey: latestState.geminiApiKey,
+        openRouterApiKey: latestState.openRouterApiKey,
+        openRouterModel: latestState.openRouterModel,
+      };
+
+      let repairedHtml: string;
+      let repairSource: 'gemini' | 'openrouter' | 'local' = 'local';
+      let repairModelId: string | undefined;
+      let repairNotes: string[] = [];
+
+      if (hasActiveLlmKey(llmConfig)) {
+        const repairInstruction = `Fix all runtime verification errors detected on the "${surface}" surface without removing existing features:\n${errorSummary}\nEnsure all repostitch:navigate targets use only valid surfaces (landing, dashboard, mobile, onboarding, pricing) and all scripts run without uncaught exceptions.`;
+        const refined = await refineStitchHtml({
+          currentHtml,
+          instruction: repairInstruction,
+          surface,
+          presetId: latestState.designPresetId,
+          blueprint: latestState.productBlueprint,
+          repos: targetRepos,
+          geminiApiKey: latestState.geminiApiKey,
+          llmConfig,
+          history: latestState.refinementHistory[surface] ?? [],
+          maxIterations: 1,
+        });
+        repairedHtml = refined.html;
+        repairSource = refined.source;
+        repairModelId = refined.modelId;
+        repairNotes = refined.retakeNotes ?? [];
+      } else {
+        const deterministic = applyDeterministicRuntimeRepair({
+          html: currentHtml,
+          surface,
+          errors: result.errors,
+        });
+        repairedHtml = injectPreviewRuntimeBridge(
+          injectGuaranteedBaseStyles(deterministic.html, latestState.designPresetId, targetRepos),
+          surface
+        );
+        repairNotes = deterministic.notes;
+      }
+
+      currentHtml = repairedHtml;
+      result = await verifySurfaceHtmlInIframe({
+        html: currentHtml,
+        surface,
+        timeoutMs,
+      });
+
+      set((prev) => {
+        const list = prev.htmlVersions[surface] ?? [];
+        const nextVersionNum = list.length + 1;
+        const versionLabel = `v${nextVersionNum}`;
+        const repairedEntry: StitchHtmlVersion = {
+          id: `${versionLabel}-${surface}-verified-${Date.now()}`,
+          versionLabel,
+          html: currentHtml,
+          prompt: `Verification repair #${repairPassesRun} (${surface})`,
+          presetId: prev.designPresetId,
+          source: repairSource,
+          modelId: repairModelId,
+          retakeCount: repairNotes.length,
+          retakeNotes: repairNotes,
+          runtimeVerified: result.passed,
+          runtimeWarnings: [
+            ...result.errors.map((e) => e.message),
+            ...result.warnings.map((w) => w.message),
+          ],
+          timestamp: nowTime(),
+        };
+        const updatedList = [...list, repairedEntry];
+        return {
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [surface]: updatedList,
+          },
+          activeHtmlVersionIndex: {
+            ...prev.activeHtmlVersionIndex,
+            [surface]: updatedList.length - 1,
+          },
+        };
+      });
+    }
+
+    const finalResult: SurfaceVerificationResult = {
+      ...result,
+      repairPassesRun,
+    };
+
+    // Persist verification status on the active version
+    set((prev) => {
+      const list = [...(prev.htmlVersions[surface] ?? [])];
+      const activeIdx = prev.activeHtmlVersionIndex[surface] ?? list.length - 1;
+      if (list[activeIdx]) {
+        list[activeIdx] = {
+          ...list[activeIdx],
+          runtimeVerified: finalResult.passed,
+          runtimeWarnings: [
+            ...finalResult.errors.map((e) => e.message),
+            ...finalResult.warnings.map((w) => w.message),
+          ],
+        };
+      }
+      return {
+        htmlVersions: {
+          ...prev.htmlVersions,
+          [surface]: list,
+        },
+        surfaceVerification: {
+          ...prev.surfaceVerification,
+          [surface]: finalResult,
+        },
+      };
+    });
+
+    if (finalResult.passed) {
+      get().appendLog(
+        'success',
+        `✓ Verified ${surface} in sandboxed iframe (0 runtime errors${
+          repairPassesRun > 0 ? ` after ${repairPassesRun} repair pass${repairPassesRun > 1 ? 'es' : ''}` : ''
+        })`
+      );
+      if (finalResult.warnings.length > 0) {
+        get().appendLog(
+          'warning',
+          `[verify:${surface}] Remaining warnings: ${finalResult.warnings.map((w) => w.message).join('; ')}`
+        );
+      }
+    } else {
+      get().appendLog(
+        'warning',
+        `! [verify:${surface}] Stopped after ${repairPassesRun}/${maxRepairPasses} repair passes with ${finalResult.errors.length} remaining issue(s): ${finalResult.errors.map((e) => e.message).join('; ')}`
+      );
+    }
+
+    return finalResult;
+  },
+
   setDesignPreset: async (presetId) => {
     set((prev) => ({
       designPresetId: presetId,
@@ -2133,8 +2397,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ),
       })),
     }));
-    await get().inventProduct();
-    await get().generateDesign();
+    await get().generateAllSelectedScreens();
   },
 
   addExternalContextUrls: (urls) =>

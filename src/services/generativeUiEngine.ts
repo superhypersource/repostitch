@@ -29,6 +29,11 @@ import {
 } from './recursiveRefinementEngine';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 import { escapeHtml } from '../lib/format';
+import {
+  applyDeterministicRuntimeRepair,
+  VALID_SURFACES,
+  verifySurfaceHtmlInIframe,
+} from './iframeVerifier';
 
 export interface GeneratedDesignResult {
   html: string;
@@ -42,41 +47,62 @@ export interface GeneratedDesignResult {
   defectScore?: number;
   swarmLog?: SwarmStepEntry[];
   budgetWarning?: string;
+  runtimeVerified?: boolean;
+  runtimeWarnings?: string[];
 }
 
 const FULL_DOC_REFINEMENT_BUDGET_CHARS = 80_000;
 
 /**
- * Idempotently injects a lightweight runtime error bridge into preview iframe HTML
- * so unhandled errors and rejected promises post `repostitch:runtime-error` to the host.
+ * Idempotently injects a lightweight runtime telemetry & shared-state bridge into preview iframe HTML
+ * so unhandled errors, rejected promises, console.error, broken navigation targets, and shared
+ * client state changes communicate cleanly with the host via postMessage.
  */
 export function injectPreviewRuntimeBridge(html: string, surface: SurfaceMode): string {
   const stripped = stripScriptElementsById(html, 'repostitch-runtime-bridge', true);
   const safeSurface = surface.replace(/[^a-z0-9_-]/gi, '');
+  const validSurfacesJson = JSON.stringify(VALID_SURFACES);
   const bridgeScript = `<script id="repostitch-runtime-bridge">
 (function () {
+  var SURFACE = '${safeSurface}';
+  var VALID_SURFACES = ${validSurfacesJson};
+  var validSurfaceSet = Object.create(null);
+  for (var i = 0; i < VALID_SURFACES.length; i++) validSurfaceSet[VALID_SURFACES[i]] = true;
+
   var reported = Object.create(null);
-  function postRuntimeError(message, stack) {
+  function postTelemetry(kind, message, stack, targetSurface) {
     try {
-      var msg = String(message || 'Runtime preview error').slice(0, 400);
-      var key = msg.slice(0, 120);
+      var msg = String(message || kind || 'Runtime preview error').slice(0, 400);
+      var key = kind + ':' + msg.slice(0, 120) + ':' + (targetSurface || '');
       if (reported[key]) return;
       reported[key] = true;
       window.parent.postMessage({
-        type: 'repostitch:runtime-error',
-        source: 'iframe',
-        surface: '${safeSurface}',
+        type: 'repostitch:telemetry',
+        kind: kind,
+        surface: SURFACE,
         message: msg,
-        stack: stack ? String(stack).slice(0, 1200) : undefined
+        stack: stack ? String(stack).slice(0, 1200) : undefined,
+        targetSurface: targetSurface || undefined
       }, '*');
+      if (kind === 'window.onerror' || kind === 'unhandledrejection' || kind === 'console.error') {
+        window.parent.postMessage({
+          type: 'repostitch:runtime-error',
+          source: 'iframe',
+          surface: SURFACE,
+          message: msg,
+          stack: stack ? String(stack).slice(0, 1200) : undefined
+        }, '*');
+      }
     } catch (_) {}
   }
+
   window.onerror = function (msg, _src, _line, _col, err) {
-    postRuntimeError(err && err.message ? err.message : msg, err && err.stack);
+    postTelemetry('window.onerror', err && err.message ? err.message : msg, err && err.stack);
   };
   window.addEventListener('error', function (ev) {
     if (ev && (ev.error || ev.message)) {
-      postRuntimeError(
+      postTelemetry(
+        'window.onerror',
         ev.error && ev.error.message ? ev.error.message : ev.message,
         ev.error && ev.error.stack
       );
@@ -84,11 +110,137 @@ export function injectPreviewRuntimeBridge(html: string, surface: SurfaceMode): 
   });
   window.addEventListener('unhandledrejection', function (ev) {
     var reason = ev && ev.reason;
-    postRuntimeError(
+    postTelemetry(
+      'unhandledrejection',
       reason && reason.message ? reason.message : String(reason || 'Unhandled promise rejection'),
       reason && reason.stack
     );
   });
+
+  if (typeof console !== 'undefined' && typeof console.error === 'function') {
+    var origConsoleError = console.error.bind(console);
+    console.error = function () {
+      try {
+        var parts = [];
+        for (var j = 0; j < arguments.length; j++) {
+          var a = arguments[j];
+          parts.push(a instanceof Error ? a.message : String(a));
+        }
+        postTelemetry('console.error', parts.join(' ') || 'console.error invoked');
+      } catch (_) {}
+      return origConsoleError.apply(console, arguments);
+    };
+  }
+
+  // Detect clicks on unresolved [data-route-surface] targets
+  document.addEventListener('click', function (ev) {
+    try {
+      var target = ev.target && ev.target.closest ? ev.target.closest('[data-route-surface]') : null;
+      if (!target) return;
+      var routeSurface = (target.getAttribute('data-route-surface') || '').trim();
+      if (!routeSurface || !validSurfaceSet[routeSurface]) {
+        postTelemetry(
+          'broken-navigation',
+          'Broken navigation target "' + routeSurface + '" clicked on ' + SURFACE,
+          undefined,
+          routeSurface || 'empty'
+        );
+      }
+    } catch (_) {}
+  }, true);
+
+  // Shared client state synchronization across pooled surfaces
+  var sharedState = Object.create(null);
+  var isApplyingRemoteState = false;
+  window.__REPOSTITCH_SHARED_STATE__ = sharedState;
+
+  function syncState(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return;
+    var clean = {};
+    var count = 0;
+    for (var k in patch) {
+      if (!Object.prototype.hasOwnProperty.call(patch, k)) continue;
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      var v = patch[k];
+      if (v === null || typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && isFinite(v))) {
+        sharedState[k] = v;
+        clean[k] = v;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      try {
+        window.parent.postMessage({
+          type: 'repostitch:state-sync',
+          surface: SURFACE,
+          patch: clean
+        }, '*');
+      } catch (_) {}
+    }
+  }
+  window.repostitchSyncState = syncState;
+
+  function applyRemoteState(nextState) {
+    if (!nextState || typeof nextState !== 'object' || Array.isArray(nextState)) return;
+    isApplyingRemoteState = true;
+    try {
+      for (var k in nextState) {
+        if (!Object.prototype.hasOwnProperty.call(nextState, k)) continue;
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        sharedState[k] = nextState[k];
+      }
+      var syncEls = document.querySelectorAll('[data-rs-sync-key]');
+      for (var idx = 0; idx < syncEls.length; idx++) {
+        var el = syncEls[idx];
+        var key = el.getAttribute('data-rs-sync-key');
+        if (!key || !Object.prototype.hasOwnProperty.call(sharedState, key)) continue;
+        var val = sharedState[key];
+        if (el.type === 'checkbox') {
+          el.checked = Boolean(val);
+        } else if ('value' in el && val !== null && val !== undefined) {
+          if (String(el.value) !== String(val)) {
+            el.value = String(val);
+          }
+        }
+      }
+      window.dispatchEvent(new CustomEvent('repostitch:state-update', { detail: Object.assign({}, sharedState) }));
+    } catch (_) {
+    } finally {
+      isApplyingRemoteState = false;
+    }
+  }
+
+  window.addEventListener('message', function (ev) {
+    var d = ev && ev.data;
+    if (d && d.type === 'repostitch:state-update' && d.state && typeof d.state === 'object') {
+      applyRemoteState(d.state);
+    }
+  });
+
+  function handleFieldSync(ev) {
+    if (isApplyingRemoteState) return;
+    var el = ev && ev.target;
+    if (!el || !el.getAttribute) return;
+    var key = el.getAttribute('data-rs-sync-key');
+    if (!key) return;
+    var val = el.type === 'checkbox' ? Boolean(el.checked) : String(el.value || '');
+    var patch = {};
+    patch[key] = val;
+    syncState(patch);
+  }
+  document.addEventListener('input', handleFieldSync, true);
+  document.addEventListener('change', handleFieldSync, true);
+
+  function announceReady() {
+    try {
+      window.parent.postMessage({ type: 'repostitch:ready', surface: SURFACE }, '*');
+    } catch (_) {}
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', announceReady);
+  } else {
+    announceReady();
+  }
 })();
 </script>`;
 
@@ -410,7 +562,7 @@ export function buildLocalStitchHtml(params: {
           <h1 style="margin:0;">${safeHero}</h1>
           <p style="margin:0;max-width:560px;">${safeSubHero}</p>
           <form id="waitlist-form" class="waitlist-form" style="justify-content:flex-start;">
-            <input id="waitlist-email" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:230px" />
+            <input id="waitlist-email" data-rs-sync-key="userEmail" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:230px" />
             <button type="submit" class="btn btn-primary">
               <span id="waitlist-cta">${escapeHtml(blueprint.landing.primaryCta)}</span>
             </button>
@@ -493,7 +645,7 @@ export function buildLocalStitchHtml(params: {
       <section id="capabilities-section">
         <div class="section-head">
           <h2>Synthesized Multi-Stack Capabilities</h2>
-          <input id="landing-cap-filter" class="input mono" type="search" placeholder="Filter capabilities..." style="width:210px;padding:6px 10px;" />
+          <input id="landing-cap-filter" data-rs-sync-key="moduleFilter" class="input mono" type="search" placeholder="Filter capabilities..." style="width:210px;padding:6px 10px;" />
         </div>
         <div id="landing-cap-grid" class="grid-2">
           ${blueprint.landing.features
@@ -586,7 +738,7 @@ export function buildLocalStitchHtml(params: {
 
           <!-- Tab 1: Workspace -->
           <div class="mobile-panel hidden" data-mobile-panel="1" style="display:flex;flex-direction:column;gap:8px;">
-            <input id="mobile-mod-search" class="input mono" type="search" placeholder="Search stitched modules..." style="width:100%;" />
+            <input id="mobile-mod-search" data-rs-sync-key="moduleFilter" class="input mono" type="search" placeholder="Search stitched modules..." style="width:100%;" />
             <div id="mobile-mod-list" style="display:flex;flex-direction:column;gap:8px;">
               ${repoPayload
                 .map(
@@ -688,7 +840,7 @@ export function buildLocalStitchHtml(params: {
               .join('')}
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <input id="onboard-org-input" class="input" type="text" value="${safeProduct} Team" style="flex:1;min-width:200px;" aria-label="Workspace Name" />
+            <input id="onboard-org-input" data-rs-sync-key="workspaceName" class="input" type="text" value="${safeProduct} Team" style="flex:1;min-width:200px;" aria-label="Workspace Name" />
             <button type="button" data-goto-step="1" class="onboard-next-btn btn btn-primary">Continue to Stack →</button>
           </div>
         </div>
@@ -768,7 +920,7 @@ export function buildLocalStitchHtml(params: {
         </div>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
           <label class="mono" style="font-size:11px;color:var(--muted);">Team Seats:</label>
-          <input id="workflow-seats-range" type="range" min="1" max="50" value="5" style="flex:1;min-width:180px;padding:0;" />
+          <input id="workflow-seats-range" data-rs-sync-key="teamSeats" type="range" min="1" max="50" value="5" style="flex:1;min-width:180px;padding:0;" />
         </div>
         <div class="grid-2">
           ${workflowSteps
@@ -842,7 +994,7 @@ export function buildLocalStitchHtml(params: {
         <!-- Panel 0: Overview -->
         <div class="dash-panel" data-dash-panel="0" style="display:flex;flex-direction:column;gap:14px;">
           <section class="toolbar-row">
-            <input id="module-search" class="input mono" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
+            <input id="module-search" data-rs-sync-key="moduleFilter" class="input mono" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
             <div style="display:flex;flex-wrap:wrap;gap:5px;">
               ${['All', ...Array.from(new Set(repos.map((r) => r.architectureLayer)))]
                 .map(
@@ -2176,19 +2328,51 @@ export async function refineStitchHtml(params: {
         applyDeterministicHtmlPatch({ html, blueprint, repos, surface, presetId }),
       onSwarmStep,
     });
-    const finalHtml = injectPreviewRuntimeBridge(
+    let finalHtml = injectPreviewRuntimeBridge(
       injectGuaranteedBaseStyles(loop.candidate, presetId, repos),
       surface
     );
+    const runtimeCheck = await verifySurfaceHtmlInIframe({
+      html: finalHtml,
+      surface,
+      timeoutMs: Math.min(timeoutMs, 2500),
+    });
+    const extraNotes = [...loop.retakeNotes];
+    let runtimeVerified = runtimeCheck.passed;
+    let runtimeWarnings = runtimeCheck.warnings.map((w) => w.message);
+    if (!runtimeCheck.passed) {
+      const repaired = applyDeterministicRuntimeRepair({
+        html: finalHtml,
+        surface,
+        errors: runtimeCheck.errors,
+      });
+      finalHtml = injectPreviewRuntimeBridge(
+        injectGuaranteedBaseStyles(repaired.html, presetId, repos),
+        surface
+      );
+      extraNotes.push(...repaired.notes);
+      const recheck = await verifySurfaceHtmlInIframe({
+        html: finalHtml,
+        surface,
+        timeoutMs: Math.min(timeoutMs, 2500),
+      });
+      runtimeVerified = recheck.passed;
+      runtimeWarnings = [
+        ...recheck.errors.map((e) => e.message),
+        ...recheck.warnings.map((w) => w.message),
+      ];
+    }
     return {
       html: finalHtml,
       source: 'local',
-      retakeCount: loop.retakeNotes.length,
-      retakeNotes: loop.retakeNotes,
+      retakeCount: extraNotes.length,
+      retakeNotes: extraNotes,
       stopReason: loop.stopReason,
       iterationsRun: loop.iterationsRun,
       defectScore: loop.report.score,
       swarmLog: loop.swarmSteps,
+      runtimeVerified,
+      runtimeWarnings: runtimeWarnings.length > 0 ? runtimeWarnings : undefined,
     };
   }
 
@@ -2290,23 +2474,55 @@ Apply the user's requested changes cleanly to the complete HTML document while k
       onSwarmStep,
     });
 
-    const finalHtml = injectPreviewRuntimeBridge(
+    let finalHtml = injectPreviewRuntimeBridge(
       injectGuaranteedBaseStyles(loop.candidate, presetId, repos),
       surface
     );
+    const runtimeCheck = await verifySurfaceHtmlInIframe({
+      html: finalHtml,
+      surface,
+      timeoutMs: Math.min(timeoutMs, 2500),
+    });
+    const extraNotes = [...loop.retakeNotes];
+    let runtimeVerified = runtimeCheck.passed;
+    let runtimeWarnings = runtimeCheck.warnings.map((w) => w.message);
+    if (!runtimeCheck.passed) {
+      const repaired = applyDeterministicRuntimeRepair({
+        html: finalHtml,
+        surface,
+        errors: runtimeCheck.errors,
+      });
+      finalHtml = injectPreviewRuntimeBridge(
+        injectGuaranteedBaseStyles(repaired.html, presetId, repos),
+        surface
+      );
+      extraNotes.push(...repaired.notes);
+      const recheck = await verifySurfaceHtmlInIframe({
+        html: finalHtml,
+        surface,
+        timeoutMs: Math.min(timeoutMs, 2500),
+      });
+      runtimeVerified = recheck.passed;
+      runtimeWarnings = [
+        ...recheck.errors.map((e) => e.message),
+        ...recheck.warnings.map((w) => w.message),
+      ];
+    }
 
     return {
       html: finalHtml,
       source: loop.provider ?? completion.provider,
       modelId: loop.model ?? completion.model,
       fallbackReason: loop.fallbackReason,
-      retakeCount: loop.retakeNotes.length,
-      retakeNotes: loop.retakeNotes,
+      retakeCount: extraNotes.length,
+      retakeNotes: extraNotes,
       stopReason: loop.stopReason,
       iterationsRun: loop.iterationsRun,
       defectScore: loop.report.score,
       swarmLog: loop.swarmSteps,
       budgetWarning: prepared.budgetWarning,
+      runtimeVerified,
+      runtimeWarnings: runtimeWarnings.length > 0 ? runtimeWarnings : undefined,
     };
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'LLM refinement failed';
