@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router';
 import { AppShell } from '../../components/layout/AppShell';
 import { Icon } from '../../components/ui/Icon';
 import { useAuthStore } from '../../auth/authStore';
@@ -26,6 +26,7 @@ import {
   StatusDot,
   Title,
 } from '../../design-system';
+import { relativeTime } from '../../lib/format';
 
 type TabKey = 'account' | 'team' | 'billing' | 'sso' | 'audit' | 'api';
 
@@ -39,17 +40,6 @@ const TABS: Array<{ key: TabKey; label: string; icon: string; description: strin
 ];
 
 const ROLES: Role[] = ['owner', 'admin', 'member', 'viewer'];
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.round(diff / 60000);
-  if (mins < 60) return `${Math.max(1, mins)}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString();
-}
 
 function Select({
   label,

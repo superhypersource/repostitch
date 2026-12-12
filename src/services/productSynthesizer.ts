@@ -25,6 +25,7 @@ import {
   buildFourZoneArchitecture,
   getOrBuildRepoDossier,
 } from './slashGraphDossier';
+import { nowTime } from '../lib/format';
 
 export { getStoredGeminiKey, setStoredGeminiKey };
 
@@ -36,10 +37,6 @@ interface RepoEnrichedContext {
   selectedComponents: string[];
   framework: string;
   architectureLayer: string;
-}
-
-function nowTime(): string {
-  return new Date().toTimeString().slice(0, 8);
 }
 
 function inferRepoRole(ctx: RepoEnrichedContext, index: number): { role: string; contribution: string } {

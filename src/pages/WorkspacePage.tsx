@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { RepoStitchLogo } from '../components/Logo';
 import { AccountAvatarControl } from '../components/layout/AccountAvatarControl';
 import { AiProviderButton } from '../components/layout/AiProviderButton';
