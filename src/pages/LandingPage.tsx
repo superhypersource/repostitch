@@ -13,6 +13,7 @@ import {
   parseGitHubRepoUrl,
   PRESET_REPOS,
 } from '../services/github';
+import { TELEMETRY_EVENTS, trackEvent } from '../services/telemetry';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
@@ -298,6 +299,12 @@ export function LandingPage() {
   const handleLaunchWorkspace = (autoBuild: boolean) => {
     const finalRepos = resolveFinalRepos();
     if (inputValue.trim()) setInputValue('');
+    trackEvent(TELEMETRY_EVENTS.LANDING_CTA_CLICK, {
+      cta: autoBuild ? 'stitch_and_preview' : 'open_canvas',
+      presetId: selectedPreset,
+      repoCount: finalRepos.length,
+      hasPrompt: Boolean(promptInput.trim()),
+    });
     void launchWorkspaceWithRepos(finalRepos, [], {
       prompt: promptInput.trim() || undefined,
       presetId: selectedPreset,
@@ -307,6 +314,12 @@ export function LandingPage() {
   };
 
   const handleLoadTemplate = (tpl: TemplateItem) => {
+    trackEvent(TELEMETRY_EVENTS.LANDING_CTA_CLICK, {
+      cta: 'load_template',
+      templateTitle: tpl.title,
+      presetId: tpl.presetId,
+      repoCount: tpl.repos.length,
+    });
     setLandingRepos(tpl.repos);
     setSelectedPreset(tpl.presetId);
     setPromptInput(tpl.prompt);
@@ -489,7 +502,14 @@ export function LandingPage() {
                     <Button
                       variant="secondary"
                       size="md"
-                      onClick={openImportSheetModal}
+                      onClick={() => {
+                        trackEvent(TELEMETRY_EVENTS.LANDING_CTA_CLICK, {
+                          cta: 'import_sheet',
+                          presetId: selectedPreset,
+                          repoCount: landingRepos.length,
+                        });
+                        openImportSheetModal();
+                      }}
                       startIcon={<TableIcon />}
                       title="Extract repos & URLs from Google Sheets, CSV, or bulk notes"
                     >

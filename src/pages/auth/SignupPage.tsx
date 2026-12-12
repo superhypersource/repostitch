@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore } from '../../org/orgStore';
 import type { PlanId } from '../../business/plans';
+import { TELEMETRY_EVENTS, trackEvent } from '../../services/telemetry';
 import { Badge, Button, Input, Mono } from '../../design-system';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
 
@@ -35,6 +36,10 @@ export function SignupPage() {
     if (selectedPlan) {
       useOrgStore.getState().setPlan(selectedPlan);
     }
+    trackEvent(TELEMETRY_EVENTS.SIGNUP_COMPLETED, {
+      method: 'email',
+      plan: selectedPlan ?? 'free',
+    });
     navigate('/dashboard', { replace: true });
   };
 
@@ -43,6 +48,10 @@ export function SignupPage() {
     if (selectedPlan) {
       useOrgStore.getState().setPlan(selectedPlan);
     }
+    trackEvent(TELEMETRY_EVENTS.SIGNUP_COMPLETED, {
+      method: provider,
+      plan: selectedPlan ?? 'free',
+    });
     navigate('/dashboard', { replace: true });
   };
 

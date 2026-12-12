@@ -5,6 +5,7 @@ import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
 import { useStitchStore } from '../../store/useStitchStore';
 import { checkBackendHealth } from '../../services/apiClient';
+import { TELEMETRY_EVENTS, trackEvent } from '../../services/telemetry';
 import { getLimit, isUnlimited, PLANS } from '../../business/plans';
 import type { DesignPresetId } from '../../types/repostitch';
 import {
@@ -76,6 +77,11 @@ export function DashboardPage() {
       .map((s) => s.trim())
       .filter(Boolean);
     const project = addProject({ name, description, repoSlugs, presetId });
+    trackEvent(TELEMETRY_EVENTS.PROJECT_CREATED, {
+      source: 'dashboard',
+      presetId,
+      repoCount: repoSlugs.length,
+    });
     setDialogOpen(false);
     setName('');
     setDescription('');

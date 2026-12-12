@@ -17,6 +17,424 @@ import {
 const startedAt = Date.now();
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
 
+export const ALLOWED_TELEMETRY_EVENTS = new Set([
+  'page_view',
+  'landing_cta_click',
+  'template_remix',
+  'workspace_launched',
+  'pricing_plan_selected',
+  'signup_completed',
+  'login_completed',
+  'project_created',
+  'billing_plan_upgraded',
+  'contact_submitted',
+  'render_error',
+]);
+
+const MAX_TELEMETRY_BATCH_SIZE = 50;
+const MAX_TELEMETRY_BATCH_BYTES = 64 * 1024; // 64 KiB
+const MAX_TELEMETRY_PROPS_KEYS = 20;
+const MAX_TELEMETRY_PROPS_BYTES = 4096;
+const MAX_TELEMETRY_STRING_LEN = 256;
+const MAX_TELEMETRY_REFERRER_LEN = 512;
+const MAX_TELEMETRY_SESSION_LEN = 128;
+const DEFAULT_TELEMETRY_RATE_LIMIT = 120;
+const DEFAULT_TELEMETRY_RATE_WINDOW_MS = 60_000;
+
+const FORBIDDEN_PII_KEYS = new Set([
+  'email',
+  'password',
+  'passwd',
+  'secret',
+  'token',
+  'auth',
+  'authorization',
+  'apikey',
+  'api_key',
+  'cookie',
+  'message',
+  'free_text',
+  'phone',
+  'ssn',
+  'credit_card',
+  'card_number',
+  'address',
+  'fullname',
+  'full_name',
+]);
+
+const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+const EMAIL_PATTERN = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const SECRET_TOKEN_PATTERN = /\b(?:rsk_[a-z0-9_]+|rs_sess_[a-z0-9_]+|gh[pous]_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._~+/-]+=*)/gi;
+
+const telemetryRateLimitStore = new WeakMap();
+
+function getTelemetryRateLimitMap(db) {
+  let map = telemetryRateLimitStore.get(db);
+  if (!map) {
+    map = new Map();
+    telemetryRateLimitStore.set(db, map);
+  }
+  return map;
+}
+
+function resolveTelemetryRateLimit(optionValue) {
+  const candidate = optionValue ?? process.env.REPOSTITCH_TELEMETRY_RATE_LIMIT;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_TELEMETRY_RATE_LIMIT;
+}
+
+function checkTelemetryRateLimit(db, clientIp, context = {}) {
+  const maxRequests = resolveTelemetryRateLimit(context.telemetryRateLimit);
+  const windowMs =
+    Number.isFinite(context.telemetryRateWindowMs) && context.telemetryRateWindowMs > 0
+      ? context.telemetryRateWindowMs
+      : DEFAULT_TELEMETRY_RATE_WINDOW_MS;
+  const now = Date.now();
+  const map = getTelemetryRateLimitMap(db);
+  const key = String(clientIp || '127.0.0.1');
+
+  let entry = map.get(key);
+  if (!entry || now - entry.windowStart >= windowMs) {
+    if (map.size >= 4096) {
+      map.clear();
+    }
+    entry = { count: 0, windowStart: now };
+    map.set(key, entry);
+  }
+
+  entry.count += 1;
+  if (entry.count > maxRequests) {
+    const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function redactPiiString(value, maxLen = MAX_TELEMETRY_STRING_LEN) {
+  const cleaned = String(value ?? '')
+    .replace(EMAIL_PATTERN, '[redacted-email]')
+    .replace(SECRET_TOKEN_PATTERN, '[redacted-token]')
+    .trim();
+  return cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
+}
+
+function sanitizeSessionId(raw, fallback = 'anonymous') {
+  const candidate = String(raw ?? '').trim();
+  if (!candidate) return fallback;
+  const safe = candidate.replace(/[^a-zA-Z0-9._:-]/g, '').slice(0, MAX_TELEMETRY_SESSION_LEN);
+  return safe || fallback;
+}
+
+function sanitizePath(raw) {
+  const str = String(raw ?? '/').trim();
+  if (!str) return '/';
+  const withoutQuery = str.split('?')[0].split('#')[0];
+  const normalized = withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+  return redactPiiString(normalized, MAX_TELEMETRY_STRING_LEN) || '/';
+}
+
+function sanitizeReferrer(raw) {
+  const str = String(raw ?? '').trim();
+  if (!str) return '';
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return redactPiiString(`${parsed.origin}${parsed.pathname}`, MAX_TELEMETRY_REFERRER_LEN);
+  } catch {
+    return redactPiiString(str.split('?')[0].split('#')[0], MAX_TELEMETRY_REFERRER_LEN);
+  }
+}
+
+function sanitizeUtm(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const utm = {};
+  for (const key of UTM_KEYS) {
+    const val = raw[key];
+    if (typeof val === 'string' && val.trim()) {
+      utm[key] = redactPiiString(val, 128);
+    }
+  }
+  return utm;
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateAndSanitizeProperties(raw) {
+  if (raw === undefined || raw === null) {
+    return { ok: true, properties: {} };
+  }
+  if (!isPlainObject(raw)) {
+    return { ok: false, reason: 'Event properties must be a JSON object.' };
+  }
+  const entries = Object.entries(raw);
+  if (entries.length > MAX_TELEMETRY_PROPS_KEYS) {
+    return {
+      ok: false,
+      reason: `Event properties may contain at most ${MAX_TELEMETRY_PROPS_KEYS} keys.`,
+    };
+  }
+  const serializedSize = Buffer.byteLength(JSON.stringify(raw), 'utf8');
+  if (serializedSize > MAX_TELEMETRY_PROPS_BYTES) {
+    return {
+      ok: false,
+      reason: `Event properties exceed the ${MAX_TELEMETRY_PROPS_BYTES}-byte limit.`,
+    };
+  }
+  const properties = {};
+  for (const [rawKey, value] of entries) {
+    const key = String(rawKey).trim().slice(0, 64);
+    if (!key) continue;
+    const lowerKey = key.toLowerCase();
+    if (FORBIDDEN_PII_KEYS.has(lowerKey) || lowerKey.includes('password') || lowerKey.includes('secret')) {
+      continue;
+    }
+    if (typeof value === 'string') {
+      properties[key] = redactPiiString(value, MAX_TELEMETRY_STRING_LEN);
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      properties[key] = value;
+    } else if (typeof value === 'boolean') {
+      properties[key] = value;
+    }
+  }
+  return { ok: true, properties };
+}
+
+function getHeaderCaseInsensitive(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = name.toLowerCase();
+  for (const [key, val] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) {
+      return Array.isArray(val) ? String(val[0] || '') : String(val || '');
+    }
+  }
+  return '';
+}
+
+function validateTelemetryEvent(rawEvent, fallbackSessionId) {
+  if (!isPlainObject(rawEvent)) {
+    return { ok: false, reason: 'Each telemetry event must be a JSON object.' };
+  }
+  const name = String(rawEvent.name || '').trim();
+  if (!ALLOWED_TELEMETRY_EVENTS.has(name)) {
+    return { ok: false, reason: `Unsupported telemetry event name: "${name || 'missing'}".` };
+  }
+  let timestamp;
+  if (rawEvent.timestamp !== undefined && rawEvent.timestamp !== null && rawEvent.timestamp !== '') {
+    const parsedMs = Date.parse(String(rawEvent.timestamp));
+    if (!Number.isFinite(parsedMs)) {
+      return { ok: false, reason: 'Event timestamp must be a valid ISO-8601 date string.' };
+    }
+    timestamp = new Date(parsedMs).toISOString();
+  } else {
+    timestamp = new Date().toISOString();
+  }
+  const propsCheck = validateAndSanitizeProperties(rawEvent.properties);
+  if (!propsCheck.ok) {
+    return propsCheck;
+  }
+  const sessionId = sanitizeSessionId(rawEvent.sessionId || fallbackSessionId, 'anonymous');
+  const pathVal = sanitizePath(rawEvent.path);
+  const referrer = sanitizeReferrer(rawEvent.referrer);
+  const utm = sanitizeUtm(rawEvent.utm);
+  return {
+    ok: true,
+    event: {
+      name,
+      source: 'client',
+      sessionId,
+      path: pathVal,
+      ...(referrer ? { referrer } : {}),
+      ...(Object.keys(utm).length > 0 ? { utm } : {}),
+      properties: propsCheck.properties,
+      timestamp,
+    },
+  };
+}
+
+function recordServerFunnelEvent(db, headers, jsonBody, name, pathVal, properties = {}) {
+  const headerSession = getHeaderCaseInsensitive(headers, 'x-repostitch-session-id');
+  const sessionId = sanitizeSessionId(jsonBody?.sessionId || headerSession, 'server_anon');
+  const utm = sanitizeUtm(jsonBody?.utm);
+  const propsCheck = validateAndSanitizeProperties(properties);
+  db.appendTelemetryEvent({
+    name,
+    source: 'server',
+    sessionId,
+    path: sanitizePath(pathVal),
+    ...(Object.keys(utm).length > 0 ? { utm } : {}),
+    properties: propsCheck.ok ? propsCheck.properties : {},
+    timestamp: new Date().toISOString(),
+  });
+}
+
+const FUNNEL_STAGE_DEFINITIONS = [
+  {
+    stage: 'landing_visit',
+    label: 'Landing Visit',
+    matches: (evt) => (evt.name === 'page_view' && evt.path === '/') || evt.name === 'landing_cta_click',
+  },
+  {
+    stage: 'workspace_launched',
+    label: 'Workspace Launched',
+    matches: (evt) => evt.name === 'workspace_launched' || evt.name === 'template_remix',
+  },
+  {
+    stage: 'pricing_selected',
+    label: 'Pricing Selected',
+    matches: (evt) => evt.name === 'pricing_plan_selected',
+  },
+  {
+    stage: 'signup_completed',
+    label: 'Signup Completed',
+    matches: (evt) => evt.name === 'signup_completed',
+  },
+  {
+    stage: 'project_created',
+    label: 'Project Created',
+    matches: (evt) => evt.name === 'project_created',
+  },
+  {
+    stage: 'billing_plan_upgraded',
+    label: 'Billing Upgraded',
+    matches: (evt) => evt.name === 'billing_plan_upgraded',
+  },
+  {
+    stage: 'contact_submitted',
+    label: 'Enterprise Contact',
+    matches: (evt) => evt.name === 'contact_submitted',
+  },
+];
+
+const WINDOW_DURATION_MS = {
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  '30d': 30 * 24 * 60 * 60 * 1000,
+  '90d': 90 * 24 * 60 * 60 * 1000,
+};
+
+function roundRatio(numerator, denominator) {
+  if (!denominator) return null;
+  return Math.round((numerator / denominator) * 10000) / 10000;
+}
+
+function buildFunnelMetrics(events, filters) {
+  const allSessions = new Set();
+  let clientEvents = 0;
+  let serverEvents = 0;
+  let renderErrors = 0;
+
+  const eventStats = new Map();
+  const utmBuckets = new Map();
+
+  for (const evt of events) {
+    allSessions.add(evt.sessionId);
+    if (evt.source === 'server') serverEvents += 1;
+    else clientEvents += 1;
+    if (evt.name === 'render_error') renderErrors += 1;
+
+    let stat = eventStats.get(evt.name);
+    if (!stat) {
+      stat = { events: 0, sessions: new Set() };
+      eventStats.set(evt.name, stat);
+    }
+    stat.events += 1;
+    stat.sessions.add(evt.sessionId);
+
+    const utmSource = evt.utm?.utm_source || '(direct)';
+    const utmMedium = evt.utm?.utm_medium || '(none)';
+    const utmCampaign = evt.utm?.utm_campaign || '(none)';
+    const bucketKey = `${utmSource}|${utmMedium}|${utmCampaign}`;
+    let bucket = utmBuckets.get(bucketKey);
+    if (!bucket) {
+      bucket = {
+        utm_source: utmSource,
+        utm_medium: utmMedium,
+        utm_campaign: utmCampaign,
+        events: 0,
+        sessions: new Set(),
+        signups: new Set(),
+        upgrades: new Set(),
+        contacts: new Set(),
+      };
+      utmBuckets.set(bucketKey, bucket);
+    }
+    bucket.events += 1;
+    bucket.sessions.add(evt.sessionId);
+    if (evt.name === 'signup_completed') bucket.signups.add(evt.sessionId);
+    if (evt.name === 'billing_plan_upgraded') bucket.upgrades.add(evt.sessionId);
+    if (evt.name === 'contact_submitted') bucket.contacts.add(evt.sessionId);
+  }
+
+  let prevUnique = null;
+  let firstUnique = null;
+  const stages = FUNNEL_STAGE_DEFINITIONS.map((def, idx) => {
+    let count = 0;
+    const sessions = new Set();
+    for (const evt of events) {
+      if (def.matches(evt)) {
+        count += 1;
+        sessions.add(evt.sessionId);
+      }
+    }
+    const uniqueSessions = sessions.size;
+    if (idx === 0) firstUnique = uniqueSessions;
+    const conversionFromPrevious = idx === 0 ? null : roundRatio(uniqueSessions, prevUnique);
+    const conversionFromStart = idx === 0 ? (uniqueSessions > 0 ? 1 : null) : roundRatio(uniqueSessions, firstUnique);
+    prevUnique = uniqueSessions;
+    return {
+      stage: def.stage,
+      label: def.label,
+      events: count,
+      uniqueSessions,
+      conversionFromPrevious,
+      conversionFromStart,
+    };
+  });
+
+  const eventCounts = {};
+  for (const [name, stat] of eventStats.entries()) {
+    eventCounts[name] = {
+      events: stat.events,
+      uniqueSessions: stat.sessions.size,
+    };
+  }
+
+  const utmBreakdown = Array.from(utmBuckets.values())
+    .map((b) => ({
+      utm_source: b.utm_source,
+      utm_medium: b.utm_medium,
+      utm_campaign: b.utm_campaign,
+      events: b.events,
+      uniqueSessions: b.sessions.size,
+      signups: b.signups.size,
+      upgrades: b.upgrades.size,
+      contacts: b.contacts.size,
+    }))
+    .sort((a, b) => b.uniqueSessions - a.uniqueSessions || b.events - a.events);
+
+  return {
+    filters,
+    totals: {
+      events: events.length,
+      uniqueSessions: allSessions.size,
+      clientEvents,
+      serverEvents,
+      renderErrors,
+    },
+    stages,
+    eventCounts,
+    utmBreakdown,
+  };
+}
+
 function resolveMaxBodyBytes(optionValue) {
   const candidate = optionValue ?? process.env.REPOSTITCH_MAX_BODY_BYTES;
   if (candidate !== undefined && candidate !== null && candidate !== '') {
@@ -668,9 +1086,85 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         builds: db.data.builds.length,
         members: db.data.members.length,
         audit: db.data.audit.length,
+        telemetryEvents: Array.isArray(db.data.telemetryEvents) ? db.data.telemetryEvents.length : 0,
       },
     };
     return apiJson(ready ? 200 : 503, payload, draining ? { Connection: 'close' } : {});
+  }
+
+  // First-party telemetry event ingestion (anonymous or authenticated)
+  if (upperMethod === 'POST' && pathname === '/v1/events') {
+    const rawBodyBytes =
+      typeof body === 'string'
+        ? Buffer.byteLength(body, 'utf8')
+        : Buffer.byteLength(JSON.stringify(jsonBody), 'utf8');
+    if (rawBodyBytes > MAX_TELEMETRY_BATCH_BYTES) {
+      return apiError(
+        422,
+        'payload_too_large',
+        `Telemetry batch exceeds the ${MAX_TELEMETRY_BATCH_BYTES}-byte limit.`
+      );
+    }
+
+    const forwardedFor = getHeaderCaseInsensitive(headers, 'x-forwarded-for');
+    const clientIp = context?.clientIp || forwardedFor.split(',')[0].trim() || '127.0.0.1';
+    const rateCheck = checkTelemetryRateLimit(db, clientIp, context);
+    if (!rateCheck.allowed) {
+      return {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Retry-After': String(rateCheck.retryAfterSec),
+        },
+        body: JSON.stringify({
+          error: {
+            code: 'rate_limited',
+            message: 'Telemetry event rate limit exceeded. Please retry later.',
+            request_id: uid('req'),
+          },
+        }),
+      };
+    }
+
+    let rawEvents;
+    if (Array.isArray(jsonBody?.events)) {
+      rawEvents = jsonBody.events;
+    } else if (isPlainObject(jsonBody) && typeof jsonBody.name === 'string') {
+      rawEvents = [jsonBody];
+    } else {
+      return apiError(
+        422,
+        'validation_error',
+        'Payload must be a telemetry event object or { events: [...] }.'
+      );
+    }
+
+    if (rawEvents.length === 0) {
+      return apiError(422, 'validation_error', 'Telemetry events array must not be empty.');
+    }
+    if (rawEvents.length > MAX_TELEMETRY_BATCH_SIZE) {
+      return apiError(
+        422,
+        'validation_error',
+        `Telemetry batch may contain at most ${MAX_TELEMETRY_BATCH_SIZE} events.`
+      );
+    }
+
+    const headerSession = getHeaderCaseInsensitive(headers, 'x-repostitch-session-id');
+    const validated = [];
+    for (const rawEvent of rawEvents) {
+      const check = validateTelemetryEvent(rawEvent, headerSession);
+      if (!check.ok) {
+        return apiError(422, 'validation_error', check.reason);
+      }
+      validated.push(check.event);
+    }
+
+    db.appendTelemetryEvents(validated);
+    return apiJson(202, {
+      accepted: validated.length,
+      stored: db.data.telemetryEvents.length,
+    });
   }
 
   // Public templates
@@ -703,6 +1197,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       action: 'contact.submitted',
       target: refId,
       severity: 'info',
+    });
+    recordServerFunnelEvent(db, headers, jsonBody, 'contact_submitted', '/contact', {
+      intent: String(jsonBody.intent || 'default'),
+      teamSize: String(jsonBody.teamSize || '1-10'),
+      hasCompany: Boolean(String(jsonBody.company || '').trim()),
     });
     return apiJson(201, { reference: refId, status: 'received' });
   }
@@ -780,6 +1279,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       target: email,
       severity: 'info',
     });
+    recordServerFunnelEvent(db, headers, jsonBody, 'signup_completed', '/signup', {
+      method: 'email',
+      plan: user.plan,
+      isBootstrap,
+    });
     return apiJson(201, { token, user: publicUser(user) });
   }
 
@@ -800,6 +1304,10 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
     member.lastActiveAt = new Date().toISOString();
     db.appendAudit({ actor: email, action: 'user.signed_in', target: email, severity: 'info' });
+    recordServerFunnelEvent(db, headers, jsonBody, 'login_completed', '/login', {
+      method: 'email',
+      role: member.role,
+    });
     return apiJson(200, { token, user: publicUser(user) });
   }
 
@@ -859,6 +1367,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       action: 'project.created',
       target: project.slug,
       severity: 'info',
+    });
+    recordServerFunnelEvent(db, headers, jsonBody, 'project_created', '/dashboard', {
+      presetId: project.presetId,
+      repoCount: project.repos,
+      status: project.status,
     });
     return apiJson(201, { data: project });
   }
@@ -1011,6 +1524,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'PATCH' && pathname === '/v1/org') {
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
+    const previousPlan = db.data.org.plan;
+    const previousBillingCycle = db.data.org.billingCycle;
     db.data.org = {
       ...db.data.org,
       ...(jsonBody.name ? { name: String(jsonBody.name) } : {}),
@@ -1025,6 +1540,16 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       target: db.data.org.slug,
       severity: 'info',
     });
+    if (
+      (jsonBody.plan && db.data.org.plan !== previousPlan) ||
+      (jsonBody.billingCycle && db.data.org.billingCycle !== previousBillingCycle)
+    ) {
+      recordServerFunnelEvent(db, headers, jsonBody, 'billing_plan_upgraded', '/settings', {
+        fromPlan: previousPlan,
+        toPlan: db.data.org.plan,
+        billingCycle: db.data.org.billingCycle,
+      });
+    }
     return apiJson(200, { data: db.data.org });
   }
 
@@ -1153,6 +1678,70 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     return apiJson(200, { data: items });
   }
 
+  // Funnel Metrics (protected by audit:read scope)
+  if (upperMethod === 'GET' && pathname === '/v1/metrics/funnel') {
+    const denied = requireScope(auth, 'audit:read');
+    if (denied) return denied;
+
+    const fromParam = parsedUrl.searchParams.get('from');
+    const toParam = parsedUrl.searchParams.get('to');
+    const windowParam = (parsedUrl.searchParams.get('window') || '').trim().toLowerCase();
+    const utmSource = (parsedUrl.searchParams.get('utm_source') || '').trim().toLowerCase();
+    const utmCampaign = (parsedUrl.searchParams.get('utm_campaign') || '').trim().toLowerCase();
+    const sourceFilter = (parsedUrl.searchParams.get('source') || 'all').trim().toLowerCase();
+
+    if (!['all', 'client', 'server'].includes(sourceFilter)) {
+      return apiError(422, 'validation_error', 'source filter must be one of: all, client, server.');
+    }
+
+    let fromMs = null;
+    let toMs = null;
+    if (fromParam) {
+      const parsed = Date.parse(fromParam);
+      if (!Number.isFinite(parsed)) {
+        return apiError(422, 'validation_error', 'Query parameter "from" must be a valid ISO date.');
+      }
+      fromMs = parsed;
+    } else if (windowParam && windowParam !== 'all') {
+      const duration = WINDOW_DURATION_MS[windowParam];
+      if (!duration) {
+        return apiError(422, 'validation_error', 'Query parameter "window" must be one of: 24h, 7d, 30d, 90d, all.');
+      }
+      fromMs = Date.now() - duration;
+    }
+
+    if (toParam) {
+      const parsed = Date.parse(toParam);
+      if (!Number.isFinite(parsed)) {
+        return apiError(422, 'validation_error', 'Query parameter "to" must be a valid ISO date.');
+      }
+      toMs = parsed;
+    }
+
+    const allEvents = Array.isArray(db.data.telemetryEvents) ? db.data.telemetryEvents : [];
+    const filtered = allEvents.filter((evt) => {
+      if (sourceFilter !== 'all' && evt.source !== sourceFilter) return false;
+      const evtMs = Date.parse(evt.timestamp || evt.receivedAt || '');
+      if (fromMs !== null && (!Number.isFinite(evtMs) || evtMs < fromMs)) return false;
+      if (toMs !== null && (!Number.isFinite(evtMs) || evtMs > toMs)) return false;
+      if (utmSource && String(evt.utm?.utm_source || '').toLowerCase() !== utmSource) return false;
+      if (utmCampaign && String(evt.utm?.utm_campaign || '').toLowerCase() !== utmCampaign) return false;
+      return true;
+    });
+
+    return apiJson(
+      200,
+      buildFunnelMetrics(filtered, {
+        from: fromMs !== null ? new Date(fromMs).toISOString() : null,
+        to: toMs !== null ? new Date(toMs).toISOString() : null,
+        window: windowParam || null,
+        utm_source: utmSource || null,
+        utm_campaign: utmCampaign || null,
+        source: sourceFilter,
+      })
+    );
+  }
+
   // Webhooks
   if (upperMethod === 'GET' && pathname === '/v1/webhooks') {
     const denied = requireScope(auth, 'org:read');
@@ -1223,7 +1812,7 @@ export function createRequestListener(options = {}) {
       res.setHeader('Vary', 'Origin');
       if (origin && allowedOrigins.has(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-RepoStitch-Session-Id');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       }
       res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1255,7 +1844,12 @@ export function createRequestListener(options = {}) {
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
           db,
-          { isDraining }
+          {
+            isDraining,
+            clientIp: req.socket?.remoteAddress || '127.0.0.1',
+            telemetryRateLimit: options.telemetryRateLimit,
+            telemetryRateWindowMs: options.telemetryRateWindowMs,
+          }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);
