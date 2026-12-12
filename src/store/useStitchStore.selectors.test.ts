@@ -80,32 +80,35 @@ type HookSlot = {
 };
 
 interface React18Internals {
-  ReactCurrentDispatcher?: { current: unknown };
+  ReactCurrentDispatcher: { current: unknown };
 }
 
 interface React19Internals {
-  H?: unknown;
+  H: unknown;
 }
 
-const reactRecord = React as unknown as {
-  __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: React18Internals;
-  __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
-};
+const reactInternals18 = (
+  React as unknown as {
+    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?: React18Internals;
+  }
+).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
+
+const reactInternals19 = (
+  React as unknown as {
+    __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE?: React19Internals;
+  }
+).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
 
 function getCurrentDispatcher(): unknown {
-  if (reactRecord.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
-    return reactRecord.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H;
-  }
-  return reactRecord.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?.ReactCurrentDispatcher?.current;
+  if (reactInternals19) return reactInternals19.H;
+  return reactInternals18?.ReactCurrentDispatcher.current;
 }
 
 function setCurrentDispatcher(dispatcher: unknown): void {
-  if (reactRecord.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE) {
-    reactRecord.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE.H = dispatcher;
-    return;
-  }
-  if (reactRecord.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?.ReactCurrentDispatcher) {
-    reactRecord.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher.current = dispatcher;
+  if (reactInternals19) {
+    reactInternals19.H = dispatcher;
+  } else if (reactInternals18) {
+    reactInternals18.ReactCurrentDispatcher.current = dispatcher;
   }
 }
 

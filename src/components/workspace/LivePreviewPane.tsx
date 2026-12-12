@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
-import { injectGuaranteedBaseStyles } from '../../services/generativeUiEngine';
+import {
+  injectGuaranteedBaseStyles,
+  injectPreviewRuntimeBridge,
+} from '../../services/generativeUiEngine';
 import { formatProviderModelBadge } from '../../services/llmProvider';
 import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 import {
@@ -35,6 +38,8 @@ export function LivePreviewPane() {
     isGeneratingDesign,
     generateDesign,
     refineDesign,
+    cancelActiveAiRun,
+    handlePreviewRuntimeError,
     productBlueprint,
     productBrief,
     openBriefModal,
@@ -68,6 +73,8 @@ export function LivePreviewPane() {
       isGeneratingDesign: s.isGeneratingDesign,
       generateDesign: s.generateDesign,
       refineDesign: s.refineDesign,
+      cancelActiveAiRun: s.cancelActiveAiRun,
+      handlePreviewRuntimeError: s.handlePreviewRuntimeError,
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
       openBriefModal: s.openBriefModal,
@@ -128,8 +135,27 @@ export function LivePreviewPane() {
     [productBlueprint.liveProjectArchitecture, productBlueprint.productName, workspaceRepos]
   );
 
-  const activeSwarmLog =
-    swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? [];
+  const currentVersions = htmlVersions[surfaceMode] ?? [];
+  const activeIdx = Math.min(
+    activeHtmlVersionIndex[surfaceMode] ?? 0,
+    Math.max(0, currentVersions.length - 1)
+  );
+  const activeVersion = currentVersions[activeIdx];
+  const totalRetakes =
+    (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
+
+  const activeSwarmLog = useMemo(() => {
+    const merged = [
+      ...(swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? []),
+      ...(activeVersion?.swarmLog ?? []),
+    ];
+    const seen = new Set<string>();
+    return merged.filter((entry) => {
+      if (seen.has(entry.id)) return false;
+      seen.add(entry.id);
+      return true;
+    });
+  }, [swarmSteps, productBlueprint.swarmLog, activeVersion?.swarmLog]);
 
   const handleCopyContract = async () => {
     try {
@@ -170,27 +196,38 @@ export function LivePreviewPane() {
       'pricing',
     ]);
     const handleMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; surface?: SurfaceMode } | null;
+      const data = event.data as {
+        type?: string;
+        surface?: SurfaceMode;
+        source?: 'iframe' | 'webcontainer';
+        message?: string;
+        stack?: string;
+        componentTitle?: string;
+        repoSlug?: string;
+      } | null;
       if (data?.type === 'repostitch:navigate' && data.surface && validSurfaces.has(data.surface)) {
         setSurfaceMode(data.surface);
+        return;
+      }
+      if (data?.type === 'repostitch:runtime-error' && typeof data.message === 'string') {
+        void handlePreviewRuntimeError({
+          message: data.message,
+          stack: typeof data.stack === 'string' ? data.stack : undefined,
+          source: data.source === 'webcontainer' ? 'webcontainer' : 'iframe',
+          componentTitle: typeof data.componentTitle === 'string' ? data.componentTitle : undefined,
+          repoSlug: typeof data.repoSlug === 'string' ? data.repoSlug : undefined,
+          surface: data.surface && validSurfaces.has(data.surface) ? data.surface : surfaceMode,
+          timestamp: new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          }),
+        });
       }
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [setSurfaceMode]);
-
-  useEffect(() => {
-    if (!swarmReplayActive) return;
-    if (replayStep >= 4) {
-      setSwarmReplayActive(false);
-      setReplayStep(0);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setReplayStep((s) => s + 1);
-    }, 950);
-    return () => window.clearTimeout(timer);
-  }, [swarmReplayActive, replayStep]);
+  }, [setSurfaceMode, handlePreviewRuntimeError, surfaceMode]);
 
   const startSwarmReplay = () => {
     setPreviewMode('stitch');
@@ -198,78 +235,22 @@ export function LivePreviewPane() {
     setSwarmReplayActive(true);
   };
 
-  const replayFrames = useMemo(() => {
-    const isMobileFrame = surfaceMode === 'mobile';
-    const primarySlug = workspaceRepos[0]?.slug.split('/').pop() || 'core';
-    return [
-      {
-        stageLabel: 'Scout · Mapping repo capabilities & routes',
-        box: isMobileFrame
-          ? { left: '26%', top: '12%', width: '48%', height: '22%', dims: '356 × 132' }
-          : { left: '6%', top: '10%', width: '88%', height: '26%', dims: '960 × 184' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '22%', y: '18%', note: `AST ${primarySlug}` },
-          { name: 'Architect', color: '#8B5CF6', x: '72%', y: '15%', note: 'Grid tokens' },
-          { name: 'Inventor', color: '#10B981', x: '45%', y: '68%', note: 'Copy queue' },
-          { name: 'Jerry', color: '#F59E0B', x: '80%', y: '74%', note: 'Standby' },
-        ],
-      },
-      {
-        stageLabel: 'Architect · Locking OpenDesign spacing & card grid',
-        box: isMobileFrame
-          ? { left: '26%', top: '34%', width: '48%', height: '32%', dims: '356 × 224' }
-          : { left: '6%', top: '36%', width: '88%', height: '30%', dims: '880 × 248' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '16%', y: '44%', note: `${workspaceRepos.length} stacks` },
-          { name: 'Architect', color: '#8B5CF6', x: '54%', y: '40%', note: '1px borders' },
-          { name: 'Inventor', color: '#10B981', x: '74%', y: '48%', note: `Wire ${surfaceMode}` },
-          { name: 'Jerry', color: '#F59E0B', x: '34%', y: '78%', note: 'Audit JSX' },
-        ],
-      },
-      {
-        stageLabel: 'Inventor · Wiring interactive handlers & live telemetry',
-        box: isMobileFrame
-          ? { left: '26%', top: '52%', width: '48%', height: '34%', dims: '356 × 260' }
-          : { left: '12%', top: '54%', width: '78%', height: '34%', dims: '820 × 220' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '24%', y: '62%', note: 'Routes bound' },
-          { name: 'Architect', color: '#8B5CF6', x: '66%', y: '30%', note: 'Contrast OK' },
-          { name: 'Inventor', color: '#10B981', x: '48%', y: '64%', note: 'JS events ✓' },
-          { name: 'Jerry', color: '#F59E0B', x: '78%', y: '70%', note: 'Retake pass' },
-        ],
-      },
-      {
-        stageLabel: 'Jerry · Retake pass complete — handing off live UI',
-        box: isMobileFrame
-          ? { left: '24%', top: '8%', width: '52%', height: '84%', dims: '356 × 560 ✓' }
-          : { left: '4%', top: '8%', width: '92%', height: '84%', dims: '100% × Auto ✓' },
-        cursors: [
-          { name: 'Scout', color: '#06B6D4', x: '14%', y: '20%', note: 'Synced ✓' },
-          { name: 'Architect', color: '#8B5CF6', x: '82%', y: '22%', note: 'Tokens ✓' },
-          { name: 'Inventor', color: '#10B981', x: '28%', y: '80%', note: 'Interactive ✓' },
-          { name: 'Jerry', color: '#F59E0B', x: '68%', y: '82%', note: '0 leaks ✓' },
-        ],
-      },
-    ];
-  }, [surfaceMode, workspaceRepos]);
+  const clampedReplayIndex =
+    activeSwarmLog.length > 0
+      ? Math.min(Math.max(0, replayStep), activeSwarmLog.length - 1)
+      : 0;
+  const currentReplayStep = activeSwarmLog[clampedReplayIndex] ?? null;
 
-  const currentReplayFrame = replayFrames[Math.min(replayStep, replayFrames.length - 1)];
-
-  const currentVersions = htmlVersions[surfaceMode] ?? [];
-  const activeIdx = Math.min(
-    activeHtmlVersionIndex[surfaceMode] ?? 0,
-    Math.max(0, currentVersions.length - 1)
-  );
-  const activeVersion = currentVersions[activeIdx];
-  const totalRetakes =
-    (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
   const rawHtml = activeVersion?.html ?? '';
   const activeHtml = useMemo(
     () =>
       rawHtml
-        ? injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos)
+        ? injectPreviewRuntimeBridge(
+            injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos),
+            surfaceMode
+          )
         : '',
-    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos]
+    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode]
   );
 
   const handleRefineSubmit = async (e: FormEvent) => {
@@ -797,18 +778,50 @@ export function LivePreviewPane() {
                   {activeSwarmLog.map((step) => (
                     <div
                       key={step.id}
-                      className="px-2 py-1 rounded bg-surface-muted border border-outline flex items-start justify-between gap-2 font-mono text-[11px]"
+                      className="px-2 py-1.5 rounded bg-surface-muted border border-outline space-y-1 font-mono text-[11px]"
                     >
-                      <span
-                        className={
-                          step.status === 'retake'
-                            ? 'text-warning shrink-0'
-                            : 'text-success shrink-0'
-                        }
-                      >
-                        [{step.agentName}]
-                      </span>
-                      <span className="text-on-surface-muted flex-1">{step.summary}</span>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span
+                            className={
+                              step.status === 'retake'
+                                ? 'text-warning shrink-0'
+                                : 'text-success shrink-0'
+                            }
+                          >
+                            [{step.agentName}]
+                          </span>
+                          {typeof step.iteration === 'number' && typeof step.maxIterations === 'number' && (
+                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-secondary">
+                              Pass {step.iteration}/{step.maxIterations}
+                            </span>
+                          )}
+                          {typeof step.defectScore === 'number' && (
+                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-on-surface-muted">
+                              score {step.defectScore}
+                              {typeof step.blockingDefects === 'number'
+                                ? ` · ${step.blockingDefects} blocking`
+                                : ''}
+                            </span>
+                          )}
+                          {step.stopReason && (
+                            <span className="px-1 py-0.2 rounded bg-primary-soft border border-primary/40 text-[10px] text-on-primary-soft">
+                              {step.stopReason}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-on-surface-muted shrink-0">
+                          {step.timestamp}
+                        </span>
+                      </div>
+                      <div className="text-on-surface-muted">{step.summary}</div>
+                      {step.findings && step.findings.length > 0 && (
+                        <div className="pl-2 border-l border-warning/40 space-y-0.5 text-[10px] text-warning/90">
+                          {step.findings.slice(0, 3).map((finding, fIdx) => (
+                            <div key={fIdx}>• {finding}</div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1186,14 +1199,23 @@ export function LivePreviewPane() {
           <div
             className={`${deviceWidthClass} flex-1 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
           >
-            {isGeneratingDesign && (
-              <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-center p-4">
+            {(isGeneratingDesign || isSynthesizing) && (
+              <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 text-center p-4">
                 <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
                   progress_activity
                 </span>
                 <span className="font-mono text-mono-sm text-on-surface">
-                  Synthesizing bespoke {surfaceMode} UI...
+                  {isSynthesizing
+                    ? 'Running bounded blueprint synthesis & audit...'
+                    : `Running bounded ${surfaceMode} refinement & rubric audit...`}
                 </span>
+                <button
+                  type="button"
+                  onClick={cancelActiveAiRun}
+                  className="px-3 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
+                >
+                  Cancel Run
+                </button>
               </div>
             )}
 
@@ -1205,87 +1227,101 @@ export function LivePreviewPane() {
               className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
             />
 
-            {/* Optional Swarm Build Replay Multiplayer Cursor Overlay */}
-            {swarmReplayActive && currentReplayFrame && (
+            {/* Real Swarm Iteration Telemetry Replay Inspector */}
+            {swarmReplayActive && (
               <div
                 aria-label="Swarm Build Replay Overlay"
-                className="absolute inset-0 z-20 pointer-events-none overflow-hidden bg-background/15"
+                className="absolute inset-x-3 bottom-3 z-20 pointer-events-auto rounded-lg bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.65)] p-3 space-y-2"
               >
-                {/* Animated Section Blueprint Wireframe Box with W x H callout */}
-                <div
-                  className="absolute rounded-md border border-dashed border-secondary/80 bg-secondary/5 transition-all duration-700 ease-out"
-                  style={{
-                    left: currentReplayFrame.box.left,
-                    top: currentReplayFrame.box.top,
-                    width: currentReplayFrame.box.width,
-                    height: currentReplayFrame.box.height,
-                  }}
-                >
-                  <span className="absolute -top-5 left-1 px-1.5 py-0.5 rounded bg-surface/95 border border-secondary/50 font-mono text-[10px] text-secondary shadow">
-                    {currentReplayFrame.box.dims}
-                  </span>
-                </div>
-
-                {/* Animated Multiplayer Agent Cursors */}
-                {currentReplayFrame.cursors.map((cursor) => (
-                  <div
-                    key={cursor.name}
-                    className="absolute transition-all duration-700 ease-out flex items-start gap-1"
-                    style={{ left: cursor.x, top: cursor.y }}
-                  >
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 18 18"
-                      fill="none"
-                      aria-hidden="true"
-                      className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] shrink-0"
-                    >
-                      <path
-                        d="M2 2L15 7.5L9.2 9.8L7 15.5L2 2Z"
-                        fill={cursor.color}
-                        stroke="#09090B"
-                        strokeWidth="1.2"
-                      />
-                    </svg>
-                    <div
-                      className="mt-2 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium shadow-md whitespace-nowrap flex items-center gap-1"
-                      style={{
-                        backgroundColor: 'rgba(18, 18, 21, 0.92)',
-                        borderColor: cursor.color,
-                        color: '#FAFAFA',
-                      }}
-                    >
-                      <span style={{ color: cursor.color }}>{cursor.name}</span>
-                      <span className="text-[#A1A1AA]">· {cursor.note}</span>
+                {currentReplayStep ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                        <span className="w-2 h-2 rounded-full bg-secondary shrink-0" aria-hidden="true" />
+                        <span className="text-on-surface font-semibold">
+                          Step {clampedReplayIndex + 1}/{activeSwarmLog.length}
+                        </span>
+                        <span className="text-secondary">[{currentReplayStep.agentName}]</span>
+                        {typeof currentReplayStep.iteration === 'number' &&
+                          typeof currentReplayStep.maxIterations === 'number' && (
+                            <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-[10px] text-on-surface">
+                              Pass {currentReplayStep.iteration}/{currentReplayStep.maxIterations}
+                            </span>
+                          )}
+                        {typeof currentReplayStep.defectScore === 'number' && (
+                          <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-[10px] text-on-surface-muted">
+                            Score {currentReplayStep.defectScore} (
+                            {currentReplayStep.blockingDefects ?? 0} blocking)
+                          </span>
+                        )}
+                        {currentReplayStep.stopReason && (
+                          <span className="px-1.5 py-0.5 rounded bg-primary-soft border border-primary/40 text-[10px] text-on-primary-soft">
+                            {currentReplayStep.stopReason}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[10px] text-on-surface-muted shrink-0">
+                        {currentReplayStep.timestamp}
+                      </span>
                     </div>
-                  </div>
-                ))}
 
-                {/* Floating Replay Controls */}
-                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_10px_28px_rgba(0,0,0,0.65)]">
-                  <span className="w-2 h-2 rounded-full bg-secondary animate-pulse shrink-0" aria-hidden="true" />
-                  <span className="font-mono text-[11px] text-on-surface whitespace-nowrap">
-                    {Math.min(replayStep + 1, 4)}/4 · {currentReplayFrame.stageLabel}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={startSwarmReplay}
-                    className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary hover:border-secondary"
-                  >
-                    Replay
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSwarmReplayActive(false);
-                      setReplayStep(0);
-                    }}
-                    className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
-                  >
-                    Skip to Live
-                  </button>
-                </div>
+                    <p className="font-mono text-[11px] text-on-surface-muted">
+                      {currentReplayStep.summary}
+                    </p>
+
+                    {currentReplayStep.findings && currentReplayStep.findings.length > 0 && (
+                      <div className="rounded bg-surface-muted border border-outline p-2 space-y-0.5 font-mono text-[10px] text-warning/90 max-h-24 overflow-y-auto">
+                        {currentReplayStep.findings.map((finding, idx) => (
+                          <div key={idx}>• {finding}</div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={clampedReplayIndex <= 0}
+                          onClick={() => setReplayStep((s) => Math.max(0, s - 1))}
+                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                        >
+                          ← Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={clampedReplayIndex >= activeSwarmLog.length - 1}
+                          onClick={() =>
+                            setReplayStep((s) => Math.min(activeSwarmLog.length - 1, s + 1))
+                          }
+                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                        >
+                          Next →
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSwarmReplayActive(false);
+                          setReplayStep(0);
+                        }}
+                        className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
+                      >
+                        Close Replay
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-on-surface-muted">
+                    <span>No swarm iterations recorded yet. Run Invent, Generate Design, or Refine to capture real telemetry.</span>
+                    <button
+                      type="button"
+                      onClick={() => setSwarmReplayActive(false)}
+                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline text-[10px] text-on-surface shrink-0"
+                    >
+                      Close
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
