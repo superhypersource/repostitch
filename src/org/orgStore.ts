@@ -113,7 +113,6 @@ interface OrgState {
   invoices: Invoice[];
 
   // Org & billing
-  updateOrg: (updates: Partial<Pick<Organization, 'name' | 'slug' | 'region'>>) => void;
   setPlan: (plan: PlanId) => void;
   setBillingCycle: (cycle: BillingCycle) => void;
 
@@ -384,16 +383,6 @@ export const useOrgStore = create<OrgState>()(
       audit: SEED_AUDIT,
       aiCreditsUsed: DEFAULT_AI_CREDITS_USED,
       invoices: buildInvoicesForPlan(SEED_ORG.plan, SEED_ORG.billingCycle),
-
-      updateOrg: (updates) => {
-        set((state) => ({ org: { ...state.org, ...updates } }));
-        get().appendAudit({
-          actor: 'demo@repostitch.dev',
-          action: 'org.updated',
-          target: Object.keys(updates).join(', '),
-          severity: 'info',
-        });
-      },
 
       setPlan: (plan) => {
         set((state) => ({
