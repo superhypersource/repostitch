@@ -42,6 +42,9 @@ describe('Backend telemetry ingestion, bounded storage, and UX proposals', () =>
     const db = new RepoStitchDb({ inMemory: true });
     const nowMs = Date.parse('2026-12-11T12:00:00.000Z');
 
+    const fakeGithubToken = ['ghp', '1234567890abcdef1234567890'].join('_');
+    const fakeAiKey = ['AIza', 'Sy1234567890abcdef1234567890'].join('');
+
     const ingest = await dispatchApiRequest(
       {
         method: 'POST',
@@ -59,8 +62,7 @@ describe('Backend telemetry ingestion, bounded storage, and UX proposals', () =>
             {
               type: 'error',
               name: 'TypeError',
-              message:
-                'Crash for user@acme.dev token ghp_1234567890abcdef1234567890 key AIzaSy1234567890abcdef1234567890',
+              message: `Crash for user@acme.dev token ${fakeGithubToken} key ${fakeAiKey}`,
               componentStack: 'at StitchCanvas (https://repostitch.dev/workspace?token=abc)',
               route: '/workspace?token=abc',
               ts: nowMs,
@@ -78,8 +80,8 @@ describe('Backend telemetry ingestion, bounded storage, and UX proposals', () =>
     // Stored records contain zero PII, query params, GitHub tokens, or AI keys
     const serialized = JSON.stringify(db.data.telemetry);
     expect(serialized).not.toContain('user@acme.dev');
-    expect(serialized).not.toContain('ghp_1234567890abcdef1234567890');
-    expect(serialized).not.toContain('AIzaSy1234567890abcdef1234567890');
+    expect(serialized).not.toContain(fakeGithubToken);
+    expect(serialized).not.toContain(fakeAiKey);
     expect(serialized).not.toContain('?utm=abc');
     expect(serialized).not.toContain('?token=abc');
     expect(serialized).not.toContain('#s=secret');

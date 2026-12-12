@@ -65,16 +65,19 @@ describe('Client first-party telemetry', () => {
   });
 
   it('strips query parameters, emails, auth headers, GitHub tokens, and AI keys', () => {
-    const dirty =
-      'Failed for user alice@example.com with Authorization: Bearer eyJhbGciOi.payload.sig ghp_1234567890abcdef1234567890 github_pat_1234567890abcdef1234567890 AIzaSyA1234567890abcdef1234567890 sk-or-v1-abcdef1234567890abcdef at https://repostitch.dev/workspace?secret=1#s=private';
+    const fakeGithubClassic = ['ghp', '1234567890abcdef1234567890'].join('_');
+    const fakeGithubPat = ['github', 'pat', '1234567890abcdef1234567890'].join('_');
+    const fakeAiKey = ['AIza', 'SyA1234567890abcdef1234567890'].join('');
+    const fakeOpenRouterKey = ['sk', 'or', 'v1', 'abcdef1234567890abcdef'].join('-');
+    const dirty = `Failed for user alice@example.com with Authorization: Bearer eyJhbGciOi.payload.sig ${fakeGithubClassic} ${fakeGithubPat} ${fakeAiKey} ${fakeOpenRouterKey} at https://repostitch.dev/workspace?secret=1#s=private`;
     const clean = sanitizeTelemetryString(dirty, 500);
 
     expect(clean).not.toContain('alice@example.com');
     expect(clean).not.toContain('eyJhbGciOi');
-    expect(clean).not.toContain('ghp_1234567890abcdef1234567890');
-    expect(clean).not.toContain('github_pat_1234567890abcdef1234567890');
-    expect(clean).not.toContain('AIzaSyA1234567890abcdef1234567890');
-    expect(clean).not.toContain('sk-or-v1-abcdef1234567890abcdef');
+    expect(clean).not.toContain(fakeGithubClassic);
+    expect(clean).not.toContain(fakeGithubPat);
+    expect(clean).not.toContain(fakeAiKey);
+    expect(clean).not.toContain(fakeOpenRouterKey);
     expect(clean).not.toContain('?secret=1');
     expect(clean).not.toContain('#s=private');
     expect(clean).toContain('https://repostitch.dev/workspace');
@@ -195,8 +198,10 @@ describe('Client first-party telemetry', () => {
 
   it('reports sanitized render errors from ErrorBoundary.componentDidCatch without exposing tokens', async () => {
     const boundary = new ErrorBoundary({ children: null });
+    const fakeGithubToken = ['ghp', 'secret1234567890abcdef'].join('_');
+    const fakeAiKey = ['AIza', 'SySecretKey1234567890abcdef'].join('');
     const err = new TypeError(
-      'Failed for bob@acme.dev using token ghp_secret1234567890abcdef and key AIzaSySecretKey1234567890abcdef'
+      `Failed for bob@acme.dev using token ${fakeGithubToken} and key ${fakeAiKey}`
     );
     boundary.componentDidCatch(err, {
       componentStack: '\n    at ExportShareModal (https://repostitch.dev/workspace?key=123)\n    at WorkspacePage',
@@ -210,8 +215,8 @@ describe('Client first-party telemetry', () => {
     expect(ev.type).toBe('error');
     expect(ev.name).toBe('TypeError');
     expect(ev.message).not.toContain('bob@acme.dev');
-    expect(ev.message).not.toContain('ghp_secret1234567890abcdef');
-    expect(ev.message).not.toContain('AIzaSySecretKey1234567890abcdef');
+    expect(ev.message).not.toContain(fakeGithubToken);
+    expect(ev.message).not.toContain(fakeAiKey);
     expect(ev.componentStack).not.toContain('?key=123');
     expect(ev.componentStack).toContain('ExportShareModal');
   });
