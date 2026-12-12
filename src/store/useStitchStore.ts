@@ -104,6 +104,33 @@ export interface CanvasConnection {
   accent: RepoAccent;
 }
 
+export interface CanvasSnapshot {
+  workspaceRepos: RepoItem[];
+  connections: CanvasConnection[];
+  nodePositions: Record<string, { x: number; y: number }>;
+  label: string;
+}
+
+const MAX_CANVAS_HISTORY = 20;
+
+function createCanvasSnapshot(state: StitchState, label: string): CanvasSnapshot {
+  return {
+    workspaceRepos: state.workspaceRepos,
+    connections: state.connections,
+    nodePositions: { ...state.nodePositions },
+    label,
+  };
+}
+
+function pushCanvasHistory(state: StitchState, label: string) {
+  const snapshot = createCanvasSnapshot(state, label);
+  return {
+    canvasUndoStack: [...state.canvasUndoStack, snapshot].slice(-MAX_CANVAS_HISTORY),
+    canvasRedoStack: [] as CanvasSnapshot[],
+    canvasUndoToast: { id: Date.now(), message: label },
+  };
+}
+
 interface StitchState {
   projectTitle: string;
   landingRepos: string[];
@@ -112,6 +139,9 @@ interface StitchState {
   privateRepos: RepoItem[];
   connections: CanvasConnection[];
   nodePositions: Record<string, { x: number; y: number }>;
+  canvasUndoStack: CanvasSnapshot[];
+  canvasRedoStack: CanvasSnapshot[];
+  canvasUndoToast: { id: number; message: string } | null;
   inspectedRepoId: string | null;
   isExportModalOpen: boolean;
   isGitHubModalOpen: boolean;
@@ -165,9 +195,13 @@ interface StitchState {
     }
   ) => Promise<void>;
   addRepoToCanvas: (input: string) => Promise<void>;
+  retryRepoFetch: (repoId: string) => Promise<void>;
   removeRepoFromCanvas: (repoId: string) => void;
   clearCanvasRepos: () => void;
   removeInvalidCanvasRepos: () => void;
+  undoCanvas: () => void;
+  redoCanvas: () => void;
+  dismissCanvasUndoToast: () => void;
   toggleComponentSelection: (repoId: string, componentId: string) => void;
   setRepoBranch: (repoId: string, branch: string) => Promise<void>;
   refreshRepoFromGitHub: (repoId: string) => Promise<void>;
@@ -582,6 +616,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     accent: repo.accent,
   })),
   nodePositions: computeDefaultPositions(DEFAULT_WORKSPACE_REPOS),
+  canvasUndoStack: [],
+  canvasRedoStack: [],
+  canvasUndoToast: null,
   inspectedRepoId: null,
   isExportModalOpen: false,
   isGitHubModalOpen: false,
@@ -751,6 +788,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ],
         connections,
         nodePositions: computeDefaultPositions(initialRepos),
+        canvasRedoStack: [],
+        canvasUndoToast: null,
         inspectedRepoId: null,
         isExportModalOpen: false,
         externalContextUrls: webUrls,
@@ -848,7 +887,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                     isRateLimited: rateLimited,
                     statusNotice: rateLimited
                       ? 'Rate limited — Connect GitHub'
-                      : 'No UI components found',
+                      : message,
                     components: [],
                   }
                 : r
@@ -862,7 +901,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                     isRateLimited: rateLimited,
                     statusNotice: rateLimited
                       ? 'Rate limited — Connect GitHub'
-                      : 'No UI components found',
+                      : message,
                     components: [],
                   }
                 : r
@@ -930,6 +969,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           },
         ],
         nodePositions: nextPos,
+        canvasRedoStack: [],
         hmrLatencyMs: 32 + Math.floor(Math.random() * 18),
       };
     });
@@ -984,7 +1024,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   isRateLimited: rateLimited,
                   statusNotice: rateLimited
                     ? 'Rate limited — Connect GitHub'
-                    : 'No UI components found',
+                    : message,
                   components: [],
                 }
               : r
@@ -998,7 +1038,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   isRateLimited: rateLimited,
                   statusNotice: rateLimited
                     ? 'Rate limited — Connect GitHub'
-                    : 'No UI components found',
+                    : message,
                   components: [],
                 }
               : r
@@ -1015,12 +1055,121 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }
   },
 
+  retryRepoFetch: async (repoId) => {
+    const target =
+      get().workspaceRepos.find((r) => r.id === repoId) ??
+      get().libraryRepos.find((r) => r.id === repoId);
+    if (!target) return;
+
+    set((state) => ({
+      workspaceRepos: state.workspaceRepos.map((r) =>
+        r.id === repoId
+          ? {
+              ...r,
+              fetchStatus: 'loading',
+              fetchError: undefined,
+              statusNotice: undefined,
+              isRateLimited: false,
+            }
+          : r
+      ),
+      libraryRepos: state.libraryRepos.map((r) =>
+        r.id === repoId
+          ? {
+              ...r,
+              fetchStatus: 'loading',
+              fetchError: undefined,
+              statusNotice: undefined,
+              isRateLimited: false,
+            }
+          : r
+      ),
+    }));
+
+    get().appendLog('info', `[github] Retrying ${target.owner}/${target.repo}...`);
+
+    try {
+      const liveRepo = await fetchGitHubRepo(target.slug, {
+        branchOverride: target.selectedBranch,
+        accent: target.accent,
+        existing: target,
+        token: get().githubToken,
+      });
+
+      const [synth, ui] = await loadWorkspaceEngines();
+      workspaceInitialized = true;
+      graphSyncSeq += 1;
+      set((state) => {
+        const nextRepos = state.workspaceRepos.map((r) =>
+          r.id === repoId ? { ...liveRepo, id: repoId } : r
+        );
+        const nextState = {
+          ...state,
+          workspaceRepos: nextRepos,
+          libraryRepos: state.libraryRepos.map((r) =>
+            r.id === repoId ? { ...liveRepo, id: repoId } : r
+          ),
+        };
+        return {
+          workspaceRepos: nextState.workspaceRepos,
+          libraryRepos: nextState.libraryRepos,
+          ...buildGraphSyncedPatch(nextState, synth, ui),
+        };
+      });
+      persistWorkspaceState(get);
+
+      get().appendLog(
+        'success',
+        `✓ Retried ${liveRepo.slug} · ${liveRepo.components.length} components from ${liveRepo.selectedBranch}`
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'GitHub fetch failed';
+      const rateLimited = /rate limit|403|429/i.test(message);
+      set((state) => ({
+        workspaceRepos: state.workspaceRepos.map((r) =>
+          r.id === repoId
+            ? {
+                ...r,
+                fetchStatus: 'error',
+                fetchError: message,
+                description: message,
+                isRateLimited: rateLimited,
+                statusNotice: rateLimited
+                  ? 'Rate limited — Connect GitHub'
+                  : message,
+                components: [],
+              }
+            : r
+        ),
+        libraryRepos: state.libraryRepos.map((r) =>
+          r.id === repoId
+            ? {
+                ...r,
+                fetchStatus: 'error',
+                fetchError: message,
+                isRateLimited: rateLimited,
+                statusNotice: rateLimited
+                  ? 'Rate limited — Connect GitHub'
+                  : message,
+                components: [],
+              }
+            : r
+        ),
+      }));
+      get().appendLog('warning', `! ${message}`);
+    }
+  },
+
   removeRepoFromCanvas: (repoId) => {
     set((state) => {
+      const target = state.workspaceRepos.find((r) => r.id === repoId);
+      if (!target) return state;
+      const historyPatch = pushCanvasHistory(state, `Removed ${target.slug}`);
       const nextRepos = state.workspaceRepos.filter((r) => r.id !== repoId);
       const nextConnections = state.connections.filter((c) => c.source !== repoId);
       const nextState = { ...state, workspaceRepos: nextRepos, connections: nextConnections };
       return {
+        ...historyPatch,
         workspaceRepos: nextRepos,
         connections: nextConnections,
         inspectedRepoId: state.inspectedRepoId === repoId ? null : state.inspectedRepoId,
@@ -1041,8 +1190,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   clearCanvasRepos: () => {
     set((state) => {
+      if (state.workspaceRepos.length === 0) return state;
+      const count = state.workspaceRepos.length;
+      const historyPatch = pushCanvasHistory(
+        state,
+        `Cleared ${count} ${count === 1 ? 'repo' : 'repos'} from canvas`
+      );
       const nextState = { ...state, workspaceRepos: [], connections: [] };
       return {
+        ...historyPatch,
         workspaceRepos: [],
         connections: [],
         inspectedRepoId: null,
@@ -1063,12 +1219,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     const state = get();
     const invalidIds = new Set(state.workspaceRepos.filter(isInvalid).map((r) => r.id));
+    if (invalidIds.size === 0) {
+      get().appendLog('info', '[canvas] No invalid or empty nodes found');
+      return;
+    }
     const remaining = state.workspaceRepos.filter((r) => !invalidIds.has(r.id));
 
     set((prev) => {
+      const historyPatch = pushCanvasHistory(
+        prev,
+        `Removed ${invalidIds.size} invalid ${invalidIds.size === 1 ? 'node' : 'nodes'}`
+      );
       const nextConnections = prev.connections.filter((c) => !invalidIds.has(c.source));
       const nextState = { ...prev, workspaceRepos: remaining, connections: nextConnections };
       return {
+        ...historyPatch,
         workspaceRepos: remaining,
         libraryRepos: prev.libraryRepos.filter((r) => !invalidIds.has(r.id) && !isInvalid(r)),
         connections: nextConnections,
@@ -1084,11 +1249,83 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     get().appendLog(
       'info',
-      invalidIds.size > 0
-        ? `✓ Removed ${invalidIds.size} invalid/empty ${invalidIds.size === 1 ? 'node' : 'nodes'} from canvas`
-        : '[canvas] No invalid or empty nodes found'
+      `✓ Removed ${invalidIds.size} invalid/empty ${invalidIds.size === 1 ? 'node' : 'nodes'} from canvas`
     );
   },
+
+  undoCanvas: () => {
+    const current = get();
+    if (current.canvasUndoStack.length === 0) return;
+    const snapshot = current.canvasUndoStack[current.canvasUndoStack.length - 1];
+
+    set((state) => {
+      if (state.canvasUndoStack.length === 0) return state;
+      const last = state.canvasUndoStack[state.canvasUndoStack.length - 1];
+      const nextUndo = state.canvasUndoStack.slice(0, -1);
+      const redoSnapshot = createCanvasSnapshot(state, last.label);
+      const nextRedo = [...state.canvasRedoStack, redoSnapshot].slice(-MAX_CANVAS_HISTORY);
+      const nextState = {
+        ...state,
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+      };
+      return {
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+        canvasUndoStack: nextUndo,
+        canvasRedoStack: nextRedo,
+        canvasUndoToast: null,
+        inspectedRepoId:
+          state.inspectedRepoId &&
+          last.workspaceRepos.some((r) => r.id === state.inspectedRepoId)
+            ? state.inspectedRepoId
+            : null,
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
+      };
+    });
+    persistWorkspaceState(get);
+    get().appendLog('info', `[canvas] Undid: ${snapshot.label}`);
+  },
+
+  redoCanvas: () => {
+    const current = get();
+    if (current.canvasRedoStack.length === 0) return;
+    const snapshot = current.canvasRedoStack[current.canvasRedoStack.length - 1];
+
+    set((state) => {
+      if (state.canvasRedoStack.length === 0) return state;
+      const last = state.canvasRedoStack[state.canvasRedoStack.length - 1];
+      const nextRedo = state.canvasRedoStack.slice(0, -1);
+      const undoSnapshot = createCanvasSnapshot(state, last.label);
+      const nextUndo = [...state.canvasUndoStack, undoSnapshot].slice(-MAX_CANVAS_HISTORY);
+      const nextState = {
+        ...state,
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+      };
+      return {
+        workspaceRepos: last.workspaceRepos,
+        connections: last.connections,
+        nodePositions: last.nodePositions,
+        canvasUndoStack: nextUndo,
+        canvasRedoStack: nextRedo,
+        canvasUndoToast: null,
+        inspectedRepoId:
+          state.inspectedRepoId &&
+          last.workspaceRepos.some((r) => r.id === state.inspectedRepoId)
+            ? state.inspectedRepoId
+            : null,
+        ...buildSyncOrDeferredGraphPatch(nextState, set, get),
+      };
+    });
+    persistWorkspaceState(get);
+    get().appendLog('info', `[canvas] Redid: ${snapshot.label}`);
+  },
+
+  dismissCanvasUndoToast: () => set({ canvasUndoToast: null }),
 
   toggleComponentSelection: (repoId, componentId) => {
     let toggledName = '';
@@ -1189,9 +1426,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                   isRateLimited: rateLimited,
                   statusNotice: rateLimited
                     ? 'Rate limited — Connect GitHub'
-                    : r.components.length === 0
-                      ? 'No UI components found'
-                      : undefined,
+                    : msg,
                 }
               : r
           ),
@@ -1233,6 +1468,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       ];
       return {
         connections: nextConnections,
+        canvasRedoStack: [],
         ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
@@ -1242,6 +1478,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       const nextConnections = state.connections.filter((c) => c.id !== connectionId);
       return {
         connections: nextConnections,
+        canvasRedoStack: [],
         ...buildSyncOrDeferredGraphPatch({ ...state, connections: nextConnections }, set, get),
       };
     }),
@@ -1916,6 +2153,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       get().appendLog('info', `[github] Indexed ${privates.length} private repositories`);
     } catch {
       // Token may only have public_repo scope; keep connected cleanly
+    }
+
+    const erroredRepos = get().workspaceRepos.filter(
+      (r) => r.fetchStatus === 'error' || r.isRateLimited
+    );
+    if (erroredRepos.length > 0) {
+      await Promise.all(erroredRepos.map((r) => get().retryRepoFetch(r.id)));
     }
   },
 
