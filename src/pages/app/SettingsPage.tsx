@@ -896,7 +896,7 @@ function ApiTab() {
       <SectionCard title="Quickstart" description="The API mirrors the workspace operations.">
         <pre className="rounded bg-background/80 border border-outline p-4 overflow-x-auto font-mono text-[12px] text-on-surface-muted leading-relaxed">
 {`curl https://api.repostitch.dev/v1/projects \\
-  -H "Authorization: Bearer rsk_live_..." \\
+  -H "Authorization: Bearer $REPOSTITCH_TOKEN" \\
   -H "Content-Type: application/json"`}
         </pre>
         <Mono className="text-[11px]">See <a href="/docs/api" className="text-secondary hover:underline">/docs/api</a> for the full reference.</Mono>
