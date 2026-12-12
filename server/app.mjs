@@ -167,7 +167,7 @@ function resolveAuth(headers, db) {
     const apiKey = db.data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
     if (!apiKey) return null;
     apiKey.lastUsedAt = new Date().toISOString();
-    db.save();
+    db.markDirty();
     return {
       kind: 'apiKey',
       actor: `key:${apiKey.name}`,
@@ -1078,6 +1078,7 @@ export function createRequestListener(options = {}) {
       filePath: options.filePath,
       seedDemo: options.seedDemo,
       bootstrapAdmin: options.bootstrapAdmin,
+      flushIntervalMs: options.flushIntervalMs,
     });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
