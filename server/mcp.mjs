@@ -13,7 +13,7 @@ import {
   stitchRepositories,
 } from './stitchEngine.mjs';
 
-export const MCP_PROTOCOL_VERSION = '2024-11-05';
+export const MCP_PROTOCOL_VERSION = '2025-03-26';
 export const MCP_SERVER_INFO = {
   name: 'repostitch',
   version: '1.0.0',
