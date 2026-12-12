@@ -24,6 +24,7 @@
     "licenses": "node scripts/licenses.mjs"
   },
   "dependencies": {
+    "@superhypersource/tokens": "^1.0.0",
     "@webcontainer/api": "^1.5.1",
     "@xyflow/react": "^13.0.3",
     "jszip": "^3.10.1",
