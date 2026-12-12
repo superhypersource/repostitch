@@ -16,6 +16,15 @@ import { formatCurrencyCents } from '../../services/receiptPdf';
 import { useOrgStore } from '../../org/orgStore';
 import { Badge, Button, Dialog, Input, Mono } from '../../design-system';
 
+export function isTrustedStripeCheckoutUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && parsed.hostname === 'checkout.stripe.com';
+  } catch {
+    return false;
+  }
+}
+
 export interface CheckoutModalProps {
   open: boolean;
   onClose: () => void;
@@ -152,7 +161,7 @@ export function CheckoutModal({
       if (
         typeof window !== 'undefined' &&
         res.data.checkoutUrl &&
-        res.data.checkoutUrl.startsWith('https://checkout.stripe.com')
+        isTrustedStripeCheckoutUrl(res.data.checkoutUrl)
       ) {
         window.location.assign(res.data.checkoutUrl);
       }

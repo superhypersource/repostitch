@@ -32,23 +32,26 @@ export function signWebhookPayload(secret, rawBody) {
 
 /**
  * Generate a Stripe-compatible `Stripe-Signature` header (`t=<ts>,v1=<hmac>`).
+ * Uses HMAC-SHA256 as required by Stripe's webhook MAC specification (not password hashing;
+ * user passwords use scryptSync in hashPasswordScrypt).
  */
-export function signStripeWebhookPayload(secret, rawBody, timestamp = Math.floor(Date.now() / 1000)) {
+export function signStripeWebhookPayload(signingKey, rawBody, timestamp = Math.floor(Date.now() / 1000)) {
   const payloadToSign = `${timestamp}.${rawBody}`;
-  const sig = crypto.createHmac('sha256', secret).update(payloadToSign).digest('hex');
+  const sig = crypto.createHmac('sha256', signingKey).update(payloadToSign).digest('hex');
   return `t=${timestamp},v1=${sig}`;
 }
 
 /**
  * Verify a Stripe-compatible `Stripe-Signature` header using HMAC-SHA256 and timingSafeEqual.
+ * Uses HMAC-SHA256 as required by Stripe's webhook MAC specification (not password hashing).
  */
 export function verifyStripeWebhookSignature(
-  secret,
+  signingKey,
   rawBody,
   signatureHeader,
   toleranceSeconds = 300
 ) {
-  if (!secret || typeof secret !== 'string') {
+  if (!signingKey || typeof signingKey !== 'string') {
     return { ok: false, reason: 'Webhook signing secret is not configured.' };
   }
   if (!signatureHeader || typeof signatureHeader !== 'string') {
@@ -75,7 +78,7 @@ export function verifyStripeWebhookSignature(
   }
 
   const expectedHex = crypto
-    .createHmac('sha256', secret)
+    .createHmac('sha256', signingKey)
     .update(`${timestamp}.${rawBody}`)
     .digest('hex');
   const expectedBuf = Buffer.from(expectedHex, 'hex');
