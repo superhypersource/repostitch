@@ -8,6 +8,26 @@ updates:
       time: '06:00'
     open-pull-requests-limit: 10
     groups:
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - '@types/react'
+          - '@types/react-dom'
+        update-types: [major, minor, patch]
+      vite:
+        patterns:
+          - 'vite'
+          - '@vitejs/plugin-react'
+          - 'vitest'
+        update-types: [major, minor, patch]
+      tailwind:
+        patterns:
+          - 'tailwindcss'
+          - '@tailwindcss/forms'
+          - 'postcss'
+          - 'autoprefixer'
+        update-types: [major, minor, patch]
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]

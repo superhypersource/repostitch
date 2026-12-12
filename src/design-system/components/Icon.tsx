@@ -348,6 +348,12 @@ const PATHS = {
       <path d="M4 9h10.5a5.5 5.5 0 010 11H11" />
     </>
   ),
+  redo: (
+    <>
+      <path d="M15 14l5-5-5-5" />
+      <path d="M20 9H9.5a5.5 5.5 0 000 11H13" />
+    </>
+  ),
   stopCircle: (
     <>
       <circle cx="12" cy="12" r="9" />

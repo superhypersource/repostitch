@@ -7,6 +7,7 @@ import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
+import { loadWebContainerModule } from '../../services/webcontainerLoader';
 import {
   Badge,
   Button,
@@ -29,17 +30,6 @@ function loadJSZip() {
     });
   }
   return jsZipModulePromise;
-}
-
-let webContainerModulePromise: Promise<typeof import('../../services/webcontainer')> | null = null;
-function loadWebContainerModule() {
-  if (!webContainerModulePromise) {
-    webContainerModulePromise = import('../../services/webcontainer').catch((err) => {
-      webContainerModulePromise = null;
-      throw err;
-    });
-  }
-  return webContainerModulePromise;
 }
 
 let productSynthesizerModulePromise: Promise<

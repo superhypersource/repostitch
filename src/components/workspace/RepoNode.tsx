@@ -13,19 +13,28 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
   const { repo } = data;
   const toggleComponentSelection = useStitchStore((s) => s.toggleComponentSelection);
   const removeRepoFromCanvas = useStitchStore((s) => s.removeRepoFromCanvas);
+  const retryRepoFetch = useStitchStore((s) => s.retryRepoFetch);
+  const githubToken = useStitchStore((s) => s.githubToken);
   const openInspector = useStitchStore((s) => s.openInspector);
   const openGitHubModal = useStitchStore((s) => s.openGitHubModal);
 
   const isPrimary = repo.accent === 'primary';
-  const dotBg = isPrimary ? 'bg-primary' : 'bg-secondary';
-  const glowShadow = isPrimary
-    ? 'shadow-[0_0_20px_rgba(139,92,246,0.12)]'
-    : 'shadow-[0_0_20px_rgba(6,182,212,0.12)]';
-  const borderClass = selected
-    ? isPrimary
-      ? 'border-primary'
-      : 'border-secondary'
-    : 'border-outline-strong hover:border-primary/70';
+  const isError = repo.fetchStatus === 'error' && !repo.isRateLimited;
+  const dotBg = isError ? 'bg-error' : isPrimary ? 'bg-primary' : 'bg-secondary';
+  const glowShadow = isError
+    ? 'shadow-[0_0_20px_rgba(239,68,68,0.16)]'
+    : isPrimary
+      ? 'shadow-[0_0_20px_rgba(139,92,246,0.12)]'
+      : 'shadow-[0_0_20px_rgba(6,182,212,0.12)]';
+  const borderClass = isError
+    ? selected
+      ? 'border-error'
+      : 'border-error/60 hover:border-error'
+    : selected
+      ? isPrimary
+        ? 'border-primary'
+        : 'border-secondary'
+      : 'border-outline-strong hover:border-primary/70';
 
   const pillActiveClass = isPrimary
     ? 'bg-primary-soft border-primary/50 text-on-primary-soft hover:bg-primary-soft'
@@ -101,19 +110,76 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             Analyzing stack &amp; modules...
           </span>
         ) : repo.isRateLimited ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            startIcon={<Icon name="key" className="w-3 h-3" />}
-            onClick={(e) => {
-              e.stopPropagation();
-              openGitHubModal();
-            }}
-            className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-warning/50 font-mono text-mono-sm text-warning hover:border-warning"
-          >
-            Rate limited — Connect GitHub
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              startIcon={<Icon name="key" className="w-3 h-3" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                openGitHubModal();
+              }}
+              className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-warning/50 font-mono text-mono-sm text-warning hover:border-warning"
+            >
+              Rate limited — Connect GitHub
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              startIcon={<Icon name="refresh" className="w-3 h-3" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                void retryRepoFetch(repo.id);
+              }}
+              className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-elevated border-outline font-mono text-mono-sm text-on-surface hover:border-outline-strong"
+            >
+              Retry
+            </Button>
+          </div>
+        ) : repo.fetchStatus === 'error' ? (
+          <div className="w-full flex flex-col gap-1.5">
+            <span
+              title={repo.fetchError || repo.statusNotice || 'GitHub fetch failed'}
+              className="inline-flex items-start gap-1 px-2 py-1 rounded-sm bg-error/10 border border-error/40 font-mono text-mono-sm text-error break-words"
+            >
+              <Icon name="alertCircle" className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span className="line-clamp-2">
+                {repo.fetchError || repo.statusNotice || 'GitHub fetch failed'}
+              </span>
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                startIcon={<Icon name="refresh" className="w-3 h-3" />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void retryRepoFetch(repo.id);
+                }}
+                className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-elevated border-error/50 font-mono text-mono-sm text-on-surface hover:border-error"
+              >
+                Retry
+              </Button>
+              {!githubToken && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  startIcon={<Icon name="key" className="w-3 h-3" />}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openGitHubModal();
+                  }}
+                  className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-outline font-mono text-mono-sm text-secondary hover:border-secondary/60"
+                >
+                  Connect GitHub
+                </Button>
+              )}
+            </div>
+          </div>
         ) : visibleComponents.length === 0 ? (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
             {repo.statusNotice || 'No UI components found'}

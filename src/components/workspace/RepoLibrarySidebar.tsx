@@ -67,6 +67,7 @@ export function RepoLibrarySidebar() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const filteredRepos = useMemo(() => {
     const sourceList =
@@ -298,18 +299,46 @@ export function RepoLibrarySidebar() {
             {invalidCount > 0 ? `Invalid (${invalidCount})` : 'Clean'}
           </Button>
 
-          <Button
-            type="button"
-            variant="danger"
-            size="sm"
-            disabled={workspaceRepos.length === 0}
-            onClick={clearCanvasRepos}
-            title="Clear all repository nodes from canvas"
-            startIcon={<Icon name="trash" className="w-3.5 h-3.5" />}
-            className="px-1.5 gap-1 font-mono text-[11px]"
-          >
-            Clear All
-          </Button>
+          {confirmClearAll && workspaceRepos.length > 0 ? (
+            <div className="inline-flex items-center gap-1">
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  clearCanvasRepos();
+                  setConfirmClearAll(false);
+                }}
+                title="Confirm clearing all repository nodes from canvas"
+                className="flex-1 px-1.5 font-mono text-[11px]"
+              >
+                Confirm
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmClearAll(false)}
+                title="Cancel clear all"
+                className="px-1.5 font-mono text-[11px]"
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              disabled={workspaceRepos.length === 0}
+              onClick={() => setConfirmClearAll(true)}
+              title="Clear all repository nodes from canvas"
+              startIcon={<Icon name="trash" className="w-3.5 h-3.5" />}
+              className="px-1.5 gap-1 font-mono text-[11px]"
+            >
+              Clear All
+            </Button>
+          )}
         </div>
 
         <Button
