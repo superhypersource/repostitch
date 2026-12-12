@@ -138,19 +138,68 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'startIc
   variant?: Exclude<ButtonVariant, 'primary'>;
 }
 
+const iconButtonSizeStyles: Record<ButtonSize, string> = {
+  sm: 'w-8 h-8 rounded text-label-md',
+  md: 'w-9 h-9 rounded text-label-lg',
+  lg: 'w-10 h-10 rounded text-label-lg',
+};
+
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ 'aria-label': ariaLabel, children, variant = 'outline', size = 'md', className = '', ...props }, ref) => {
+  (
+    {
+      'aria-label': ariaLabel,
+      children,
+      variant = 'outline',
+      size = 'md',
+      loading = false,
+      disabled,
+      className = '',
+      ...props
+    },
+    ref
+  ) => {
+    const isDisabled = disabled || loading;
+
     return (
-      <Button
+      <button
         ref={ref}
-        variant={variant}
-        size={size}
-        className={cn('p-0', size === 'sm' && 'w-8 h-8', size === 'md' && 'w-9 h-9', size === 'lg' && 'w-10 h-10', className)}
+        disabled={isDisabled}
+        aria-busy={loading}
         aria-label={ariaLabel}
+        className={cn(
+          baseStyles,
+          variantStyles[variant],
+          iconButtonSizeStyles[size],
+          'p-0 shrink-0',
+          className
+        )}
         {...props}
       >
-        {children}
-      </Button>
+        {loading ? (
+          <svg
+            className={cn('animate-spin', iconSize[size])}
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle
+              className="text-current opacity-25"
+              cx="12"
+              cy="12"
+              r="10"
+              strokeWidth="3"
+            />
+            <path
+              className="text-current"
+              d="M12 2a10 10 0 0 1 10 10"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : (
+          children
+        )}
+      </button>
     );
   }
 );
