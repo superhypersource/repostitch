@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
+import { Tab, TabList, TabPanel, Tabs } from '../design-system';
 import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
@@ -209,6 +210,7 @@ export function WorkspacePage() {
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
       {/* Top Toolbar (two-row on mobile/tablet, 48px single-row on desktop >= 1024px) */}
+      <Tabs value={viewMode} onChange={setViewMode}>
       <header className="shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 py-2.5 lg:px-gutter-md lg:py-0 lg:h-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-gutter-md z-30">
         {/* Row 1 on mobile/tablet; flattened into header flex row on lg+ */}
         <div className="flex items-center justify-between gap-2 min-w-0 lg:contents">
@@ -341,11 +343,11 @@ export function WorkspacePage() {
               {githubUser ? (
                 <img
                   src={githubUser.avatarUrl}
-                  alt={githubUser.login}
+                  alt=""
                   className="w-full h-full object-cover"
                 />
               ) : (
-                'AK'
+                <GitHubIcon className="w-4 h-4" />
               )}
             </button>
 
@@ -464,20 +466,16 @@ export function WorkspacePage() {
         </div>
 
         {/* Row 2 on mobile/tablet; centered in single-row header on lg+ */}
-        <div
-          role="tablist"
+        <TabList
           aria-label="Workspace view mode"
           className="w-full grid grid-cols-3 lg:w-auto lg:flex lg:items-center p-0.5 rounded bg-surface-muted lg:bg-surface border border-outline shrink-0 lg:order-2"
         >
           {viewTabs.map((tab) => {
             const active = viewMode === tab.key;
             return (
-              <button
+              <Tab
                 key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setViewMode(tab.key)}
+                value={tab.key}
                 className={`min-h-[36px] lg:min-h-0 px-2.5 py-1.5 lg:py-1 rounded-sm font-label text-[12px] lg:text-label-md text-center transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   active
                     ? 'bg-surface-elevated text-on-surface border border-outline-strong shadow-sm'
@@ -485,28 +483,31 @@ export function WorkspacePage() {
                 }`}
               >
                 {tab.label}
-              </button>
+              </Tab>
             );
           })}
-        </div>
+        </TabList>
       </header>
 
       {/* Main 3-Pane Workspace */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">
-        {viewMode !== 'preview' && <RepoLibrarySidebar />}
+        <TabPanel value={viewMode} className="flex-1 flex flex-col lg:flex-row min-h-0">
+          {viewMode !== 'preview' && <RepoLibrarySidebar />}
 
-        {viewMode !== 'preview' && (
-          <section
-            id="pane-canvas"
-            aria-label="Interactive Node Canvas"
-            className="flex-[50] min-w-0 lg:h-full relative bg-background border-b lg:border-b-0 lg:border-r border-outline flex flex-col justify-between overflow-hidden"
-          >
-            <StitchCanvas />
-          </section>
-        )}
+          {viewMode !== 'preview' && (
+            <section
+              id="pane-canvas"
+              aria-label="Interactive Node Canvas"
+              className="flex-[50] min-w-0 lg:h-full relative bg-background border-b lg:border-b-0 lg:border-r border-outline flex flex-col justify-between overflow-hidden"
+            >
+              <StitchCanvas />
+            </section>
+          )}
 
-        {viewMode !== 'canvas' && <LivePreviewPane />}
+          {viewMode !== 'canvas' && <LivePreviewPane />}
+        </TabPanel>
       </main>
+      </Tabs>
 
       {/* Modals */}
       <InspectorModal />

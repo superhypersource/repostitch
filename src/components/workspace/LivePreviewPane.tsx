@@ -13,6 +13,7 @@ import {
 } from '../../services/slashGraphDossier';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Icon, Tab, TabList, TabPanel, Tabs } from '../../design-system';
 import type {
   DesignPresetId,
   PreviewDevice,
@@ -321,6 +322,8 @@ export function LivePreviewPane() {
   };
 
   return (
+    <Tabs value={previewMode} onChange={setPreviewMode}>
+      {(runtimeTabs) => (
     <section
       id="pane-preview"
       aria-label="Live Frontend Preview"
@@ -353,20 +356,16 @@ export function LivePreviewPane() {
         </div>
 
         {/* Mode Toggle: AI Stitch Design vs WebContainer Live */}
-        <div
-          role="tablist"
+        <TabList
           aria-label="Preview runtime mode"
           className="flex items-center p-0.5 rounded bg-surface-muted border border-outline min-w-0"
         >
           {previewModes.map((m) => {
             const active = previewMode === m.key;
             return (
-              <button
+              <Tab
                 key={m.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setPreviewMode(m.key)}
+                value={m.key}
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
                   active
                     ? 'bg-surface-elevated text-on-surface border border-outline-strong'
@@ -386,10 +385,10 @@ export function LivePreviewPane() {
                   aria-hidden="true"
                 />
                 <span className="truncate">{m.label}</span>
-              </button>
+              </Tab>
             );
           })}
-        </div>
+        </TabList>
 
         <div className="flex items-center gap-1 shrink-0">
           <button
@@ -433,43 +432,41 @@ export function LivePreviewPane() {
       </div>
 
       {/* 3-Surface Switcher + Design System Preset + Version History */}
+      <Tabs value={surfaceMode} onChange={setSurfaceMode}>
       <div className="px-3 py-1.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div
-          role="tablist"
+        <TabList
           aria-label="Product surface switcher"
-          className="flex flex-wrap items-center gap-1 p-0.5 rounded bg-surface border border-outline"
+          containerClassName="flex flex-wrap items-center gap-1 p-0.5 rounded bg-surface border border-outline"
+          className="flex flex-wrap items-center gap-1"
+          trailingAction={
+            <button
+              type="button"
+              onClick={openBriefModal}
+              title="Edit Product Goal, Target Audience & Screen Toggles"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
+            >
+              <span>+ Screens / Brief</span>
+            </button>
+          }
         >
           {surfaces.map((s) => {
             const active = surfaceMode === s.key;
             return (
-              <button
+              <Tab
                 key={s.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSurfaceMode(s.key)}
+                value={s.key}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
                   active
                     ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
                     : 'text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {s.icon}
-                </span>
+                <Icon name={s.icon} className="text-[13px]" />
                 <span>{s.label}</span>
-              </button>
+              </Tab>
             );
           })}
-          <button
-            type="button"
-            onClick={openBriefModal}
-            title="Edit Product Goal, Target Audience & Screen Toggles"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
-          >
-            <span>+ Screens / Brief</span>
-          </button>
-        </div>
+        </TabList>
 
         {/* Design System Preset Selector */}
         <div className="flex flex-wrap items-center gap-1.5">
@@ -624,9 +621,7 @@ export function LivePreviewPane() {
               title="Undo to previous version"
               className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                undo
-              </span>
+              <Icon name="undo" className="text-[15px]" />
             </button>
             <button
               type="button"
@@ -1183,7 +1178,11 @@ export function LivePreviewPane() {
       </div>
 
       {/* Preview Body: AI Stitch Design Iframe OR WebContainer Live Iframe */}
-      <div className="flex-1 p-3 overflow-hidden flex flex-col gap-2.5 min-h-[420px]">
+      <div
+        {...runtimeTabs.getPanelProps(previewMode)}
+        className="flex-1 p-3 overflow-hidden flex flex-col gap-2.5 min-h-[420px]"
+      >
+        <TabPanel value={surfaceMode} className="flex-1 flex flex-col min-h-0">
         {previewMode === 'stitch' ? (
           <div
             className={`${deviceWidthClass} flex-1 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
@@ -1379,6 +1378,7 @@ export function LivePreviewPane() {
             )}
           </div>
         )}
+        </TabPanel>
 
         {/* Floating Stitch-Style "Refine Design" Prompt Bar */}
         {previewMode === 'stitch' && (
@@ -1430,10 +1430,13 @@ export function LivePreviewPane() {
           </div>
         )}
       </div>
+      </Tabs>
 
       {/* Collapsible Bottom Drawer: In-Browser Console (WebContainer) */}
       <PreviewConsoleDrawer />
     </section>
+      )}
+    </Tabs>
   );
 }
 

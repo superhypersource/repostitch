@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { useAuthStore } from '../../auth/authStore';
-import { Button, Container } from '../../design-system';
+import { Button, Container, Menu, MenuContent, MenuItem, MenuTrigger } from '../../design-system';
 
 const NAV_LINKS = [
   { label: 'Product', to: '/#preview' },
@@ -49,7 +49,6 @@ export function SiteHeader() {
   const { user, signOut } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const hasActiveAiKey =
     llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
@@ -62,15 +61,6 @@ export function SiteHeader() {
     setMobileOpen(false);
     setMenuOpen(false);
   }, [location.pathname]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
-  }, [menuOpen]);
 
   const isHashLink = (to: string) => to.includes('#');
 
@@ -159,54 +149,60 @@ export function SiteHeader() {
           </button>
 
           {user ? (
-            <div className="relative" ref={menuRef}>
-              <button
-                type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                className="inline-flex items-center gap-2 px-2 py-1.5 rounded bg-surface border border-outline-strong hover:border-primary transition-colors"
-              >
-                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center">
+            <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+              <MenuTrigger className="inline-flex items-center gap-2 px-2 py-1.5 rounded bg-surface border border-outline-strong hover:border-primary transition-colors">
+                <span
+                  aria-hidden="true"
+                  className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center"
+                >
                   {user.name.slice(0, 1).toUpperCase()}
                 </span>
                 <span className="hidden sm:inline font-label text-label-md text-on-surface max-w-[100px] truncate">
                   {user.name}
                 </span>
-              </button>
-              {menuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 mt-2 w-56 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-1.5"
-                >
+                <span className="sr-only sm:hidden">{user.name} account menu</span>
+              </MenuTrigger>
+              <MenuContent
+                className="absolute right-0 mt-2 w-56 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-1.5"
+                header={
                   <div className="px-2.5 py-2 border-b border-outline mb-1">
                     <div className="font-label text-label-md text-on-surface truncate">{user.name}</div>
                     <div className="font-mono text-[11px] text-on-surface-muted truncate">{user.email}</div>
                   </div>
-                  <Link role="menuitem" to="/dashboard" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
-                    Dashboard
-                  </Link>
-                  <Link role="menuitem" to="/settings" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
-                    Settings
-                  </Link>
-                  <Link role="menuitem" to="/settings?tab=billing" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
-                    Billing &amp; plan
-                  </Link>
-                  <button
-                    role="menuitem"
-                    type="button"
-                    onClick={() => {
-                      signOut();
-                      setMenuOpen(false);
-                      navigate('/');
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-label-md text-error hover:bg-error/10"
-                  >
-                    Sign out
-                  </button>
-                </div>
-              )}
-            </div>
+                }
+              >
+                <MenuItem
+                  as={Link}
+                  to="/dashboard"
+                  className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:bg-surface-elevated"
+                >
+                  Dashboard
+                </MenuItem>
+                <MenuItem
+                  as={Link}
+                  to="/settings"
+                  className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:bg-surface-elevated"
+                >
+                  Settings
+                </MenuItem>
+                <MenuItem
+                  as={Link}
+                  to="/settings?tab=billing"
+                  className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:bg-surface-elevated"
+                >
+                  Billing &amp; plan
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    signOut();
+                    navigate('/');
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded text-label-md text-error hover:bg-error/10 focus-visible:outline-none focus-visible:bg-error/10"
+                >
+                  Sign out
+                </MenuItem>
+              </MenuContent>
+            </Menu>
           ) : (
             <>
               <Button variant="ghost" size="sm" onClick={() => navigate('/login')} className="hidden sm:inline-flex">
