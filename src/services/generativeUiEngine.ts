@@ -1,10 +1,13 @@
 import type {
+  ConvergenceReason,
   DesignPresetId,
   ExternalContextUrl,
   ProductBlueprint,
   ProductScreenBrief,
+  RefinementTurn,
   RepoItem,
   SurfaceMode,
+  SwarmStepEntry,
 } from '../types/repostitch';
 import { buildDesignContract, DESIGN_PRESETS, type DesignSystemPreset } from './designPresets';
 import {
@@ -12,8 +15,15 @@ import {
   getStoredLlmConfig,
   hasActiveLlmKey,
   type LlmConfig,
+  type LlmMessage,
 } from './llmProvider';
 import { buildLiveProjectArchitecture } from './productSynthesizer';
+import {
+  DEFAULT_LOOP_TIMEOUT_MS,
+  DEFAULT_MAX_ITERATIONS,
+  evaluateHtmlRubric,
+  runBoundedRecursiveRefinement,
+} from './recursiveRefinementEngine';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 import { escapeHtml } from '../lib/format';
 
@@ -24,6 +34,71 @@ export interface GeneratedDesignResult {
   fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
+  stopReason?: ConvergenceReason;
+  iterationsRun?: number;
+  defectScore?: number;
+  swarmLog?: SwarmStepEntry[];
+  budgetWarning?: string;
+}
+
+const FULL_DOC_REFINEMENT_BUDGET_CHARS = 80_000;
+
+/**
+ * Idempotently injects a lightweight runtime error bridge into preview iframe HTML
+ * so unhandled errors and rejected promises post `repostitch:runtime-error` to the host.
+ */
+export function injectPreviewRuntimeBridge(html: string, surface: SurfaceMode): string {
+  const stripped = html.replace(
+    /<script\s+id=["']repostitch-runtime-bridge["'][\s\S]*?<\/script>\s*/gi,
+    ''
+  );
+  const safeSurface = surface.replace(/[^a-z0-9_-]/gi, '');
+  const bridgeScript = `<script id="repostitch-runtime-bridge">
+(function () {
+  var reported = Object.create(null);
+  function postRuntimeError(message, stack) {
+    try {
+      var msg = String(message || 'Runtime preview error').slice(0, 400);
+      var key = msg.slice(0, 120);
+      if (reported[key]) return;
+      reported[key] = true;
+      window.parent.postMessage({
+        type: 'repostitch:runtime-error',
+        source: 'iframe',
+        surface: '${safeSurface}',
+        message: msg,
+        stack: stack ? String(stack).slice(0, 1200) : undefined
+      }, '*');
+    } catch (_) {}
+  }
+  window.onerror = function (msg, _src, _line, _col, err) {
+    postRuntimeError(err && err.message ? err.message : msg, err && err.stack);
+  };
+  window.addEventListener('error', function (ev) {
+    if (ev && (ev.error || ev.message)) {
+      postRuntimeError(
+        ev.error && ev.error.message ? ev.error.message : ev.message,
+        ev.error && ev.error.stack
+      );
+    }
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var reason = ev && ev.reason;
+    postRuntimeError(
+      reason && reason.message ? reason.message : String(reason || 'Unhandled promise rejection'),
+      reason && reason.stack
+    );
+  });
+})();
+</script>`;
+
+  if (/<head[\s>]/i.test(stripped)) {
+    return stripped.replace(/<head([^>]*)>/i, `<head$1>\n${bridgeScript}`);
+  }
+  if (/<\/body>/i.test(stripped)) {
+    return stripped.replace(/<\/body>/i, `${bridgeScript}\n</body>`);
+  }
+  return `${bridgeScript}\n${stripped}`;
 }
 
 function extractCleanHtmlDocument(rawText: string): string | null {
@@ -1515,18 +1590,52 @@ export function buildLocalStitchHtml(params: {
   return injectGuaranteedBaseStyles(rawHtml, presetId, repos);
 }
 
-function auditAndRetakeHtml(params: {
+function applyDeterministicHtmlPatch(params: {
   html: string;
   blueprint: ProductBlueprint;
   repos: RepoItem[];
   surface: SurfaceMode;
   presetId: DesignPresetId;
-}): { html: string; retakeCount: number; retakeNotes: string[] } {
+}): { candidate: string; notes: string[] } {
   let current = params.html;
   const notes: string[] = [];
 
-  // Check 1: Missing interactive JS / event handlers
-  if (!/<script[\s>]/i.test(current) || !/(addEventListener|onclick|onsubmit)/i.test(current)) {
+  // 1. Strip forbidden external CDN script/stylesheet references
+  const withoutExternalScripts = current.replace(
+    /<script\b[^>]*\bsrc\s*=\s*["']https?:\/\/[^"']+["'][^>]*>\s*<\/script>/gi,
+    ''
+  );
+  if (withoutExternalScripts !== current) {
+    current = withoutExternalScripts;
+    notes.push('Deterministic Guard: Removed external CDN <script> dependency');
+  }
+  const withoutExternalLinks = current.replace(
+    /<link\b[^>]*rel\s*=\s*["'][^"']*stylesheet[^"']*["'][^>]*href\s*=\s*["']https?:\/\/[^"']+["'][^>]*\/?>/gi,
+    ''
+  );
+  if (withoutExternalLinks !== current) {
+    current = withoutExternalLinks;
+    notes.push('Deterministic Guard: Removed external CDN stylesheet <link>');
+  }
+
+  // 2. Ensure closing </body> and </html> tags
+  if (!/<\/body>/i.test(current)) {
+    current = `${current}\n</body>`;
+    notes.push('Deterministic Guard: Restored missing closing </body> tag');
+  }
+  if (!/<\/html>\s*$/i.test(current)) {
+    current = `${current}\n</html>`;
+    notes.push('Deterministic Guard: Restored missing closing </html> tag');
+  }
+
+  // 3. Missing interactive JS / event handlers
+  const htmlWithoutBridge = current.replace(
+    /<script\s+id=["']repostitch-runtime-bridge["'][\s\S]*?<\/script>/gi,
+    ''
+  );
+  if (
+    !/(addEventListener|onclick\s*=|onsubmit\s*=|oninput\s*=|onchange\s*=)/i.test(htmlWithoutBridge)
+  ) {
     const interactiveScript = `<script>
   document.querySelectorAll('button').forEach(function (btn) {
     if (!btn.dataset.rsBound) {
@@ -1540,16 +1649,19 @@ function auditAndRetakeHtml(params: {
     current = /<\/body>/i.test(current)
       ? current.replace(/<\/body>/i, `${interactiveScript}\n</body>`)
       : `${current}\n${interactiveScript}`;
-    notes.push('Jerry Retake: Attached interactive fallback event bindings');
+    notes.push('Deterministic Guard: Attached interactive fallback event bindings');
   }
 
-  // Check 2: Strip accidental Lorem ipsum / placeholder copy
-  if (/lorem ipsum/i.test(current)) {
-    current = current.replace(/lorem ipsum[^.<]*/gi, params.blueprint.tagline);
-    notes.push('Tom Retake: Replaced Lorem Ipsum placeholder with synthesized product tagline');
+  // 4. Strip accidental Lorem ipsum / placeholder copy
+  if (/\b(lorem ipsum|dolor sit amet|placeholder text)\b/i.test(current)) {
+    current = current.replace(
+      /\b(lorem ipsum|dolor sit amet|placeholder text)[^.<]*/gi,
+      params.blueprint.tagline
+    );
+    notes.push('Deterministic Guard: Replaced placeholder copy with synthesized product tagline');
   }
 
-  // Check 3: Verify every connected repo is surfaced in the UI
+  // 5. Verify every connected repo is surfaced in the UI
   const missingRepos = params.repos.filter(
     (r) => !current.toLowerCase().includes(r.slug.toLowerCase())
   );
@@ -1571,17 +1683,19 @@ function auditAndRetakeHtml(params: {
         ? current.replace(/<\/body>/i, `${coverageStrip}\n</body>`)
         : `${current}\n${coverageStrip}`;
     notes.push(
-      `Tom Retake: Surfaced ${missingRepos.map((r) => r.slug).join(', ')} in ${params.surface} UI`
+      `Deterministic Guard: Surfaced ${missingRepos.map((r) => r.slug).join(', ')} in ${params.surface} UI`
     );
   }
 
-  // Check 4: Always enforce guaranteed base styles
-  current = injectGuaranteedBaseStyles(current, params.presetId, params.repos);
+  // 6. Always enforce guaranteed base styles + preview runtime error bridge
+  current = injectPreviewRuntimeBridge(
+    injectGuaranteedBaseStyles(current, params.presetId, params.repos),
+    params.surface
+  );
 
   return {
-    html: current,
-    retakeCount: notes.length,
-    retakeNotes: notes,
+    candidate: current,
+    notes,
   };
 }
 
@@ -1594,6 +1708,10 @@ export async function generateStitchHtml(params: {
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
   productBrief?: ProductScreenBrief;
+  signal?: AbortSignal;
+  maxIterations?: number;
+  timeoutMs?: number;
+  onSwarmStep?: (entry: SwarmStepEntry) => void;
 }): Promise<GeneratedDesignResult> {
   const {
     blueprint,
@@ -1604,6 +1722,10 @@ export async function generateStitchHtml(params: {
     geminiApiKey,
     llmConfig,
     productBrief,
+    signal,
+    maxIterations = DEFAULT_MAX_ITERATIONS,
+    timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
+    onSwarmStep,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
     ...getStoredLlmConfig(),
@@ -1613,18 +1735,32 @@ export async function generateStitchHtml(params: {
   const contract = buildDesignContract(presetId, repos);
 
   if (!hasActiveLlmKey(resolvedConfig)) {
-    const audited = auditAndRetakeHtml({
-      html: buildLocalStitchHtml({ blueprint, repos, surface, presetId }),
-      blueprint,
-      repos,
+    const localHtml = buildLocalStitchHtml({ blueprint, repos, surface, presetId });
+    const loop = await runBoundedRecursiveRefinement<string>({
+      initialCandidate: localHtml,
+      maxIterations,
+      timeoutMs,
+      signal,
       surface,
-      presetId,
+      agentName: 'UI Retaker',
+      evaluate: (html) => evaluateHtmlRubric({ html, repos, surface, blueprint }),
+      deterministicPatch: (html) =>
+        applyDeterministicHtmlPatch({ html, blueprint, repos, surface, presetId }),
+      onSwarmStep,
     });
+    const finalHtml = injectPreviewRuntimeBridge(
+      injectGuaranteedBaseStyles(loop.candidate, presetId, repos),
+      surface
+    );
     return {
-      html: audited.html,
+      html: finalHtml,
       source: 'local',
-      retakeCount: audited.retakeCount,
-      retakeNotes: audited.retakeNotes,
+      retakeCount: loop.retakeNotes.length,
+      retakeNotes: loop.retakeNotes,
+      stopReason: loop.stopReason,
+      iterationsRun: loop.iterationsRun,
+      defectScore: loop.report.score,
+      swarmLog: loop.swarmSteps,
     };
   }
 
@@ -1664,9 +1800,10 @@ export async function generateStitchHtml(params: {
     ? `\nUser Product & Screen Brief:\n- Product Goal: ${productBrief.productGoal}\n- Target Audience: ${productBrief.targetAudience}\n- Extra Notes: ${productBrief.additionalNotes || 'None'}\n`
     : '';
 
-  const prompt = `You are a Principal UI/UX Engineer and Frontend Architect (Google Stitch + OpenDesign quality).
+  const systemPrompt =
+    'You are a Principal UI/UX Engineer and Frontend Architect (Google Stitch + OpenDesign quality). Output ONLY complete, self-contained HTML5 documents starting with <!DOCTYPE html> and ending with </html>. Zero external CDN dependencies, zero placeholder text, full Vanilla JS interactivity.';
 
-Generate a COMPLETE, 100% SELF-CONTAINED, interactive HTML5 document for the following invented software product:
+  const prompt = `Generate a COMPLETE, 100% SELF-CONTAINED, interactive HTML5 document for the following invented software product:
 Product Name: ${blueprint.productName}
 Tagline: ${blueprint.tagline}
 Target Audience: ${blueprint.targetAudience}
@@ -1698,45 +1835,101 @@ CRITICAL Self-Containment & Styling Requirements:
 4. Use crisp inline <svg> icons (and inline SVG charts/diagrams where helpful) — never external icon fonts or scripts.
 5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working top navigation route bar (Overview, Workspace, Setup, Pricing, Mobile) that posts window.parent.postMessage({ type: 'repostitch:navigate', surface }, '*'), working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
 
+  const initialMessages: LlmMessage[] = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: prompt },
+  ];
+
   try {
     const completion = await callLlmCompletion({
       config: resolvedConfig,
-      prompt,
+      messages: initialMessages,
       temperature: 0.75,
+      signal,
+      timeoutMs: Math.min(timeoutMs, 45_000),
     });
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
       throw new Error('LLM output did not contain valid HTML');
     }
-    const audited = auditAndRetakeHtml({
-      html: extracted,
-      blueprint,
-      repos,
+
+    initialMessages.push({ role: 'assistant', content: extracted });
+
+    const loop = await runBoundedRecursiveRefinement<string>({
+      initialCandidate: extracted,
+      maxIterations,
+      timeoutMs,
+      signal,
       surface,
-      presetId,
+      agentName: 'UI Retaker',
+      initialMessages,
+      evaluate: (html) => evaluateHtmlRubric({ html, repos, surface, blueprint }),
+      repairWithLlm: async ({ messages, signal: iterSignal, remainingTimeoutMs }) => {
+        const repairCompletion = await callLlmCompletion({
+          config: resolvedConfig,
+          messages: [
+            ...messages,
+            {
+              role: 'user',
+              content:
+                'Return ONLY the complete corrected HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences).',
+            },
+          ],
+          temperature: 0.45,
+          signal: iterSignal,
+          timeoutMs: Math.min(remainingTimeoutMs, 35_000),
+        });
+        const repairedHtml = extractCleanHtmlDocument(repairCompletion.text);
+        if (!repairedHtml) return null;
+        return {
+          candidate: repairedHtml,
+          assistantMessage: repairedHtml,
+          provider: repairCompletion.provider,
+          model: repairCompletion.model,
+        };
+      },
+      deterministicPatch: (html) =>
+        applyDeterministicHtmlPatch({ html, blueprint, repos, surface, presetId }),
+      onSwarmStep,
     });
+
+    const finalHtml = injectPreviewRuntimeBridge(
+      injectGuaranteedBaseStyles(loop.candidate, presetId, repos),
+      surface
+    );
+
     return {
-      html: audited.html,
-      source: completion.provider,
-      modelId: completion.model,
-      retakeCount: audited.retakeCount,
-      retakeNotes: audited.retakeNotes,
+      html: finalHtml,
+      source: loop.provider ?? completion.provider,
+      modelId: loop.model ?? completion.model,
+      fallbackReason: loop.fallbackReason,
+      retakeCount: loop.retakeNotes.length,
+      retakeNotes: loop.retakeNotes,
+      stopReason: loop.stopReason,
+      iterationsRun: loop.iterationsRun,
+      defectScore: loop.report.score,
+      swarmLog: loop.swarmSteps,
     };
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'LLM UI generation failed';
-    const audited = auditAndRetakeHtml({
-      html: buildLocalStitchHtml({ blueprint, repos, surface, presetId }),
+    const localHtml = buildLocalStitchHtml({ blueprint, repos, surface, presetId });
+    const patched = applyDeterministicHtmlPatch({
+      html: localHtml,
       blueprint,
       repos,
       surface,
       presetId,
     });
+    const report = evaluateHtmlRubric({ html: patched.candidate, repos, surface, blueprint });
     return {
-      html: audited.html,
+      html: patched.candidate,
       source: 'local',
       fallbackReason: reason,
-      retakeCount: audited.retakeCount,
-      retakeNotes: audited.retakeNotes,
+      retakeCount: patched.notes.length,
+      retakeNotes: patched.notes,
+      stopReason: signal?.aborted ? 'aborted' : 'provider_fallback',
+      iterationsRun: 0,
+      defectScore: report.score,
     };
   }
 }
@@ -1904,6 +2097,33 @@ function applyLocalRefinement(
   return injectGuaranteedBaseStyles(updated, presetId, repos);
 }
 
+function prepareHtmlForRefinement(
+  currentHtml: string,
+  maxBudgetChars = FULL_DOC_REFINEMENT_BUDGET_CHARS
+): { htmlForPrompt: string; budgetWarning?: string; sectionAware: boolean } {
+  if (currentHtml.length <= maxBudgetChars) {
+    return { htmlForPrompt: currentHtml, sectionAware: false };
+  }
+
+  // Section-aware extraction for extraordinarily large documents (>80KB) instead of blind slicing
+  const headMatch = currentHtml.match(/<head[\s\S]*?<\/head>/i);
+  const mainMatch = currentHtml.match(/<main[\s\S]*?<\/main>/i);
+  const scriptMatches = currentHtml.match(/<script\b[\s\S]*?<\/script>/gi) ?? [];
+  const headPart = headMatch ? headMatch[0] : '';
+  const mainPart = mainMatch ? mainMatch[0] : '';
+  const scriptsPart = scriptMatches.slice(-2).join('\n');
+
+  const assembled = `<!DOCTYPE html>\n<html lang="en">\n${headPart}\n<body>\n${
+    mainPart || currentHtml.slice(0, Math.floor(maxBudgetChars * 0.7))
+  }\n${scriptsPart}\n</body>\n</html>`;
+
+  return {
+    htmlForPrompt: assembled,
+    sectionAware: true,
+    budgetWarning: `Document (${currentHtml.length.toLocaleString()} chars) exceeded ${maxBudgetChars.toLocaleString()}-char single-turn budget; switched to section-aware patching.`,
+  };
+}
+
 export async function refineStitchHtml(params: {
   currentHtml: string;
   instruction: string;
@@ -1913,6 +2133,11 @@ export async function refineStitchHtml(params: {
   repos: RepoItem[];
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
+  history?: RefinementTurn[];
+  signal?: AbortSignal;
+  maxIterations?: number;
+  timeoutMs?: number;
+  onSwarmStep?: (entry: SwarmStepEntry) => void;
 }): Promise<GeneratedDesignResult> {
   const {
     currentHtml,
@@ -1923,6 +2148,11 @@ export async function refineStitchHtml(params: {
     repos,
     geminiApiKey,
     llmConfig,
+    history = [],
+    signal,
+    maxIterations = DEFAULT_MAX_ITERATIONS,
+    timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
+    onSwarmStep,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
     ...getStoredLlmConfig(),
@@ -1930,53 +2160,186 @@ export async function refineStitchHtml(params: {
   };
 
   if (!hasActiveLlmKey(resolvedConfig)) {
+    const locallyRefined = applyLocalRefinement(
+      currentHtml,
+      instruction,
+      repos,
+      surface,
+      blueprint,
+      presetId
+    );
+    const loop = await runBoundedRecursiveRefinement<string>({
+      initialCandidate: locallyRefined,
+      maxIterations,
+      timeoutMs,
+      signal,
+      surface,
+      agentName: 'Refine Retaker',
+      evaluate: (html) => evaluateHtmlRubric({ html, repos, surface, blueprint }),
+      deterministicPatch: (html) =>
+        applyDeterministicHtmlPatch({ html, blueprint, repos, surface, presetId }),
+      onSwarmStep,
+    });
+    const finalHtml = injectPreviewRuntimeBridge(
+      injectGuaranteedBaseStyles(loop.candidate, presetId, repos),
+      surface
+    );
     return {
-      html: applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId),
+      html: finalHtml,
       source: 'local',
+      retakeCount: loop.retakeNotes.length,
+      retakeNotes: loop.retakeNotes,
+      stopReason: loop.stopReason,
+      iterationsRun: loop.iterationsRun,
+      defectScore: loop.report.score,
+      swarmLog: loop.swarmSteps,
     };
   }
 
   const activeContract = buildDesignContract(presetId, repos);
-  const prompt = `You are a Principal UI/UX Engineer refining an existing self-contained interactive HTML5 web application.
+  const prepared = prepareHtmlForRefinement(currentHtml);
 
+  const systemPrompt = `You are a Principal UI/UX Engineer refining an existing self-contained interactive HTML5 web application.
 OpenDesign Contract:
 ${JSON.stringify(activeContract, null, 2)}
-
-User Refinement Instruction:
-"${instruction}"
 
 Stitched Repositories Available:
 ${repos.map((r) => `- ${r.slug} (${r.framework} / ${r.architectureLayer}): ${r.description}`).join('\n')}
 
-Current HTML Document:
-${currentHtml.slice(0, 24000)}
-
-Instructions:
-- Apply the user's requested changes cleanly to the existing HTML document.
+Rules:
+- Preserve all prior user refinements and existing sections unless explicitly asked to replace them.
 - Keep 100% self-contained inline <style> CSS, inline <svg> icons, and Vanilla JS (NO external CDNs like cdn.tailwindcss.com or unpkg.com).
 - Output ONLY the complete updated HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences, NO commentary).`;
+
+  const messages: LlmMessage[] = [{ role: 'system', content: systemPrompt }];
+
+  // Replay prior refinement turns so follow-up instructions retain earlier user decisions
+  const recentHistory = history.slice(-8);
+  for (const turn of recentHistory) {
+    messages.push({
+      role: 'user',
+      content: `Previous refinement instruction (${turn.versionLabel || turn.timestamp}): "${turn.instruction}"`,
+    });
+    messages.push({
+      role: 'assistant',
+      content: `Applied refinement: ${turn.summary}`,
+    });
+  }
+
+  const currentUserPrompt = `Current HTML Document (${currentHtml.length} chars${
+    prepared.sectionAware ? ', section-aware extract' : ', full document'
+  }):
+${prepared.htmlForPrompt}
+
+New User Refinement Instruction:
+"${instruction}"
+
+Apply the user's requested changes cleanly to the complete HTML document while keeping all previous refinements intact. Output ONLY raw HTML starting with <!DOCTYPE html> and ending with </html>.`;
+
+  messages.push({ role: 'user', content: currentUserPrompt });
 
   try {
     const completion = await callLlmCompletion({
       config: resolvedConfig,
-      prompt,
+      messages,
       temperature: 0.65,
+      signal,
+      timeoutMs: Math.min(timeoutMs, 45_000),
     });
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
       throw new Error('Refined HTML invalid');
     }
+
+    const loopMessages: LlmMessage[] = [
+      ...messages,
+      { role: 'assistant', content: extracted },
+    ];
+
+    const loop = await runBoundedRecursiveRefinement<string>({
+      initialCandidate: extracted,
+      maxIterations,
+      timeoutMs,
+      signal,
+      surface,
+      agentName: 'Refine Retaker',
+      initialMessages: loopMessages,
+      evaluate: (html) => evaluateHtmlRubric({ html, repos, surface, blueprint }),
+      repairWithLlm: async ({ messages: iterMessages, signal: iterSignal, remainingTimeoutMs }) => {
+        const repairCompletion = await callLlmCompletion({
+          config: resolvedConfig,
+          messages: [
+            ...iterMessages,
+            {
+              role: 'user',
+              content:
+                'Return ONLY the complete corrected HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences).',
+            },
+          ],
+          temperature: 0.45,
+          signal: iterSignal,
+          timeoutMs: Math.min(remainingTimeoutMs, 35_000),
+        });
+        const repairedHtml = extractCleanHtmlDocument(repairCompletion.text);
+        if (!repairedHtml) return null;
+        return {
+          candidate: repairedHtml,
+          assistantMessage: repairedHtml,
+          provider: repairCompletion.provider,
+          model: repairCompletion.model,
+        };
+      },
+      deterministicPatch: (html) =>
+        applyDeterministicHtmlPatch({ html, blueprint, repos, surface, presetId }),
+      onSwarmStep,
+    });
+
+    const finalHtml = injectPreviewRuntimeBridge(
+      injectGuaranteedBaseStyles(loop.candidate, presetId, repos),
+      surface
+    );
+
     return {
-      html: injectGuaranteedBaseStyles(extracted, presetId, repos),
-      source: completion.provider,
-      modelId: completion.model,
+      html: finalHtml,
+      source: loop.provider ?? completion.provider,
+      modelId: loop.model ?? completion.model,
+      fallbackReason: loop.fallbackReason,
+      retakeCount: loop.retakeNotes.length,
+      retakeNotes: loop.retakeNotes,
+      stopReason: loop.stopReason,
+      iterationsRun: loop.iterationsRun,
+      defectScore: loop.report.score,
+      swarmLog: loop.swarmSteps,
+      budgetWarning: prepared.budgetWarning,
     };
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'LLM refinement failed';
+    const locallyRefined = applyLocalRefinement(
+      currentHtml,
+      instruction,
+      repos,
+      surface,
+      blueprint,
+      presetId
+    );
+    const patched = applyDeterministicHtmlPatch({
+      html: locallyRefined,
+      blueprint,
+      repos,
+      surface,
+      presetId,
+    });
+    const report = evaluateHtmlRubric({ html: patched.candidate, repos, surface, blueprint });
     return {
-      html: applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId),
+      html: patched.candidate,
       source: 'local',
       fallbackReason: reason,
+      retakeCount: patched.notes.length,
+      retakeNotes: patched.notes,
+      stopReason: signal?.aborted ? 'aborted' : 'provider_fallback',
+      iterationsRun: 0,
+      defectScore: report.score,
+      budgetWarning: prepared.budgetWarning,
     };
   }
 }
