@@ -21,29 +21,112 @@ vi.stubGlobal('window', { localStorage: localStorageStub });
 const {
   buildInvoicesForPlan,
   DEFAULT_AI_CREDITS_USED,
+  DEMO_AI_CREDITS_USED,
   getPeakReposPerProject,
   useOrgStore,
 } = await import('./orgStore');
+const { SESSION_TOKEN_KEY } = await import('../services/apiClient');
 const baseline = useOrgStore.getState();
 
 beforeEach(() => {
+  memory.clear();
   useOrgStore.setState(baseline, true);
 });
 
-describe('seeded organization', () => {
-  it('starts on a Team plan with members, projects and keys', () => {
+describe('clean personal workspace baseline & demo workspace', () => {
+  it('starts on a clean Free plan with 0 projects, 0 members, and 0 AI credits', () => {
+    const s = useOrgStore.getState();
+    expect(s.org.plan).toBe('free');
+    expect(s.org.billingCycle).toBe('monthly');
+    expect(s.members).toHaveLength(0);
+    expect(s.projects).toHaveLength(0);
+    expect(s.apiKeys).toHaveLength(0);
+    expect(s.audit).toHaveLength(0);
+    expect(s.aiCreditsUsed).toBe(0);
+    expect(s.invoices).toEqual([]);
+  });
+
+  it('loads the Acme Labs demo workspace explicitly via loadDemoWorkspace', () => {
+    useOrgStore.getState().loadDemoWorkspace();
     const s = useOrgStore.getState();
     expect(s.org.plan).toBe('team');
     expect(s.members.length).toBe(5);
     expect(s.projects.length).toBe(3);
     expect(s.apiKeys.length).toBe(2);
     expect(s.audit.length).toBeGreaterThan(0);
+    expect(s.aiCreditsUsed).toBe(DEMO_AI_CREDITS_USED);
     expect(s.org.sso.enabled).toBe(false);
     expect(s.org.scim.enabled).toBe(false);
+  });
+
+  it('reports auth_required when hydrating without a session token', async () => {
+    const status = await useOrgStore.getState().hydrateWorkspaceFromServer();
+    expect(status).toBe('auth_required');
+    expect(useOrgStore.getState().syncStatus).toBe('auth_required');
+  });
+
+  it('hydrates org, projects, members, keys, and audit when bearer token is valid', async () => {
+    localStorageStub.setItem(SESSION_TOKEN_KEY, 'rs_sess_test');
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith('/projects')) {
+        return { ok: true, status: 200, json: async () => ({ data: [] }) };
+      }
+      if (url.endsWith('/org')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: {
+              ...baseline.org,
+              id: 'org_ada',
+              name: "Ada's Workspace",
+              plan: 'free',
+              billingCycle: 'monthly',
+              seats: 1,
+              aiCreditsUsed: 0,
+            },
+          }),
+        };
+      }
+      if (url.endsWith('/org/members')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              {
+                id: 'mem_ada',
+                name: 'Ada Lovelace',
+                email: 'ada@example.com',
+                role: 'owner',
+                status: 'active',
+                joinedAt: new Date().toISOString(),
+                lastActiveAt: new Date().toISOString(),
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const status = await useOrgStore.getState().hydrateWorkspaceFromServer();
+    expect(status).toBe('synced');
+    const s = useOrgStore.getState();
+    expect(s.syncStatus).toBe('synced');
+    expect(s.org.name).toBe("Ada's Workspace");
+    expect(s.projects).toHaveLength(0);
+    expect(s.members).toHaveLength(1);
+    expect(s.aiCreditsUsed).toBe(0);
   });
 });
 
 describe('member invitations', () => {
+  beforeEach(() => {
+    useOrgStore.getState().loadDemoWorkspace();
+  });
+
   it('adds a member, bumps seats and writes an audit entry', () => {
     const before = useOrgStore.getState();
     const result = before.inviteMember({ name: 'Ada', email: 'ADA@example.com', role: 'admin' });
@@ -103,6 +186,10 @@ describe('member invitations', () => {
 });
 
 describe('API keys', () => {
+  beforeEach(() => {
+    useOrgStore.getState().loadDemoWorkspace();
+  });
+
   it('mints a scoped token exactly once and audits it', () => {
     const result = useOrgStore.getState().createApiKey({
       name: 'CI',
@@ -204,9 +291,13 @@ describe('plan changes', () => {
 });
 
 describe('billing usage and plan-aware invoices', () => {
-  it('seeds aiCreditsUsed and derives consistent annual team invoices', () => {
+  beforeEach(() => {
+    useOrgStore.getState().loadDemoWorkspace();
+  });
+
+  it('seeds demo aiCreditsUsed and derives consistent annual team invoices', () => {
     const s = useOrgStore.getState();
-    expect(s.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
+    expect(s.aiCreditsUsed).toBe(DEMO_AI_CREDITS_USED);
     expect(s.invoices).toHaveLength(2);
     expect(s.invoices.every((inv) => inv.amount === '$390.00')).toBe(true);
     expect(s.invoices.every((inv) => inv.plan === 'team' && inv.billingCycle === 'annual')).toBe(true);
@@ -248,17 +339,18 @@ describe('billing usage and plan-aware invoices', () => {
   });
 
   it('migrates legacy persisted storage without aiCreditsUsed or invoices cleanly', async () => {
+    const demoState = useOrgStore.getState();
     const legacyState = {
       state: {
         org: {
-          ...baseline.org,
+          ...demoState.org,
           plan: 'pro',
           billingCycle: 'monthly',
         },
-        members: baseline.members,
-        apiKeys: baseline.apiKeys,
-        projects: baseline.projects,
-        audit: baseline.audit,
+        members: demoState.members,
+        apiKeys: demoState.apiKeys,
+        projects: demoState.projects,
+        audit: demoState.audit,
       },
       version: 0,
     };
