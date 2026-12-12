@@ -249,7 +249,8 @@ describe('Design-system ARIA primitives', () => {
           onChange,
           children: null,
         }) as React.ReactElement<{ value: unknown }>;
-        const ctx = (tabsEl.type as unknown as { _context: React.Context<unknown> })._context;
+        const tabsType = tabsEl.type as unknown as { _context?: React.Context<unknown> };
+        const ctx = tabsType._context ?? (tabsEl.type as unknown as React.Context<unknown>);
         const prevCtxVal = (ctx as unknown as { _currentValue: unknown })._currentValue;
         (ctx as unknown as { _currentValue: unknown })._currentValue = tabsEl.props.value;
         try {
@@ -272,7 +273,9 @@ describe('Design-system ARIA primitives', () => {
       expect(tabListDiv).not.toBeNull();
 
       // Attach fake DOM node via ref
-      const refFn = (tabListDiv as unknown as { ref?: (node: unknown) => void }).ref;
+      const refFn =
+        (tabListDiv!.props as { ref?: (node: unknown) => void }).ref ??
+        (tabListDiv as unknown as { ref?: (node: unknown) => void }).ref;
       refFn?.(listNode);
 
       const onKeyDown = (tabListDiv!.props as { onKeyDown: (e: unknown) => void }).onKeyDown;
@@ -380,7 +383,8 @@ describe('Design-system ARIA primitives', () => {
           onOpenChange,
           children: null,
         }) as React.ReactElement<{ value: unknown }>;
-        const ctx = (menuEl.type as unknown as { _context: React.Context<unknown> })._context;
+        const menuType = menuEl.type as unknown as { _context?: React.Context<unknown> };
+        const ctx = menuType._context ?? (menuEl.type as unknown as React.Context<unknown>);
         const prevCtxVal = (ctx as unknown as { _currentValue: unknown })._currentValue;
         (ctx as unknown as { _currentValue: unknown })._currentValue = menuEl.props.value;
         try {
@@ -406,10 +410,14 @@ describe('Design-system ARIA primitives', () => {
       expect(menuDiv).not.toBeNull();
 
       // Attach fake trigger & menu DOM refs
-      const triggerRefFn = (triggerBtn as unknown as { ref?: (node: unknown) => void }).ref;
+      const triggerRefFn =
+        (triggerBtn!.props as { ref?: (node: unknown) => void }).ref ??
+        (triggerBtn as unknown as { ref?: (node: unknown) => void }).ref;
       triggerRefFn?.({ focus: triggerFocus });
 
-      const menuRefFn = (menuDiv as unknown as { ref?: (node: unknown) => void }).ref;
+      const menuRefFn =
+        (menuDiv!.props as { ref?: (node: unknown) => void }).ref ??
+        (menuDiv as unknown as { ref?: (node: unknown) => void }).ref;
       menuRefFn?.({ querySelectorAll: () => items });
 
       const onKeyDown = (menuDiv!.props as { onKeyDown: (e: unknown) => void }).onKeyDown;
