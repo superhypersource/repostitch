@@ -3,6 +3,7 @@ import { PageHero, CtaSection } from '../components/marketing/Marketing';
 import { Badge, Body, Card, Container, Mono } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { CHANGELOG, type ChangelogEntry } from '../business/content';
+import { SITE_LINKS } from '../business/siteConfig';
 
 function kindTone(kind: ChangelogEntry['kind']) {
   switch (kind) {
@@ -22,7 +23,7 @@ export function ChangelogPage() {
         description="We publish what changed, why it matters, and the security notes — no vague “performance improvements”."
         actions={
           <a
-            href="https://github.com/superhypersource/repostitch"
+            href={SITE_LINKS.githubRepoUrl}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-2 px-4 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md hover:border-primary transition-colors"

@@ -98,7 +98,7 @@ export function PricingPage() {
           ))}
         </div>
 
-        <LogoCloud label="Teams shipping with RepoStitch" />
+        <LogoCloud label="Built on open-source web infrastructure" />
       </Container>
 
       {/* Feature matrix */}

@@ -20,6 +20,7 @@ import {
   type Plan,
 } from '../../business/plans';
 import type { FaqItem, TemplateGalleryItem, Testimonial } from '../../business/content';
+import { ECOSYSTEM_TECHNOLOGIES } from '../../business/siteConfig';
 
 /* ------------------------------- Page hero -------------------------------- */
 export interface PageHeroProps {
@@ -71,14 +72,12 @@ export function StatGrid({ stats }: { stats: Array<{ value: string; label: strin
 }
 
 /* ------------------------------ Logo cloud -------------------------------- */
-const LOGOS = ['Acme Labs', 'Northwind', 'Globex', 'Initech', 'Umbrella', 'Vertex Health'];
-
-export function LogoCloud({ label = 'Trusted by fast-moving product teams' }: { label?: string }) {
+export function LogoCloud({ label = 'Built on open-source web infrastructure' }: { label?: string }) {
   return (
     <div className="flex flex-col items-center gap-4 py-8">
       <Mono className="text-[11px] uppercase tracking-wider">{label}</Mono>
       <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
-        {LOGOS.map((name) => (
+        {ECOSYSTEM_TECHNOLOGIES.map((name) => (
           <span key={name} className="font-headline text-title-md text-on-surface-muted/70">
             {name}
           </span>

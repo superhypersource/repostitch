@@ -65,7 +65,7 @@ export function AboutPage() {
       </Container>
 
       <Container className="pb-8">
-        <LogoCloud label="Backed by builders from" />
+        <LogoCloud label="Built on open-source web infrastructure" />
       </Container>
 
       <CtaSection
@@ -174,10 +174,10 @@ export function BlogPage() {
       </Container>
 
       <CtaSection
-        title="Get the next post in your inbox."
-        description="One email when we publish something worth reading. No drip campaigns."
-        primary={{ label: 'Contact us', to: '/contact' }}
-        secondary={{ label: 'View changelog', to: '/changelog' }}
+        title="Follow releases and engineering notes."
+        description="Track every shipped feature in the changelog or follow ongoing development in the open-source repository."
+        primary={{ label: 'View changelog', to: '/changelog' }}
+        secondary={{ label: 'Explore open source', to: '/open-source' }}
       />
     </MarketingLayout>
   );
