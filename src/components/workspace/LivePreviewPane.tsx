@@ -54,6 +54,7 @@ export function LivePreviewPane() {
     webContainerUrl,
     webContainerError,
     runStitch,
+    openFileInCode,
   } = useStitchStore(
     useShallow((s) => ({
       workspaceRepos: s.workspaceRepos,
@@ -88,6 +89,7 @@ export function LivePreviewPane() {
       webContainerUrl: s.webContainerUrl,
       webContainerError: s.webContainerError,
       runStitch: s.runStitch,
+      openFileInCode: s.openFileInCode,
     }))
   );
 
@@ -1094,7 +1096,16 @@ export function LivePreviewPane() {
                     <div key={`${node.path}-${idx}`} className="font-mono text-[10px] leading-snug">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium truncate">{node.path}</span>
-                        <span className="text-on-primary-soft shrink-0">{node.ownerRepo}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-on-primary-soft">{node.ownerRepo}</span>
+                          <button
+                            type="button"
+                            onClick={() => openFileInCode(node.path)}
+                            className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline text-[9px] text-secondary hover:border-secondary transition-colors"
+                          >
+                            Open in Code
+                          </button>
+                        </div>
                       </div>
                       <div className="text-on-surface-muted truncate">{node.purpose}</div>
                     </div>

@@ -17,6 +17,7 @@ export function InspectorModal() {
     refreshRepoFromGitHub,
     openGitHubModal,
     runStitch,
+    openFileInCode,
   } = useStitchStore(
     useShallow((s) => ({
       inspectedRepoId: s.inspectedRepoId,
@@ -29,6 +30,7 @@ export function InspectorModal() {
       refreshRepoFromGitHub: s.refreshRepoFromGitHub,
       openGitHubModal: s.openGitHubModal,
       runStitch: s.runStitch,
+      openFileInCode: s.openFileInCode,
     }))
   );
 
@@ -434,17 +436,31 @@ export function InspectorModal() {
                     <span className="font-mono text-[11px] text-on-surface-muted truncate">
                       {activePreviewComponent?.filePath ?? 'src/components/Component.tsx'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(activeSourceCode);
-                        setCopiedSource(true);
-                        window.setTimeout(() => setCopiedSource(false), 1500);
-                      }}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary"
-                    >
-                      {copiedSource ? 'Copied!' : 'Copy'}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openFileInCode(
+                            activePreviewComponent?.filePath ?? 'src/components/Component.tsx',
+                            activeSourceCode
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors"
+                      >
+                        Open in Code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(activeSourceCode);
+                          setCopiedSource(true);
+                          window.setTimeout(() => setCopiedSource(false), 1500);
+                        }}
+                        className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary"
+                      >
+                        {copiedSource ? 'Copied!' : 'Copy'}
+                      </button>
+                    </div>
                   </div>
                   <pre className="p-3 font-mono text-[11px] text-on-surface overflow-auto leading-relaxed flex-1">
                     {loadingSource ? '// Fetching live source from GitHub...' : activeSourceCode}

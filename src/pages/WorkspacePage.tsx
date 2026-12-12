@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
@@ -11,11 +11,18 @@ import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
 import { ImportSheetModal } from '../components/modals/ImportSheetModal';
 import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
 import { ProductBriefModal } from '../components/modals/ProductBriefModal';
+import { DirtyFilesConfirmModal } from '../components/modals/DirtyFilesConfirmModal';
 import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
+
+const CodeWorkbenchPane = lazy(() =>
+  import('../components/workspace/CodeWorkbenchPane').then((m) => ({
+    default: m.CodeWorkbenchPane,
+  }))
+);
 
 export function WorkspacePage() {
   const [searchParams] = useSearchParams();
@@ -201,6 +208,7 @@ export function WorkspacePage() {
   const viewTabs: { key: ViewMode; label: string }[] = [
     { key: 'canvas', label: 'Canvas' },
     { key: 'split', label: 'Split View' },
+    { key: 'code', label: 'Code' },
     { key: 'preview', label: 'Full Preview' },
   ];
 
@@ -467,7 +475,7 @@ export function WorkspacePage() {
         <div
           role="tablist"
           aria-label="Workspace view mode"
-          className="w-full grid grid-cols-3 lg:w-auto lg:flex lg:items-center p-0.5 rounded bg-surface-muted lg:bg-surface border border-outline shrink-0 lg:order-2"
+          className="w-full grid grid-cols-4 lg:w-auto lg:flex lg:items-center p-0.5 rounded bg-surface-muted lg:bg-surface border border-outline shrink-0 lg:order-2"
         >
           {viewTabs.map((tab) => {
             const active = viewMode === tab.key;
@@ -493,9 +501,9 @@ export function WorkspacePage() {
 
       {/* Main 3-Pane Workspace */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">
-        {viewMode !== 'preview' && <RepoLibrarySidebar />}
+        {(viewMode === 'canvas' || viewMode === 'split') && <RepoLibrarySidebar />}
 
-        {viewMode !== 'preview' && (
+        {(viewMode === 'canvas' || viewMode === 'split') && (
           <section
             id="pane-canvas"
             aria-label="Interactive Node Canvas"
@@ -503,6 +511,22 @@ export function WorkspacePage() {
           >
             <StitchCanvas />
           </section>
+        )}
+
+        {viewMode === 'code' && (
+          <Suspense
+            fallback={
+              <section
+                id="pane-code"
+                aria-label="Loading Code Workbench"
+                className="flex-[55] min-w-0 lg:h-full bg-background border-b lg:border-b-0 lg:border-r border-outline flex items-center justify-center font-mono text-mono-sm text-on-surface-muted"
+              >
+                Loading CodeMirror 6 workbench...
+              </section>
+            }
+          >
+            <CodeWorkbenchPane />
+          </Suspense>
         )}
 
         {viewMode !== 'canvas' && <LivePreviewPane />}
@@ -515,6 +539,7 @@ export function WorkspacePage() {
       <ImportSheetModal />
       <GeminiKeyModal />
       <ProductBriefModal />
+      <DirtyFilesConfirmModal />
     </div>
   );
 }
