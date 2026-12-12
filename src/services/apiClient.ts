@@ -125,16 +125,142 @@ export async function deleteBackendProject(id: string): Promise<boolean> {
   return Boolean(res?.deleted);
 }
 
-export async function submitContactToBackend(input: {
+export interface ContactSubmissionInput {
   name: string;
   email: string;
   company?: string;
   teamSize?: string;
   intent?: string;
   message: string;
-}): Promise<{ reference: string; status: string } | null> {
-  return apiFetch<{ reference: string; status: string }>('/contact', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+}
+
+export type ContactSubmissionErrorKind =
+  | 'validation'
+  | 'http_error'
+  | 'network_error'
+  | 'backend_unavailable';
+
+export type ContactSubmissionResult =
+  | {
+      ok: true;
+      reference: string;
+      status: string;
+    }
+  | {
+      ok: false;
+      kind: ContactSubmissionErrorKind;
+      message: string;
+      httpStatus?: number;
+    };
+
+function extractServerErrorMessage(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const record = payload as { error?: unknown; message?: unknown };
+  if (record.error && typeof record.error === 'object') {
+    const nestedMessage = (record.error as { message?: unknown }).message;
+    if (typeof nestedMessage === 'string' && nestedMessage.trim().length > 0) {
+      return nestedMessage.trim();
+    }
+  }
+  if (typeof record.message === 'string' && record.message.trim().length > 0) {
+    return record.message.trim();
+  }
+  return null;
+}
+
+export async function submitContactToBackend(
+  input: ContactSubmissionInput
+): Promise<ContactSubmissionResult> {
+  if (typeof fetch !== 'function') {
+    return {
+      ok: false,
+      kind: 'backend_unavailable',
+      message: 'The contact service is currently unavailable. Your message is still here.',
+    };
+  }
+
+  const token = getApiSessionToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  let res: Response;
+  try {
+    res = await fetchWithResilience('/api/v1/contact', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(input),
+    });
+  } catch {
+    return {
+      ok: false,
+      kind: 'network_error',
+      message: 'The contact service is currently unreachable. Your message is still here.',
+    };
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+
+  const serverMessage = extractServerErrorMessage(payload);
+
+  if (res.status === 404 || res.status === 405 || res.status === 501) {
+    return {
+      ok: false,
+      kind: 'backend_unavailable',
+      httpStatus: res.status,
+      message:
+        serverMessage ??
+        'The contact service is not available on this host. Your message is still here.',
+    };
+  }
+
+  if (res.status === 400 || res.status === 422) {
+    return {
+      ok: false,
+      kind: 'validation',
+      httpStatus: res.status,
+      message: serverMessage ?? 'Please check the required fields and try again.',
+    };
+  }
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      kind: 'http_error',
+      httpStatus: res.status,
+      message:
+        serverMessage ??
+        'The contact service could not accept your message right now. Your message is still here.',
+    };
+  }
+
+  if (payload && typeof payload === 'object') {
+    const record = payload as { reference?: unknown; status?: unknown };
+    if (typeof record.reference === 'string' && record.reference.trim().length > 0) {
+      const status =
+        typeof record.status === 'string' && record.status.trim().length > 0
+          ? record.status.trim()
+          : 'received';
+      return {
+        ok: true,
+        reference: record.reference.trim(),
+        status,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    kind: 'backend_unavailable',
+    httpStatus: res.status,
+    message: 'The contact service did not confirm delivery. Your message is still here.',
+  };
 }
