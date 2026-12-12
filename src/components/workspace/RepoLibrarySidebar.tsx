@@ -1,9 +1,8 @@
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { InteractiveCard } from '../../design-system';
+import { InteractiveCard, Tab, TabList, TabPanel, Tabs } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
-import { Tab, TabList, TabPanel, Tabs } from '../../design-system';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
 
 const TRENDING_REPOS: RepoItem[] = [
