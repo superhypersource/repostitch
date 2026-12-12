@@ -31,6 +31,7 @@ export function TemplatesPage() {
     void launchWorkspaceWithRepos(template.repos, [], {
       prompt: template.prompt,
       presetId: template.presetId,
+      autoBuild: true,
     });
     navigate('/workspace');
   };

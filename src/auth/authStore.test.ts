@@ -48,14 +48,16 @@ describe('demo sign-in', () => {
     expect(useAuthStore.getState().isAuthenticated()).toBe(true);
   });
 
-  it('rejects a wrong password and an unknown email', () => {
+  it('rejects a wrong password and an unknown email with matching field targets', () => {
     const wrong = useAuthStore.getState().signIn({ ...DEMO_CREDENTIALS, password: 'wrong-password' });
     expect(wrong.ok).toBe(false);
+    expect(wrong.field).toBe('password');
     expect(wrong.error).toContain('Incorrect password');
     expect(useAuthStore.getState().user).toBeNull();
 
     const missing = useAuthStore.getState().signIn({ email: 'ghost@example.com', password: 'whatever' });
     expect(missing.ok).toBe(false);
+    expect(missing.field).toBe('email');
     expect(missing.error).toContain('No account found');
   });
 
@@ -69,12 +71,23 @@ describe('demo sign-in', () => {
 });
 
 describe('sign-up', () => {
-  it('validates name, email, password and duplicates', () => {
+  it('validates name, email, password and duplicates with matching field targets', () => {
     const s = useAuthStore.getState();
-    expect(s.signUp({ name: '', email: 'a@b.co', password: 'longenough' }).ok).toBe(false);
-    expect(s.signUp({ name: 'A', email: 'bad', password: 'longenough' }).ok).toBe(false);
-    expect(s.signUp({ name: 'A', email: 'a@b.co', password: 'short' }).ok).toBe(false);
-    expect(s.signUp({ name: 'A', email: DEMO_CREDENTIALS.email, password: 'longenough' }).ok).toBe(false);
+    const emptyName = s.signUp({ name: '', email: 'a@b.co', password: 'longenough' });
+    expect(emptyName.ok).toBe(false);
+    expect(emptyName.field).toBe('name');
+
+    const badEmail = s.signUp({ name: 'A', email: 'bad', password: 'longenough' });
+    expect(badEmail.ok).toBe(false);
+    expect(badEmail.field).toBe('email');
+
+    const shortPass = s.signUp({ name: 'A', email: 'a@b.co', password: 'short' });
+    expect(shortPass.ok).toBe(false);
+    expect(shortPass.field).toBe('password');
+
+    const dupEmail = s.signUp({ name: 'A', email: DEMO_CREDENTIALS.email, password: 'longenough' });
+    expect(dupEmail.ok).toBe(false);
+    expect(dupEmail.field).toBe('email');
   });
 
   it('creates a Free account and signs the user in', () => {
@@ -96,13 +109,37 @@ describe('sign-up', () => {
 });
 
 describe('OAuth-shaped adapter', () => {
-  it('creates a provider account once and reuses it', () => {
+  it('rejects OAuth calls without a verified profile and does not create fallback accounts', () => {
     const before = useAuthStore.getState().accounts.length;
-    useAuthStore.getState().signInOAuth('github', { name: 'Octo', email: 'octo@example.com' });
+    const gh = useAuthStore.getState().signInOAuth('github');
+    expect(gh.ok).toBe(false);
+    expect(gh.field).toBe('form');
+    expect(gh.error).toContain('GitHub');
+
+    const google = useAuthStore.getState().signInOAuth('google');
+    expect(google.ok).toBe(false);
+    expect(google.field).toBe('form');
+    expect(google.error).toContain('Google');
+
+    const invalidProfile = useAuthStore.getState().signInOAuth('github', { name: '  ', email: 'not-an-email' });
+    expect(invalidProfile.ok).toBe(false);
+    expect(invalidProfile.field).toBe('form');
+
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().accounts).toHaveLength(before);
+    expect(useAuthStore.getState().accounts.some((a) => a.email === 'github.user@repostitch.dev')).toBe(false);
+    expect(useAuthStore.getState().accounts.some((a) => a.email === 'google.user@repostitch.dev')).toBe(false);
+  });
+
+  it('creates a provider account once and reuses it when a verified profile is provided', () => {
+    const before = useAuthStore.getState().accounts.length;
+    const first = useAuthStore.getState().signInOAuth('github', { name: 'Octo', email: 'octo@example.com' });
+    expect(first.ok).toBe(true);
     expect(useAuthStore.getState().user?.provider).toBe('github');
     expect(useAuthStore.getState().accounts).toHaveLength(before + 1);
 
-    useAuthStore.getState().signInOAuth('github', { name: 'Octo', email: 'octo@example.com' });
+    const second = useAuthStore.getState().signInOAuth('github', { name: 'Octo', email: 'octo@example.com' });
+    expect(second.ok).toBe(true);
     expect(useAuthStore.getState().accounts).toHaveLength(before + 1);
   });
 });
