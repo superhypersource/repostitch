@@ -697,7 +697,7 @@ export function LandingPage() {
             <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
               {STEPS.map((s) => (
                 <li key={s.step}>
-                  <Card variant="action" padding="lg" className="h-full gap-3">
+                  <Card variant="minimal" padding="lg" className="h-full flex flex-col gap-3">
                     <span className="font-mono text-mono-sm text-secondary">{s.step}</span>
                     <Title className="text-title-md text-on-surface">{s.title}</Title>
                     <Body>{s.description}</Body>

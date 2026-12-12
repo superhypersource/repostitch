@@ -3,13 +3,13 @@ import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { CtaSection, PageHero, StatGrid } from '../../components/marketing/Marketing';
 import { Badge, Body, Card, Container, Mono, SectionHeader, Title } from '../../design-system';
 import { Icon } from '../../components/ui/Icon';
-
-const REPOS = [
-  { name: 'repostitch/repostitch', desc: 'The web app, stitch canvas and browser runtime.', lang: 'TypeScript', stars: '8.4k' },
-  { name: 'repostitch/design-system', desc: 'Tokens, primitives and the living style guide.', lang: 'TypeScript', stars: '1.9k' },
-  { name: 'repostitch/cli', desc: 'Deterministic stitching and export for CI.', lang: 'TypeScript', stars: '640' },
-  { name: 'repostitch/templates', desc: 'Community template manifests.', lang: 'JSON', stars: '410' },
-];
+import {
+  CONTACT_EMAILS,
+  MONOREPO_MODULES,
+  SITE_LINKS,
+  githubIssuesByLabelUrl,
+  mailto,
+} from '../../business/siteConfig';
 
 const GOOD_FIRST = [
   { title: 'Add a template manifest', body: 'Pick a repo pair, add a manifest, and test the stitch.', label: 'good first issue' },
@@ -28,7 +28,7 @@ export function OpenSourcePage() {
         actions={
           <>
             <a
-              href="https://github.com"
+              href={SITE_LINKS.githubRepoUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-[0_0_24px_rgba(139,92,246,0.45)]"
@@ -48,26 +48,32 @@ export function OpenSourcePage() {
       <Container className="pb-12">
         <StatGrid stats={[
           { value: '100%', label: 'core under MIT' },
-          { value: '4', label: 'public repositories' },
+          { value: String(MONOREPO_MODULES.length), label: 'monorepo packages' },
           { value: 'weekly', label: 'issue triage' },
           { value: 'DCO', label: 'contribution sign-off' },
         ]} />
       </Container>
 
       <Container className="pb-16">
-        <SectionHeader eyebrow="Repositories" title="Where the work happens." />
+        <SectionHeader eyebrow="Repository" title="Where the work happens." />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
-          {REPOS.map((r) => (
-            <Card key={r.name} variant="minimal" padding="lg" className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[12px] text-secondary truncate">{r.name}</span>
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-on-surface-muted shrink-0">
-                  <Icon name="star" className="w-3.5 h-3.5" /> {r.stars}
-                </span>
-              </div>
-              <Body className="text-body-md">{r.desc}</Body>
-              <Mono className="text-[11px] mt-auto">{r.lang} · MIT</Mono>
-            </Card>
+          {MONOREPO_MODULES.map((mod) => (
+            <a
+              key={mod.path}
+              href={mod.url}
+              target="_blank"
+              rel="noreferrer"
+              className="block group"
+            >
+              <Card variant="interactive" padding="lg" className="h-full flex flex-col gap-2 framer-card-hover">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[12px] text-secondary group-hover:underline truncate">{mod.label}</span>
+                  <Icon name="arrowRight" className="w-3.5 h-3.5 text-on-surface-muted group-hover:text-secondary transition-colors shrink-0" />
+                </div>
+                <Body className="text-body-md">{mod.desc}</Body>
+                <Mono className="text-[11px] mt-auto">{mod.lang} · MIT</Mono>
+              </Card>
+            </a>
           ))}
         </div>
       </Container>
@@ -99,13 +105,24 @@ export function OpenSourcePage() {
         <SectionHeader eyebrow="Start here" title="Four ways to make a first contribution." />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
           {GOOD_FIRST.map((g) => (
-            <Card key={g.title} variant="action" padding="lg" className="framer-card-hover gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <Title className="text-title-md text-on-surface">{g.title}</Title>
-                <Badge variant="soft" tone="secondary" className="shrink-0">{g.label}</Badge>
-              </div>
-              <Body className="text-body-md">{g.body}</Body>
-            </Card>
+            <a
+              key={g.title}
+              href={githubIssuesByLabelUrl(g.label)}
+              target="_blank"
+              rel="noreferrer"
+              className="block group"
+            >
+              <Card variant="action" padding="lg" className="h-full framer-card-hover gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Title className="text-title-md text-on-surface group-hover:text-secondary transition-colors">{g.title}</Title>
+                  <Badge variant="soft" tone="secondary" className="shrink-0">{g.label}</Badge>
+                </div>
+                <Body className="text-body-md">{g.body}</Body>
+                <Mono className="text-[11px] text-secondary inline-flex items-center gap-1 mt-auto">
+                  Browse open issues <Icon name="arrowRight" className="w-3 h-3" />
+                </Mono>
+              </Card>
+            </a>
           ))}
         </div>
       </Container>
@@ -136,8 +153,8 @@ export function ContributingPage() {
           <section className="flex flex-col gap-3">
             <SectionHeader eyebrow="Setup" title="1. Run it locally." />
             <pre className="rounded-md border border-outline bg-background/80 p-4 overflow-x-auto font-mono text-[12px] text-on-surface-muted leading-relaxed">
-{`git clone https://github.com/repostitch/repostitch.git
-cd repostitch
+{`git clone ${SITE_LINKS.githubCloneUrl}
+cd ${SITE_LINKS.githubRepo}
 npm install
 npm run dev        # http://localhost:5173
 npx tsc -b         # typecheck
@@ -211,16 +228,27 @@ Signed-off-by: Your Name <you@example.com>`}
               <Title className="text-title-md text-on-surface">Code of Conduct</Title>
               <Body className="text-body-md">
                 We follow the Contributor Covenant. Be direct about code, kind about people. Harassment is not
-                tolerated and reports go to <span className="text-on-surface font-mono text-[11px]">conduct@repostitch.dev</span>.
+                tolerated and reports go to{' '}
+                <a
+                  href={mailto(CONTACT_EMAILS.conduct)}
+                  className="text-on-surface font-mono text-[11px] hover:text-secondary underline underline-offset-2"
+                >
+                  {CONTACT_EMAILS.conduct}
+                </a>.
               </Body>
               <Link to="/open-source" className="font-label text-label-md text-secondary hover:underline">Community guidelines →</Link>
             </Card>
             <Card variant="minimal" padding="lg" className="flex flex-col gap-2">
               <Title className="text-title-md text-on-surface">Security reports</Title>
               <Body className="text-body-md">
-                Never open a public issue for a vulnerability. Email
-                <span className="text-on-surface font-mono text-[11px]"> security@repostitch.dev</span> and give us a
-                reasonable window.
+                Never open a public issue for a vulnerability. Email{' '}
+                <a
+                  href={mailto(CONTACT_EMAILS.security)}
+                  className="text-on-surface font-mono text-[11px] hover:text-secondary underline underline-offset-2"
+                >
+                  {CONTACT_EMAILS.security}
+                </a>{' '}
+                and give us a reasonable window.
               </Body>
               <Link to="/security" className="font-label text-label-md text-secondary hover:underline">Disclosure policy →</Link>
             </Card>

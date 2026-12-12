@@ -5,6 +5,14 @@ import { PageHero } from '../components/marketing/Marketing';
 import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { submitContactToBackend } from '../services/apiClient';
+import { CONTACT_EMAILS, SITE_LINKS, mailto } from '../business/siteConfig';
+
+const DIRECT_CHANNELS = [
+  { icon: 'mail', label: CONTACT_EMAILS.hello, href: mailto(CONTACT_EMAILS.hello), hint: 'General & sales', external: false },
+  { icon: 'shield', label: CONTACT_EMAILS.security, href: mailto(CONTACT_EMAILS.security), hint: 'Vulnerability reports', external: false },
+  { icon: 'briefcase', label: CONTACT_EMAILS.careers, href: mailto(CONTACT_EMAILS.careers), hint: 'Hiring', external: false },
+  { icon: 'terminal', label: `github.com/${SITE_LINKS.githubRepoSlug}`, href: SITE_LINKS.githubRepoUrl, hint: 'Issues & PRs', external: true },
+] as const;
 
 const INTENT_LABELS: Record<string, string> = {
   enterprise: 'Enterprise sales',
@@ -129,21 +137,24 @@ export function ContactPage() {
           <div className="flex flex-col gap-gutter-md">
             <Card variant="minimal" padding="lg" className="flex flex-col gap-3">
               <Title className="text-title-md text-on-surface">Direct channels</Title>
-              {[
-                { icon: 'mail', label: 'hello@repostitch.dev', hint: 'General & sales' },
-                { icon: 'shield', label: 'security@repostitch.dev', hint: 'Vulnerability reports' },
-                { icon: 'briefcase', label: 'careers@repostitch.dev', hint: 'Hiring' },
-                { icon: 'terminal', label: 'github.com/superhypersource/repostitch', hint: 'Issues & PRs' },
-              ].map((c) => (
-                <div key={c.label} className="flex items-start gap-2.5">
-                  <span className="w-8 h-8 rounded bg-surface border border-outline text-on-surface-muted flex items-center justify-center shrink-0">
+              {DIRECT_CHANNELS.map((c) => (
+                <a
+                  key={c.label}
+                  href={c.href}
+                  target={c.external ? '_blank' : undefined}
+                  rel={c.external ? 'noreferrer' : undefined}
+                  className="group flex items-start gap-2.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="w-8 h-8 rounded bg-surface border border-outline text-on-surface-muted group-hover:border-primary group-hover:text-secondary transition-colors flex items-center justify-center shrink-0">
                     <Icon name={c.icon} className="w-4 h-4" />
                   </span>
                   <div className="min-w-0">
-                    <div className="font-label text-label-md text-on-surface truncate">{c.label}</div>
+                    <div className="font-label text-label-md text-on-surface group-hover:text-secondary group-hover:underline truncate">
+                      {c.label}
+                    </div>
                     <Mono className="text-[11px]">{c.hint}</Mono>
                   </div>
-                </div>
+                </a>
               ))}
             </Card>
 
