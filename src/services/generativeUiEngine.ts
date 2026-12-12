@@ -1,21 +1,25 @@
 import type {
   DesignPresetId,
   ExternalContextUrl,
+  LlmTokenUsage,
   ProductBlueprint,
   ProductScreenBrief,
   RepoItem,
   SurfaceMode,
+  SwarmStepEntry,
 } from '../types/repostitch';
 import { buildDesignContract, DESIGN_PRESETS, type DesignSystemPreset } from './designPresets';
 import {
   callLlmCompletion,
+  DEFAULT_GEMINI_MODEL,
   getStoredLlmConfig,
   hasActiveLlmKey,
+  isAbortError,
   type LlmConfig,
 } from './llmProvider';
 import { buildLiveProjectArchitecture } from './productSynthesizer';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
-import { escapeHtml } from '../lib/format';
+import { escapeHtml, nowTime } from '../lib/format';
 
 export interface GeneratedDesignResult {
   html: string;
@@ -24,6 +28,20 @@ export interface GeneratedDesignResult {
   fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
+  durationMs?: number;
+  usage?: LlmTokenUsage;
+  swarmSteps?: SwarmStepEntry[];
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function createAbortError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) return signal.reason;
+  return new DOMException('UI generation cancelled', 'AbortError');
 }
 
 function extractCleanHtmlDocument(rawText: string): string | null {
@@ -1594,6 +1612,9 @@ export async function generateStitchHtml(params: {
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
   productBrief?: ProductScreenBrief;
+  signal?: AbortSignal;
+  onChunk?: (chunk: string) => void;
+  onSwarmStep?: (entry: SwarmStepEntry) => void;
 }): Promise<GeneratedDesignResult> {
   const {
     blueprint,
@@ -1604,15 +1625,56 @@ export async function generateStitchHtml(params: {
     geminiApiKey,
     llmConfig,
     productBrief,
+    signal,
+    onChunk,
+    onSwarmStep,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
     ...getStoredLlmConfig(),
     geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
   };
+  const totalStartedAt = nowMs();
+  const swarmSteps: SwarmStepEntry[] = [];
+  const upsertStep = (entry: SwarmStepEntry) => {
+    const idx = swarmSteps.findIndex((item) => item.id === entry.id);
+    if (idx >= 0) swarmSteps[idx] = entry;
+    else swarmSteps.push(entry);
+    onSwarmStep?.(entry);
+  };
+
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+
   const preset = resolveEffectivePreset(presetId, repos);
   const contract = buildDesignContract(presetId, repos);
+  const useRemoteLlm = hasActiveLlmKey(resolvedConfig);
+  const plannedProvider: 'gemini' | 'openrouter' | 'local' = useRemoteLlm
+    ? resolvedConfig.provider
+    : 'local';
+  const plannedModel = useRemoteLlm
+    ? resolvedConfig.provider === 'openrouter'
+      ? resolvedConfig.openRouterModel
+      : DEFAULT_GEMINI_MODEL
+    : 'local-stitch-renderer';
 
-  if (!hasActiveLlmKey(resolvedConfig)) {
+  const genStepStartedAt = nowMs();
+  let genStep: SwarmStepEntry = {
+    id: `swarm-ui-${surface}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    stage: 'inventor',
+    agentName: `UI Synthesizer (${surface})`,
+    status: 'running',
+    summary: useRemoteLlm
+      ? `Streaming ${surface} HTML via ${plannedProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'} (${plannedModel})...`
+      : `Generating ${surface} HTML with Local Stitch Renderer (${preset.name})...`,
+    timestamp: nowTime(),
+    provider: plannedProvider,
+    model: plannedModel,
+    iteration: 1,
+  };
+  upsertStep(genStep);
+
+  if (!useRemoteLlm) {
     const audited = auditAndRetakeHtml({
       html: buildLocalStitchHtml({ blueprint, repos, surface, presetId }),
       blueprint,
@@ -1620,11 +1682,24 @@ export async function generateStitchHtml(params: {
       surface,
       presetId,
     });
+    const durationMs = Math.max(0, Math.round(nowMs() - genStepStartedAt));
+    genStep = {
+      ...genStep,
+      status: audited.retakeCount > 0 ? 'retake' : 'done',
+      summary: `Rendered ${surface} UI via Local Engine (${preset.name})${audited.retakeCount ? ` · ${audited.retakeCount} retake${audited.retakeCount === 1 ? '' : 's'}` : ''}`,
+      durationMs,
+      iteration: audited.retakeCount > 0 ? 2 : 1,
+      rubricScore: Math.max(65, 100 - audited.retakeCount * 8),
+      timestamp: nowTime(),
+    };
+    upsertStep(genStep);
     return {
       html: audited.html,
       source: 'local',
       retakeCount: audited.retakeCount,
       retakeNotes: audited.retakeNotes,
+      durationMs,
+      swarmSteps,
     };
   }
 
@@ -1698,11 +1773,23 @@ CRITICAL Self-Containment & Styling Requirements:
 4. Use crisp inline <svg> icons (and inline SVG charts/diagrams where helpful) — never external icon fonts or scripts.
 5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working top navigation route bar (Overview, Workspace, Setup, Pricing, Mobile) that posts window.parent.postMessage({ type: 'repostitch:navigate', surface }, '*'), working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
 
+  let streamBuffer = '';
+
   try {
     const completion = await callLlmCompletion({
       config: resolvedConfig,
       prompt,
       temperature: 0.75,
+      signal,
+      onChunk: (chunk) => {
+        streamBuffer = (streamBuffer + chunk).slice(-320);
+        onChunk?.(chunk);
+        genStep = {
+          ...genStep,
+          streamPreview: streamBuffer,
+        };
+        upsertStep(genStep);
+      },
     });
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
@@ -1715,14 +1802,45 @@ CRITICAL Self-Containment & Styling Requirements:
       surface,
       presetId,
     });
+    const durationMs = Math.max(0, Math.round(nowMs() - totalStartedAt));
+    genStep = {
+      ...genStep,
+      status: audited.retakeCount > 0 ? 'retake' : 'done',
+      summary: `Generated ${surface} UI (${completion.provider === 'openrouter' ? `OpenRouter · ${completion.model}` : `Gemini · ${completion.model}`})${audited.retakeCount ? ` · ${audited.retakeCount} retake${audited.retakeCount === 1 ? '' : 's'}` : ''}`,
+      durationMs,
+      tokenUsage: completion.usage,
+      provider: completion.provider,
+      model: completion.model,
+      iteration: audited.retakeCount > 0 ? 2 : 1,
+      rubricScore: Math.max(65, 100 - audited.retakeCount * 8),
+      streamPreview: undefined,
+      timestamp: nowTime(),
+    };
+    upsertStep(genStep);
     return {
       html: audited.html,
       source: completion.provider,
       modelId: completion.model,
       retakeCount: audited.retakeCount,
       retakeNotes: audited.retakeNotes,
+      durationMs,
+      usage: completion.usage,
+      swarmSteps,
     };
   } catch (err) {
+    if (isAbortError(err) || signal?.aborted) {
+      genStep = {
+        ...genStep,
+        status: 'cancelled',
+        summary: `${surface} UI generation cancelled by user`,
+        durationMs: Math.max(0, Math.round(nowMs() - totalStartedAt)),
+        errorMessage: 'Cancelled by user',
+        streamPreview: undefined,
+        timestamp: nowTime(),
+      };
+      upsertStep(genStep);
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : 'LLM UI generation failed';
     const audited = auditAndRetakeHtml({
       html: buildLocalStitchHtml({ blueprint, repos, surface, presetId }),
@@ -1731,12 +1849,26 @@ CRITICAL Self-Containment & Styling Requirements:
       surface,
       presetId,
     });
+    const durationMs = Math.max(0, Math.round(nowMs() - totalStartedAt));
+    genStep = {
+      ...genStep,
+      status: 'failed',
+      summary: `LLM UI call failed (${reason}) — rendered Local Synthesizer fallback for ${surface}`,
+      durationMs,
+      errorMessage: reason,
+      rubricScore: 70,
+      streamPreview: undefined,
+      timestamp: nowTime(),
+    };
+    upsertStep(genStep);
     return {
       html: audited.html,
       source: 'local',
       fallbackReason: reason,
       retakeCount: audited.retakeCount,
       retakeNotes: audited.retakeNotes,
+      durationMs,
+      swarmSteps,
     };
   }
 }
@@ -1913,6 +2045,9 @@ export async function refineStitchHtml(params: {
   repos: RepoItem[];
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
+  signal?: AbortSignal;
+  onChunk?: (chunk: string) => void;
+  onSwarmStep?: (entry: SwarmStepEntry) => void;
 }): Promise<GeneratedDesignResult> {
   const {
     currentHtml,
@@ -1923,16 +2058,67 @@ export async function refineStitchHtml(params: {
     repos,
     geminiApiKey,
     llmConfig,
+    signal,
+    onChunk,
+    onSwarmStep,
   } = params;
   const resolvedConfig: LlmConfig = llmConfig ?? {
     ...getStoredLlmConfig(),
     geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
   };
+  const totalStartedAt = nowMs();
+  const swarmSteps: SwarmStepEntry[] = [];
+  const upsertStep = (entry: SwarmStepEntry) => {
+    const idx = swarmSteps.findIndex((item) => item.id === entry.id);
+    if (idx >= 0) swarmSteps[idx] = entry;
+    else swarmSteps.push(entry);
+    onSwarmStep?.(entry);
+  };
 
-  if (!hasActiveLlmKey(resolvedConfig)) {
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+
+  const useRemoteLlm = hasActiveLlmKey(resolvedConfig);
+  const plannedProvider: 'gemini' | 'openrouter' | 'local' = useRemoteLlm
+    ? resolvedConfig.provider
+    : 'local';
+  const plannedModel = useRemoteLlm
+    ? resolvedConfig.provider === 'openrouter'
+      ? resolvedConfig.openRouterModel
+      : DEFAULT_GEMINI_MODEL
+    : 'local-refiner';
+
+  let refineStep: SwarmStepEntry = {
+    id: `swarm-refine-${surface}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    stage: 'retaker',
+    agentName: `UI Refiner (${surface})`,
+    status: 'running',
+    summary: `Refining ${surface} UI: "${instruction}"...`,
+    timestamp: nowTime(),
+    provider: plannedProvider,
+    model: plannedModel,
+    iteration: 1,
+  };
+  upsertStep(refineStep);
+
+  if (!useRemoteLlm) {
+    const html = applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId);
+    const durationMs = Math.max(0, Math.round(nowMs() - totalStartedAt));
+    refineStep = {
+      ...refineStep,
+      status: 'done',
+      summary: `Applied local refinement "${instruction}" to ${surface}`,
+      durationMs,
+      rubricScore: 90,
+      timestamp: nowTime(),
+    };
+    upsertStep(refineStep);
     return {
-      html: applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId),
+      html,
       source: 'local',
+      durationMs,
+      swarmSteps,
     };
   }
 
@@ -1956,27 +2142,83 @@ Instructions:
 - Keep 100% self-contained inline <style> CSS, inline <svg> icons, and Vanilla JS (NO external CDNs like cdn.tailwindcss.com or unpkg.com).
 - Output ONLY the complete updated HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences, NO commentary).`;
 
+  let streamBuffer = '';
+
   try {
     const completion = await callLlmCompletion({
       config: resolvedConfig,
       prompt,
       temperature: 0.65,
+      signal,
+      onChunk: (chunk) => {
+        streamBuffer = (streamBuffer + chunk).slice(-320);
+        onChunk?.(chunk);
+        refineStep = {
+          ...refineStep,
+          streamPreview: streamBuffer,
+        };
+        upsertStep(refineStep);
+      },
     });
     const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
       throw new Error('Refined HTML invalid');
     }
+    const durationMs = Math.max(0, Math.round(nowMs() - totalStartedAt));
+    refineStep = {
+      ...refineStep,
+      status: 'done',
+      summary: `Refined ${surface} UI via ${completion.provider === 'openrouter' ? `OpenRouter · ${completion.model}` : `Gemini · ${completion.model}`}`,
+      durationMs,
+      tokenUsage: completion.usage,
+      provider: completion.provider,
+      model: completion.model,
+      rubricScore: 95,
+      streamPreview: undefined,
+      timestamp: nowTime(),
+    };
+    upsertStep(refineStep);
     return {
       html: injectGuaranteedBaseStyles(extracted, presetId, repos),
       source: completion.provider,
       modelId: completion.model,
+      durationMs,
+      usage: completion.usage,
+      swarmSteps,
     };
   } catch (err) {
+    if (isAbortError(err) || signal?.aborted) {
+      refineStep = {
+        ...refineStep,
+        status: 'cancelled',
+        summary: `Refinement "${instruction}" cancelled by user`,
+        durationMs: Math.max(0, Math.round(nowMs() - totalStartedAt)),
+        errorMessage: 'Cancelled by user',
+        streamPreview: undefined,
+        timestamp: nowTime(),
+      };
+      upsertStep(refineStep);
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : 'LLM refinement failed';
+    const durationMs = Math.max(0, Math.round(nowMs() - totalStartedAt));
+    refineStep = {
+      ...refineStep,
+      status: 'failed',
+      summary: `LLM refinement failed (${reason}) — applied local refinement`,
+      durationMs,
+      errorMessage: reason,
+      rubricScore: 72,
+      streamPreview: undefined,
+      timestamp: nowTime(),
+    };
+    upsertStep(refineStep);
     return {
       html: applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId),
       source: 'local',
       fallbackReason: reason,
+      durationMs,
+      swarmSteps,
     };
   }
 }
