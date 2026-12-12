@@ -145,7 +145,7 @@ services:
             <div className="grid grid-cols-2 gap-2">
               {COMPLIANCE.map((c) => (
                 <div key={c.label} className="rounded border border-outline bg-surface/60 p-3">
-                  <Mono className="text-[11px] uppercase tracking-wider text-on-surface-muted">{c.label}</Mono>
+                  <Mono className="uppercase tracking-wider text-on-surface-muted">{c.label}</Mono>
                   <div className="mt-1">
                     <Badge variant="soft" tone={c.status === 'Compliant' ? 'success' : 'warning'}>{c.status}</Badge>
                   </div>

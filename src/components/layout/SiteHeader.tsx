@@ -167,7 +167,7 @@ export function SiteHeader() {
                 aria-expanded={menuOpen}
                 className="inline-flex items-center gap-2 px-2 py-1.5 rounded bg-surface border border-outline-strong hover:border-primary transition-colors"
               >
-                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center">
+                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-label-sm font-label flex items-center justify-center">
                   {user.name.slice(0, 1).toUpperCase()}
                 </span>
                 <span className="hidden sm:inline font-label text-label-md text-on-surface max-w-[100px] truncate">
@@ -181,7 +181,7 @@ export function SiteHeader() {
                 >
                   <div className="px-2.5 py-2 border-b border-outline mb-1">
                     <div className="font-label text-label-md text-on-surface truncate">{user.name}</div>
-                    <div className="font-mono text-[11px] text-on-surface-muted truncate">{user.email}</div>
+                    <div className="font-mono text-mono-sm text-on-surface-muted truncate">{user.email}</div>
                   </div>
                   <Link role="menuitem" to="/dashboard" className="block px-2.5 py-1.5 rounded text-label-md text-on-surface hover:bg-surface-elevated">
                     Dashboard

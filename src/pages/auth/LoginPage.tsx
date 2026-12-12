@@ -82,7 +82,7 @@ export function LoginPage() {
         >
           Use the demo account →
         </button>
-        <Mono className="text-[11px] text-center">
+        <Mono className="text-center">
           Demo: {DEMO_CREDENTIALS.email} · {DEMO_CREDENTIALS.password}
         </Mono>
       </form>

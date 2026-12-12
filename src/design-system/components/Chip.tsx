@@ -71,13 +71,13 @@ export const Chip = forwardRef<HTMLSpanElement, ChipProps>(
             : undefined
         }
         className={cn(
-          'inline-flex items-center gap-2 font-mono text-mono-sm transition-colors duration-[150ms] ease-out',
+          'inline-flex items-center gap-2 font-mono text-mono-sm transition-colors duration-state-change ease-state-change',
           onClick && 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
           variant === 'repo' && 'pl-2.5 pr-1.5 py-1 rounded bg-surface-elevated text-on-surface border border-outline-strong',
           isFilter && 'px-2.5 py-1 rounded-full border',
           variant === 'action' && 'px-2 py-0.5 rounded-full bg-surface border border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary',
           isFilter && active
-            ? 'bg-primary-soft border-primary text-on-primary-soft shadow-[0_0_14px_rgba(139,92,246,0.28)]'
+            ? 'bg-primary-soft border-primary text-on-primary-soft shadow-card-hover'
             : isFilter
               ? 'bg-background/60 border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
               : '',

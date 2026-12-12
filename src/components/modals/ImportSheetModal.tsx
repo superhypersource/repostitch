@@ -238,7 +238,7 @@ export function ImportSheetModal() {
         <div className="p-gutter-lg flex flex-col gap-5 overflow-y-auto">
           {/* Curated Sheet Starter Packs */}
           <div className="p-2.5 rounded bg-surface border border-outline flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-on-surface-muted">
+            <span className="font-mono text-mono-sm text-on-surface-muted">
               Sheet Starter Packs:
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -251,10 +251,10 @@ export function ImportSheetModal() {
                     setBulkText(pack.csvText);
                     applyExtraction(pack.csvText);
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-on-surface hover:border-secondary transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface hover:border-secondary transition-colors"
                 >
                   <span>{pack.label}</span>
-                  <span className="text-secondary text-[10px]">({pack.badge})</span>
+                  <span className="text-secondary text-mono-sm">({pack.badge})</span>
                 </button>
               ))}
             </div>
@@ -447,7 +447,7 @@ export function ImportSheetModal() {
                         </span>
                       </span>
                       {item.contextNote && (
-                        <span className="font-mono text-[11px] text-on-surface-muted truncate max-w-[260px]">
+                        <span className="font-mono text-mono-sm text-on-surface-muted truncate max-w-[260px]">
                           {item.contextNote}
                         </span>
                       )}
@@ -466,7 +466,7 @@ export function ImportSheetModal() {
                   Detected Web / OpenAPI / Spec URLs ({selectedWebUrls.size} of{' '}
                   {extractedWebUrls.length} bridged)
                 </span>
-                <span className="font-mono text-[11px] text-secondary">
+                <span className="font-mono text-mono-sm text-secondary">
                   SLASH URL Bridge
                 </span>
               </div>
@@ -489,7 +489,7 @@ export function ImportSheetModal() {
                           onChange={() => toggleWebUrl(item.url)}
                           className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-secondary focus:ring-secondary"
                         />
-                        <span className="px-1.5 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] uppercase text-secondary shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-surface border border-outline font-mono text-mono-sm uppercase text-secondary shrink-0">
                           {item.kind}
                         </span>
                         <span className="font-mono text-mono-sm text-on-surface truncate">
@@ -497,7 +497,7 @@ export function ImportSheetModal() {
                         </span>
                       </span>
                       {item.note && (
-                        <span className="font-mono text-[11px] text-on-surface-muted truncate max-w-[200px]">
+                        <span className="font-mono text-mono-sm text-on-surface-muted truncate max-w-[200px]">
                           {item.note}
                         </span>
                       )}

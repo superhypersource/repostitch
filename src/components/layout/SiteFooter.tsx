@@ -82,7 +82,7 @@ export function SiteFooter() {
 
           {COLUMNS.map((col) => (
             <nav key={col.title} aria-label={col.title} className="flex flex-col gap-2.5">
-              <h3 className="font-mono text-[11px] uppercase tracking-wider text-on-surface-muted">
+              <h3 className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                 {col.title}
               </h3>
               {col.links.map((link) =>
@@ -114,7 +114,7 @@ export function SiteFooter() {
           <span className="font-mono text-mono-sm text-on-surface-muted">
             © {year} RepoStitch Contributors · MIT licensed
           </span>
-          <span className="font-mono text-[11px] text-on-surface-muted">
+          <span className="font-mono text-mono-sm text-on-surface-muted">
             Built with React · Vite · Tailwind · WebContainers
           </span>
         </div>

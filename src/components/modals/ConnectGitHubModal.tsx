@@ -146,7 +146,7 @@ export function ConnectGitHubModal() {
                 href="https://github.com/settings/tokens/new?description=RepoStitch&scopes=repo"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[11px] text-secondary hover:underline"
+                className="inline-flex items-center gap-1 font-mono text-mono-sm text-secondary hover:underline"
               >
                 <span>Create token on GitHub</span>
                 <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
@@ -179,7 +179,7 @@ export function ConnectGitHubModal() {
               <code className="font-mono text-mono-sm text-on-surface">api.github.com</code>. Use{' '}
               <span className="font-mono text-mono-sm text-on-surface">repo</span> scope to inspect private repositories.
             </p>
-            <p className="px-2.5 py-2 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface-muted">
+            <p className="px-2.5 py-2 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted">
               Note: Signing in with GitHub on RepoStitch creates a local workspace session and does not grant GitHub API access. Paste a PAT above to inspect private repos and automatically retry failed canvas cards.
             </p>
           </div>

@@ -34,7 +34,7 @@ export function AboutPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
           {VALUES.map((v, i) => (
             <Card key={v.title} variant="minimal" padding="lg" className="flex flex-col gap-2">
-              <Mono className="text-[11px] text-secondary">0{i + 1}</Mono>
+              <Mono className="text-secondary">0{i + 1}</Mono>
               <Title className="text-title-md text-on-surface">{v.title}</Title>
               <Body>{v.description}</Body>
             </Card>
@@ -56,7 +56,7 @@ export function AboutPage() {
               </span>
               <div>
                 <Title className="text-title-md text-on-surface">{m.name}</Title>
-                <Mono className="text-[11px]">{m.role}</Mono>
+                <Mono>{m.role}</Mono>
               </div>
               <Body className="text-body-md">{m.bio}</Body>
             </Card>
@@ -105,7 +105,7 @@ export function CareersPage() {
                   <Title className="text-title-md text-on-surface">{role.title}</Title>
                   <Badge variant="soft" tone="secondary">{role.team}</Badge>
                 </div>
-                <Mono className="text-[11px] block mt-1">{role.location} · {role.type}</Mono>
+                <Mono className="block mt-1">{role.location} · {role.type}</Mono>
               </div>
               <Link
                 to={`/contact?intent=careers&role=${encodeURIComponent(role.title)}`}
@@ -158,12 +158,12 @@ export function BlogPage() {
                 <Card variant="action" padding="lg" className="framer-card-hover gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="soft" tone="secondary">{post.tag}</Badge>
-                    <Mono className="text-[11px]">{post.date}</Mono>
-                    <Mono className="text-[11px] text-on-surface-muted">{post.readMinutes} min read</Mono>
+                    <Mono>{post.date}</Mono>
+                    <Mono className="text-on-surface-muted">{post.readMinutes} min read</Mono>
                   </div>
                   <Title as="h2" className="text-title-lg text-on-surface group-hover:text-primary transition-colors">{post.title}</Title>
                   <Body>{post.excerpt}</Body>
-                  <Mono className="text-[11px] text-secondary inline-flex items-center gap-1">
+                  <Mono className="text-secondary inline-flex items-center gap-1">
                     Read article <Icon name="arrowRight" className="w-3 h-3" />
                   </Mono>
                 </Card>
@@ -217,8 +217,8 @@ export function BlogPostPage() {
         <article className="mt-6">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="soft" tone="secondary">{post.tag}</Badge>
-            <Mono className="text-[11px]">{post.date}</Mono>
-            <Mono className="text-[11px] text-on-surface-muted">{post.readMinutes} min read</Mono>
+            <Mono>{post.date}</Mono>
+            <Mono className="text-on-surface-muted">{post.readMinutes} min read</Mono>
           </div>
           <h1 className="mt-4 font-headline text-headline-lg text-on-background text-balance">{post.title}</h1>
           <p className="mt-3 text-body-lg text-on-surface-muted">{post.excerpt}</p>

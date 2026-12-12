@@ -39,7 +39,7 @@ export function NotFoundPage() {
               </Link>
             ))}
           </div>
-          <Mono className="text-[11px] pt-2">Error ref: ROUTE_404 · If this is a bug, please open an issue.</Mono>
+          <Mono className="pt-2">Error ref: ROUTE_404 · If this is a bug, please open an issue.</Mono>
         </div>
       </Container>
     </MarketingLayout>

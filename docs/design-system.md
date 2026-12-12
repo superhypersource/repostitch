@@ -3,18 +3,21 @@
 An open, token-first design system for the RepoStitch landing page and workspace.
 Everything here is meant to be inspected, forked, and extended.
 
-- **Tokens:** `design-tokens.json` (canonical, W3C Design Tokens format)
-- **Type-safe tokens:** `src/design-system/tokens.ts`
+- **Shared design tokens (`@superhypersource/tokens`):**
+  - `design/tokens/tokens.css` (canonical `--shs-*` CSS custom properties)
+  - `design/tokens/repostitch.css` (RepoStitch accent overrides, `--color-*` aliases, and `--shadow-*` custom properties)
+  - `design/tokens/tailwind.preset.js` (Tailwind preset with colors, spacing, radius, typography, `boxShadow`, and motion utilities)
+- **Type-safe runtime mirror:** `src/design-system/tokens.ts`
 - **Primitives:** `src/design-system/components/*`
 - **Public API:** `src/design-system/index.ts`
 - **Living style guide:** route `/design`
-- **Tokens → Tailwind:** `tailwind.config.js`
+- **Tailwind config:** `tailwind.config.js` (loads `design/tokens/tailwind.preset.js`)
 
 ## Open design principles
 
 1. **Tokens are the single source of truth.**
-   Colors, spacing, radius, type, motion, shadow, z-index, and opacity live in one JSON file.
-   Components consume tokens via Tailwind classes — they never hard-code hex values.
+   Colors, spacing, radius, type, motion, shadow, z-index, and opacity are distributed via `@superhypersource/tokens` into `design/tokens/` and mirrored in `src/design-system/tokens.ts`.
+   Components consume tokens via Tailwind classes and CSS custom properties — they never hard-code raw hex/RGBA literals or arbitrary pixel font sizes below 12px.
 2. **Documented in the product.**
    `/design` renders every token and component from the same source files, so docs can't drift.
 3. **Accessible by default.**
@@ -27,18 +30,23 @@ Everything here is meant to be inspected, forked, and extended.
 ## Token pipeline
 
 ```
-design-tokens.json
+@superhypersource/tokens (.github/design/tokens.dtcg.json)
         │
-        ├── ▶ src/design-system/tokens.ts   (typed runtime tokens)
-        └── ▶ tailwind.config.js            (utility classes)
+        ├── ▶ design/tokens/tokens.css          (base --shs-* CSS custom properties)
+        ├── ▶ design/tokens/repostitch.css      (RepoStitch accent overrides, aliases & --shadow-*)
+        └── ▶ design/tokens/tailwind.preset.js  (Tailwind preset: colors, fontSize, boxShadow, motion)
                         │
-                        ▼
-              Components + pages
+                        ├── ▶ tailwind.config.js + src/index.css
+                        └── ▶ src/design-system/tokens.ts (typed runtime mirror)
+                                        │
+                                        ▼
+                              Components + pages
 ```
 
-> Keep `design-tokens.json`, `tokens.ts`, and `tailwind.config.js` in sync when adding a token.
-> The three files intentionally mirror each other so consumers can import tokens at runtime *and*
-> use Tailwind utilities at build time.
+> `design/tokens/tokens.css`, `design/tokens/repostitch.css`, and `design/tokens/tailwind.preset.js`
+> are synced from `@superhypersource/tokens`. Keep RepoStitch-specific additions (such as `--shadow-*`
+> and `label-sm`) cleanly grouped and mirrored in `src/design-system/tokens.ts` so runtime consumers
+> and Tailwind utilities stay aligned.
 
 ## Foundations
 
@@ -62,6 +70,19 @@ design-tokens.json
 - **JetBrains Mono** — repo slugs, branches, star counts, metadata.
 - Display sizes use tight negative tracking (`-1.5px` at 56px) for authority.
 - Mobile display is 32px / 38px; desktop is 56px / 64px.
+- **12px minimum floor:** UI labels bottom out at `text-label-sm` (`12px / 16px`) and monospace metadata bottoms out at `text-mono-sm` (`12px / 16px`). Avoid sub-12px pixel overrides (`text-[9px]`, `text-[10px]`, `text-[11px]`).
+
+### Elevation & shadows
+
+Semantic `boxShadow` utilities backed by `--shadow-*` custom properties in `design/tokens/repostitch.css`:
+
+| Utility | CSS Variable | Usage |
+| --- | --- | --- |
+| `shadow-glow-primary` | `--shadow-glow-primary` | Primary CTA glow (`Button` primary) |
+| `shadow-glow-accent` | `--shadow-glow-accent` | Live cyan indicator glow (`Badge` dot, `StatusDot`) |
+| `shadow-card` | `--shadow-card` | Elevated card tint (`Card` elevated) |
+| `shadow-card-hover` | `--shadow-card-hover` | Interactive card hover & active filter `Chip` glow |
+| `shadow-dialog` | `--shadow-dialog` | Modal panels (`Dialog`) and preview frames (`Card` preview) |
 
 ### Spacing & shape
 
@@ -80,7 +101,7 @@ design-tokens.json
 | Component | File | Variants |
 | --- | --- | --- |
 | `Button` / `IconButton` | `components/Button.tsx` | primary, secondary, outline, ghost, danger · sm/md/lg |
-| `Card` + slots | `components/Card.tsx` | elevated, interactive, action, preview, minimal |
+| `Card` / `InteractiveCard` + slots | `components/Card.tsx` | elevated, interactive, action, preview, minimal · native button trigger with sibling slots |
 | `Badge` / `StatusDot` | `components/Badge.tsx` | numeric, dot, soft, outline |
 | `Chip` | `components/Chip.tsx` | repo, filter, action (removable, keyboard-operable) |
 | `Input` / `InputBar` / `BareInput` | `components/Input.tsx` | labeled, hint, error, icons |
@@ -128,8 +149,8 @@ import { Button, Card, CardHeader, CardTitle, Badge } from '../design-system';
 
 ## Extending the system
 
-1. Add the token to `design-tokens.json`.
-2. Mirror it in `src/design-system/tokens.ts` and `tailwind.config.js`.
-3. Build the primitive in `src/design-system/components/`.
+1. Update upstream `@superhypersource/tokens` (or add cleanly grouped RepoStitch tokens to `design/tokens/repostitch.css` and `design/tokens/tailwind.preset.js`).
+2. Mirror the token in `src/design-system/tokens.ts`.
+3. Build the primitive in `src/design-system/components/` using semantic Tailwind utilities (`shadow-*`, `duration-state-change`, `text-label-sm`, `text-mono-sm`).
 4. Export it from `src/design-system/index.ts`.
 5. Add it to the `/design` style guide so it is documented.

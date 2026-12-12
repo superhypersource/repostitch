@@ -44,7 +44,7 @@ export function ChangelogPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Mono className="text-title-md text-on-background">v{entry.version}</Mono>
                   <Badge variant="soft" tone={kindTone(entry.kind)} className="capitalize">{entry.kind}</Badge>
-                  <Mono className="text-[11px]">{entry.date}</Mono>
+                  <Mono>{entry.date}</Mono>
                 </div>
                 <h2 className="font-headline text-title-lg text-on-surface">{entry.title}</h2>
                 <ul className="flex flex-col gap-1.5">

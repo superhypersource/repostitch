@@ -437,7 +437,7 @@ export function LandingPage() {
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted mr-0.5">
+                    <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted mr-0.5">
                       Try
                     </span>
                     {STARTER_PROMPTS.map((sp) => (
@@ -460,7 +460,7 @@ export function LandingPage() {
                 {/* Row 2: mounted repos + actions */}
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 pt-2 border-t border-outline/60">
                   <div className="flex-1 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-elevated/60 border border-outline focus-within:border-primary/70">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted mr-0.5">
+                    <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted mr-0.5">
                       Mounted:
                     </span>
                     {landingRepos.map((slug, idx) => (
@@ -513,7 +513,7 @@ export function LandingPage() {
 
                 {/* Row 3: aesthetic picker */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline/60">
-                  <span className="font-mono text-[11px] text-on-surface-muted">Visual aesthetic</span>
+                  <span className="font-mono text-mono-sm text-on-surface-muted">Visual aesthetic</span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {FEATURED_AESTHETICS.map((aes) => {
                       const preset = DESIGN_PRESETS[aes.id];
@@ -563,7 +563,7 @@ export function LandingPage() {
                   </Mono>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-[11px] text-success">
+                  <span className="hidden md:inline-flex items-center gap-1.5 font-mono text-mono-sm text-success">
                     <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
                     Vite HMR · Live
                   </span>
@@ -581,7 +581,7 @@ export function LandingPage() {
                         role="tab"
                         aria-selected={previewSurface === s.key}
                         onClick={() => setPreviewSurface(s.key)}
-                        className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                        className={`px-2 py-0.5 rounded-sm font-mono text-mono-sm transition-colors ${
                           previewSurface === s.key
                             ? 'bg-primary text-on-primary'
                             : 'text-on-surface-muted hover:text-on-surface'
@@ -601,10 +601,10 @@ export function LandingPage() {
               <div className="canvas-dot-grid p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative text-left">
                 <div className="lg:col-span-4 flex flex-col justify-between gap-3 relative z-10">
                   <div className="flex items-center justify-between px-1">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-muted">
+                    <span className="font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                       Repo Library
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] text-secondary">
+                    <span className="px-2 py-0.5 rounded bg-surface border border-outline font-mono text-mono-sm text-secondary">
                       AST Graph · Synced
                     </span>
                   </div>
@@ -627,7 +627,7 @@ export function LandingPage() {
                             />
                             <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
                           </div>
-                          <span className="font-mono text-[10px] text-secondary shrink-0">{repo.framework}</span>
+                          <span className="font-mono text-mono-sm text-secondary shrink-0">{repo.framework}</span>
                         </CardHeader>
                         <CardDescription lines={2} className="mt-1.5">
                           {repo.description}
@@ -656,7 +656,7 @@ export function LandingPage() {
                     sandbox="allow-scripts allow-forms allow-modals"
                     className="w-full h-full flex-1 border-0 bg-background min-h-[440px]"
                   />
-                  <div className="px-3 py-2 border-t border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
+                  <div className="px-3 py-2 border-t border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 font-mono text-mono-sm">
                     <span className="text-on-surface-muted">
                       <span className="text-secondary">~/repostitch</span> $ npm run dev
                     </span>

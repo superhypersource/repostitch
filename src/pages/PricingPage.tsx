@@ -112,7 +112,7 @@ export function PricingPage() {
           <table className="w-full min-w-[760px] border-collapse">
             <thead>
               <tr className="bg-surface/80">
-                <th className="text-left px-4 py-3 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                <th className="text-left px-4 py-3 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted border-b border-outline">
                   Capability
                 </th>
                 {PLAN_ORDER.map((id) => (
