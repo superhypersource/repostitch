@@ -37,6 +37,11 @@ import {
   Title,
 } from '../../design-system';
 import { relativeTime } from '../../lib/format';
+import {
+  isDoNotTrackEnabled,
+  isTelemetryOptedOut,
+  setTelemetryOptOut,
+} from '../../services/telemetry';
 
 type TabKey = 'account' | 'team' | 'billing' | 'sso' | 'audit' | 'api';
 
@@ -116,8 +121,16 @@ function AccountTab() {
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [saved, setSaved] = useState(false);
+  const [telemetryOptedOut, setTelemetryOptedOut] = useState(() => isTelemetryOptedOut());
+  const dntActive = isDoNotTrackEnabled();
 
   if (!user) return null;
+
+  const toggleTelemetryOptOut = () => {
+    const next = !telemetryOptedOut;
+    setTelemetryOptOut(next);
+    setTelemetryOptedOut(next);
+  };
 
   const save = () => {
     updateProfile({ name, email });
@@ -174,6 +187,58 @@ function AccountTab() {
             Clear session &amp; return home
           </Button>
         </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Privacy & diagnostics"
+        description="Control first-party anonymous usage metrics and sanitized render error reports."
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded border border-outline bg-background/50 px-4 py-3">
+          <div className="flex flex-col gap-1 max-w-xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-label text-label-lg text-on-surface">
+                Disable usage &amp; error telemetry
+              </span>
+              {dntActive && (
+                <Badge variant="soft" tone="secondary">
+                  Browser Do Not Track active
+                </Badge>
+              )}
+              {telemetryOptedOut && (
+                <Badge variant="soft" tone="success">
+                  Opted out
+                </Badge>
+              )}
+            </div>
+            <p className="text-body-md text-on-surface-muted">
+              RepoStitch never collects emails, GitHub tokens, AI keys, or query parameters. Turn this on to
+              stop all first-party funnel, Web Vitals, and error diagnostic beacons immediately.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={telemetryOptedOut}
+            aria-label="Disable usage and error telemetry"
+            onClick={toggleTelemetryOptOut}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40 ${
+              telemetryOptedOut
+                ? 'bg-primary border-primary'
+                : 'bg-surface-elevated border-outline-strong'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                telemetryOptedOut
+                  ? 'translate-x-5 bg-on-primary'
+                  : 'translate-x-1 bg-on-surface'
+              }`}
+            />
+          </button>
+        </div>
+        <Mono className="text-[11px] text-on-surface-muted">
+          Status: {dntActive || telemetryOptedOut ? 'Telemetry disabled (zero beacons emitted)' : 'Anonymous diagnostics enabled'}
+        </Mono>
       </SectionCard>
 
       <SectionCard title="Danger zone" description="Reset the local demo data on this device.">

@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore } from '../../org/orgStore';
 import type { PlanId } from '../../business/plans';
 import { Badge, Button, Input, Mono } from '../../design-system';
+import { trackFunnelEvent } from '../../services/telemetry';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
 
 export function SignupPage() {
@@ -21,28 +22,50 @@ export function SignupPage() {
     plan === 'free' || plan === 'pro' || plan === 'team' ? plan : null;
   const planLabel = selectedPlan ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1) : null;
 
+  useEffect(() => {
+    trackFunnelEvent('signup_view', selectedPlan ? { planId: selectedPlan } : undefined, '/signup');
+  }, [selectedPlan]);
+
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
+    trackFunnelEvent('signup_submit', selectedPlan ? { planId: selectedPlan } : undefined, '/signup');
     if (!accepted) {
       setError('Please accept the Terms and Privacy Policy to continue.');
+      trackFunnelEvent('signup_error', { outcome: 'error' }, '/signup');
       return;
     }
     const result = signUp({ name, email, password });
     if (!result.ok) {
       setError(result.error ?? 'Unable to create your account.');
+      trackFunnelEvent('signup_error', { outcome: 'error' }, '/signup');
       return;
     }
     if (selectedPlan) {
       useOrgStore.getState().setPlan(selectedPlan);
     }
+    trackFunnelEvent(
+      'signup_success',
+      selectedPlan ? { planId: selectedPlan, outcome: 'success' } : { outcome: 'success' },
+      '/signup'
+    );
     navigate('/dashboard', { replace: true });
   };
 
   const oauth = (provider: 'github' | 'google') => {
+    trackFunnelEvent(
+      'signup_oauth',
+      selectedPlan ? { provider, planId: selectedPlan } : { provider },
+      '/signup'
+    );
     signInOAuth(provider);
     if (selectedPlan) {
       useOrgStore.getState().setPlan(selectedPlan);
     }
+    trackFunnelEvent(
+      'signup_success',
+      selectedPlan ? { provider, planId: selectedPlan, outcome: 'success' } : { provider, outcome: 'success' },
+      '/signup'
+    );
     navigate('/dashboard', { replace: true });
   };
 
