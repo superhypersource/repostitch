@@ -138,16 +138,29 @@ export function ConnectGitHubModal() {
           )}
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="github-pat-input" className="font-label text-label-md text-on-surface">
-              GitHub Personal Access Token (PAT)
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="github-pat-input" className="font-label text-label-md text-on-surface">
+                GitHub Personal Access Token (PAT)
+              </label>
+              <a
+                href="https://github.com/settings/tokens/new?description=RepoStitch&scopes=repo"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-mono text-[11px] text-secondary hover:underline"
+              >
+                <span>Create token on GitHub</span>
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  open_in_new
+                </span>
+              </a>
+            </div>
             <div className="relative flex items-center">
               <input
                 id="github-pat-input"
                 type={showToken ? 'text' : 'password'}
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="ghp_xxxxxxxxxxxxxxxxxxxx or github_pat_..."
+                placeholder="ghp_... or github_pat_..."
                 className="w-full pl-3 pr-10 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
               />
               <button
@@ -165,6 +178,9 @@ export function ConnectGitHubModal() {
               Stored locally in your browser (<code className="font-mono text-mono-sm text-secondary">localStorage</code>) and sent only to{' '}
               <code className="font-mono text-mono-sm text-on-surface">api.github.com</code>. Use{' '}
               <span className="font-mono text-mono-sm text-on-surface">repo</span> scope to inspect private repositories.
+            </p>
+            <p className="px-2.5 py-2 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface-muted">
+              Note: Signing in with GitHub on RepoStitch creates a local workspace session and does not grant GitHub API access. Paste a PAT above to inspect private repos and automatically retry failed canvas cards.
             </p>
           </div>
 

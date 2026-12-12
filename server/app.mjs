@@ -154,7 +154,37 @@ function publicUser(user) {
   };
 }
 
-function resolveAuth(headers, db) {
+const ROLE_SCOPES = {
+  owner: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  admin: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  member: ['projects:read', 'projects:write', 'stitch:run'],
+  viewer: ['projects:read'],
+};
+
+function parseAllowedOrigins(raw) {
+  if (Array.isArray(raw)) {
+    return new Set(raw.map((item) => String(item).trim()).filter((item) => item && item !== '*'));
+  }
+  return new Set(
+    String(raw || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item && item !== '*')
+  );
+}
+
+const verifiedApiKeyCache = new WeakMap();
+
+function getVerifiedApiKeyCache(db) {
+  let cache = verifiedApiKeyCache.get(db);
+  if (!cache) {
+    cache = new Map();
+    verifiedApiKeyCache.set(db, cache);
+  }
+  return cache;
+}
+
+async function resolveAuth(headers, db) {
   const rawAuth = headers?.authorization || headers?.Authorization || '';
   const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
@@ -162,11 +192,33 @@ function resolveAuth(headers, db) {
   if (!token) return null;
 
   if (token.startsWith('rsk_')) {
-    const hash = crypto.createHash('sha256').update(token).digest('hex');
-    const apiKey = db.data.apiKeys.find((k) => !k.revoked && k.tokenHash === hash);
+    const cache = getVerifiedApiKeyCache(db);
+    let apiKey = null;
+    const cached = cache.get(token);
+    if (cached) {
+      apiKey = db.data.apiKeys.find(
+        (k) => !k.revoked && k.id === cached.id && k.tokenHash === cached.tokenHash
+      );
+      if (!apiKey) {
+        cache.delete(token);
+      }
+    }
+    if (!apiKey) {
+      for (const candidate of db.data.apiKeys) {
+        if (candidate.revoked) continue;
+        if (await verifyPasswordScrypt(token, candidate.tokenHash)) {
+          apiKey = candidate;
+          if (cache.size >= 512) {
+            cache.clear();
+          }
+          cache.set(token, { id: candidate.id, tokenHash: candidate.tokenHash });
+          break;
+        }
+      }
+    }
     if (!apiKey) return null;
     apiKey.lastUsedAt = new Date().toISOString();
-    db.save();
+    db.markDirty();
     return {
       kind: 'apiKey',
       actor: `key:${apiKey.name}`,
@@ -179,17 +231,18 @@ function resolveAuth(headers, db) {
   if (!session) return null;
   const user = db.data.users.find((u) => u.id === session.userId);
   if (!user) return null;
+  const normalizedEmail = String(user.email || '').trim().toLowerCase();
+  const member = db.data.members.find(
+    (m) => String(m.email || '').trim().toLowerCase() === normalizedEmail
+  );
+  if (!member || member.status !== 'active') return null;
+  const roleScopes = ROLE_SCOPES[member.role];
+  if (!roleScopes) return null;
   return {
     kind: 'session',
     actor: user.email,
-    scopes: new Set([
-      'projects:read',
-      'projects:write',
-      'stitch:run',
-      'org:read',
-      'org:write',
-      'audit:read',
-    ]),
+    role: member.role,
+    scopes: new Set(roleScopes),
     token,
     user: publicUser(user),
   };
@@ -205,10 +258,33 @@ function requireScope(auth, scope) {
   return null;
 }
 
-function generateStitchZipFiles(project, build) {
-  const title = project.name || 'RepoStitch App';
-  const repos = build.repos.length > 0 ? build.repos : project.repoSlugs || ['shadcn/ui'];
-  const preset = build.preset || project.presetId || 'framer';
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function serializeJsValue(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function generateStitchZipFiles(project, build) {
+  const title = String(project?.name ?? '') || 'RepoStitch App';
+  const repos =
+    Array.isArray(build?.repos) && build.repos.length > 0
+      ? build.repos.map((r) => String(r ?? ''))
+      : Array.isArray(project?.repoSlugs) && project.repoSlugs.length > 0
+        ? project.repoSlugs.map((r) => String(r ?? ''))
+        : ['shadcn/ui'];
+  const preset = String(build?.preset ?? project?.presetId ?? '') || 'framer';
+  const buildId = String(build?.id ?? '');
   const pkg = {
     name: slugify(title),
     private: true,
@@ -217,17 +293,20 @@ function generateStitchZipFiles(project, build) {
     scripts: { dev: 'vite', build: 'vite build' },
     dependencies: { react: '^18.3.1', 'react-dom': '^18.3.1' },
     devDependencies: { '@vitejs/plugin-react': '^4.3.4', vite: '^6.0.11' },
-    repostitch: { buildId: build.id, projectId: project.id, preset, repos },
+    repostitch: { buildId, projectId: project?.id, preset, repos },
   };
 
   const appCode = `import React from 'react';
 
 export default function App() {
-  const repos = ${JSON.stringify(repos)};
+  const title = ${serializeJsValue(title)};
+  const preset = ${serializeJsValue(preset)};
+  const buildId = ${serializeJsValue(buildId)};
+  const repos = ${serializeJsValue(repos)};
   return (
     <main style={{ minHeight: '100vh', background: '#09090B', color: '#FAFAFA', padding: '48px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-      <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>${title.replace(/`/g, '')}</h1>
-      <p style={{ color: '#A1A1AA', marginBottom: '24px' }}>Preset: ${preset} · Build ${build.id}</p>
+      <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>{title}</h1>
+      <p style={{ color: '#A1A1AA', marginBottom: '24px' }}>Preset: {preset} · Build {buildId}</p>
       <section style={{ display: 'grid', gap: '12px', maxWidth: '680px' }}>
         {repos.map((slug) => (
           <div key={slug} style={{ padding: '16px', border: '1px solid #27272A', borderRadius: '8px', background: '#18181B' }}>
@@ -249,7 +328,7 @@ export default function App() {
     },
     {
       path: 'index.html',
-      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${title}</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(title)}</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
     },
     {
       path: 'src/main.tsx',
@@ -259,7 +338,7 @@ export default function App() {
     { path: 'src/App.tsx', content: appCode },
     {
       path: 'README.md',
-      content: `# ${title}\n\nGenerated by RepoStitch (${build.id}) with preset \`${preset}\`.\n\nRepos:\n${repos.map((r) => `- ${r}`).join('\n')}\n`,
+      content: `# ${title}\n\nGenerated by RepoStitch (${buildId}) with preset \`${preset}\`.\n\nRepos:\n${repos.map((r) => `- ${r}`).join('\n')}\n`,
     },
   ];
 }
@@ -546,7 +625,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
 /**
  * Pure request dispatcher for the RepoStitch HTTP API (/api/v1/*).
  */
-export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db) {
+export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db, context = {}) {
   const parsedUrl = new URL(url, 'http://localhost');
   const pathname = parsedUrl.pathname.replace(/^\/api(?=\/v1)/, '');
   const upperMethod = String(method || 'GET').toUpperCase();
@@ -564,11 +643,25 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   // Health (public)
   if (upperMethod === 'GET' && pathname === '/v1/health') {
-    return apiJson(200, {
-      status: 'ok',
+    const draining =
+      typeof context?.isDraining === 'function'
+        ? Boolean(context.isDraining())
+        : Boolean(context?.draining);
+    const dbHealth =
+      typeof db?.checkWritable === 'function'
+        ? db.checkWritable()
+        : { ok: true, mode: db?.inMemory ? 'memory' : 'file' };
+    const ready = !draining && Boolean(dbHealth.ok);
+    const status = draining ? 'draining' : dbHealth.ok ? 'ok' : 'unhealthy';
+    const payload = {
+      status,
+      ready,
+      draining,
       service: 'repostitch-api',
       version: '1.0.0',
       storage: db.inMemory ? 'memory' : 'file',
+      storage_writable: Boolean(dbHealth.ok),
+      ...(dbHealth.ok ? {} : { storage_error: dbHealth.error || 'Storage path is not writable.' }),
       uptime_s: Math.round((Date.now() - startedAt) / 1000),
       counts: {
         projects: db.data.projects.length,
@@ -576,7 +669,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         members: db.data.members.length,
         audit: db.data.audit.length,
       },
-    });
+    };
+    return apiJson(ready ? 200 : 503, payload, draining ? { Connection: 'close' } : {});
   }
 
   // Public templates
@@ -618,7 +712,6 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const name = String(jsonBody.name || '').trim();
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const password = String(jsonBody.password || '');
-    const plan = ['free', 'pro', 'team'].includes(jsonBody.plan) ? jsonBody.plan : 'free';
     if (!name) return apiError(422, 'validation_error', 'Please enter your name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return apiError(422, 'validation_error', 'Enter a valid email address.');
@@ -626,46 +719,99 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (password.length < 8) {
       return apiError(422, 'validation_error', 'Password must be at least 8 characters.');
     }
-    if (db.data.users.some((u) => u.email === email)) {
+    if (db.data.users.some((u) => String(u.email || '').trim().toLowerCase() === email)) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
+    const isBootstrap =
+      db.data.users.length === 0 && !db.data.members.some((m) => m.role === 'owner');
+    const invitation = isBootstrap
+      ? null
+      : db.data.members.find(
+          (m) =>
+            String(m.email || '').trim().toLowerCase() === email && m.status === 'invited'
+        );
+
+    if (!isBootstrap && !invitation) {
+      return apiError(
+        403,
+        'invite_required',
+        'An active workspace invitation is required to sign up.'
+      );
+    }
+
+    const passwordHash = await hashPasswordScrypt(password);
+    if (db.data.users.some((u) => String(u.email || '').trim().toLowerCase() === email)) {
+      return apiError(409, 'conflict', 'An account with this email already exists.');
+    }
+
+    const now = new Date().toISOString();
     const user = {
       id: uid('acct'),
       name,
       email,
-      passwordHash: hashPasswordScrypt(password),
+      passwordHash,
       provider: 'email',
-      plan,
-      createdAt: new Date().toISOString(),
+      plan: db.data.org.plan,
+      createdAt: now,
     };
     db.data.users.push(user);
-    const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
-    if (plan !== 'free') {
-      db.data.org.plan = plan;
+
+    if (isBootstrap) {
+      db.data.members.push({
+        id: uid('mem'),
+        name,
+        email,
+        role: 'owner',
+        status: 'active',
+        joinedAt: now,
+        lastActiveAt: now,
+      });
+    } else if (invitation) {
+      invitation.name = name || invitation.name;
+      invitation.status = 'active';
+      invitation.lastActiveAt = now;
     }
-    db.appendAudit({ actor: email, action: 'user.signed_up', target: email, severity: 'info' });
+
+    const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
+    db.data.sessions[token] = { userId: user.id, createdAt: now };
+    db.appendAudit({
+      actor: email,
+      action: isBootstrap ? 'owner.bootstrapped' : 'user.signed_up',
+      target: email,
+      severity: 'info',
+    });
     return apiJson(201, { token, user: publicUser(user) });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/login') {
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const password = String(jsonBody.password || '');
-    const user = db.data.users.find((u) => u.email === email);
-    if (!user || !verifyPasswordScrypt(password, user.passwordHash)) {
+    const user = db.data.users.find((u) => String(u.email || '').trim().toLowerCase() === email);
+    if (!user || !(await verifyPasswordScrypt(password, user.passwordHash))) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
+    }
+    const member = db.data.members.find(
+      (m) => String(m.email || '').trim().toLowerCase() === email
+    );
+    if (!member || member.status !== 'active') {
+      return apiError(403, 'account_suspended', 'This workspace membership is not active.');
     }
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
     db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
+    member.lastActiveAt = new Date().toISOString();
     db.appendAudit({ actor: email, action: 'user.signed_in', target: email, severity: 'info' });
     return apiJson(200, { token, user: publicUser(user) });
   }
 
-  const auth = resolveAuth(headers, db);
+  const auth = await resolveAuth(headers, db);
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
-    return apiJson(200, { user: auth.user, kind: auth.kind });
+    return apiJson(200, {
+      user: auth.user,
+      kind: auth.kind,
+      ...(auth.role ? { role: auth.role } : {}),
+    });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/logout') {
@@ -925,8 +1071,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
       db.data.members[idx] = {
         ...db.data.members[idx],
-        ...(jsonBody.role ? { role: jsonBody.role } : {}),
-        ...(jsonBody.status ? { status: jsonBody.status } : {}),
+        ...(['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role)
+          ? { role: jsonBody.role }
+          : {}),
+        ...(['active', 'invited', 'suspended'].includes(jsonBody.status)
+          ? { status: jsonBody.status }
+          : {}),
       };
       db.save();
       return apiJson(200, { data: db.data.members[idx] });
@@ -966,7 +1116,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       id: uid('key'),
       name,
       prefix: `${rawToken.slice(0, 14)}…`,
-      tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      tokenHash: await hashPasswordScrypt(rawToken),
       scopes,
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
@@ -1047,21 +1197,35 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
  * Create a Node HTTP request listener serving both /api/v1/* and (optionally) built static files.
  */
 export function createRequestListener(options = {}) {
-  const db = options.db || new RepoStitchDb({ inMemory: options.inMemory, filePath: options.filePath });
+  const db =
+    options.db ||
+    new RepoStitchDb({
+      inMemory: options.inMemory,
+      filePath: options.filePath,
+      flushIntervalMs: options.flushIntervalMs,
+    });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
+  const getAllowedOrigins = () =>
+    parseAllowedOrigins(
+      options.allowedOrigins !== undefined
+        ? options.allowedOrigins
+        : process.env.REPOSTITCH_ALLOWED_ORIGINS
+    );
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
+  const isDraining = typeof options.isDraining === 'function' ? options.isDraining : () => false;
 
   return async (req, res) => {
     try {
       const reqUrl = req.url || '/';
-      const origin = req.headers.origin;
-      if (origin) {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+      const allowedOrigins = getAllowedOrigins();
+      res.setHeader('Vary', 'Origin');
+      if (origin && allowedOrigins.has(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       }
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
@@ -1090,7 +1254,8 @@ export function createRequestListener(options = {}) {
         }
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
-          db
+          db,
+          { isDraining }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);
@@ -1103,7 +1268,12 @@ export function createRequestListener(options = {}) {
         const urlPath = new URL(reqUrl, 'http://localhost').pathname;
         const safeRel = path.normalize(urlPath).replace(/^(\.\.[/\\])+/, '');
         let filePath = path.join(distDir, safeRel === '/' ? 'index.html' : safeRel);
-        if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        try {
+          const stats = await fs.promises.stat(filePath);
+          if (stats.isDirectory()) {
+            filePath = path.join(distDir, 'index.html');
+          }
+        } catch {
           filePath = path.join(distDir, 'index.html');
         }
         const ext = path.extname(filePath).toLowerCase();

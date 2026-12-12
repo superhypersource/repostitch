@@ -1,3 +1,5 @@
+import { fetchWithResilience } from './httpResilience';
+
 export type LlmProviderId = 'gemini' | 'openrouter';
 
 export interface OpenRouterPresetModel {
@@ -41,12 +43,21 @@ export interface LlmConfig {
   openRouterModel: string;
 }
 
+export interface LlmMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
 export interface LlmCompletionParams {
   config: LlmConfig;
-  prompt: string;
+  prompt?: string;
+  messages?: LlmMessage[];
   systemPrompt?: string;
   jsonMode?: boolean;
   temperature?: number;
+  signal?: AbortSignal;
+  maxTokens?: number;
+  timeoutMs?: number;
 }
 
 export interface LlmCompletionResult {
@@ -155,13 +166,6 @@ export function hasActiveLlmKey(config: LlmConfig): boolean {
   return Boolean(config.geminiApiKey?.trim());
 }
 
-export function getActiveModelLabel(config: LlmConfig): string {
-  if (config.provider === 'openrouter') {
-    return config.openRouterModel.trim() || DEFAULT_OPENROUTER_MODEL;
-  }
-  return DEFAULT_GEMINI_MODEL;
-}
-
 export function formatProviderModelBadge(
   provider?: LlmProviderId | 'local',
   model?: string
@@ -174,10 +178,73 @@ export function formatProviderModelBadge(
   return provider === 'openrouter' ? `OpenRouter · ${shortModel}` : `Gemini · ${shortModel}`;
 }
 
+const DEFAULT_LLM_TIMEOUT_MS = 45_000;
+
+function buildNormalizedMessages(params: {
+  prompt?: string;
+  messages?: LlmMessage[];
+  systemPrompt?: string;
+}): LlmMessage[] {
+  const result: LlmMessage[] = [];
+  const hasLeadingSystem =
+    Array.isArray(params.messages) &&
+    params.messages.some((m) => m.role === 'system' && m.content.trim().length > 0);
+
+  if (params.systemPrompt?.trim() && !hasLeadingSystem) {
+    result.push({ role: 'system', content: params.systemPrompt.trim() });
+  }
+
+  if (Array.isArray(params.messages)) {
+    for (const msg of params.messages) {
+      if (msg.content && msg.content.trim().length > 0) {
+        result.push({ role: msg.role, content: msg.content });
+      }
+    }
+  }
+
+  if (params.prompt?.trim()) {
+    result.push({ role: 'user', content: params.prompt });
+  }
+
+  return result;
+}
+
 export async function callLlmCompletion(
   params: LlmCompletionParams
 ): Promise<LlmCompletionResult> {
-  const { config, prompt, systemPrompt, jsonMode = false, temperature = 0.7 } = params;
+  const {
+    config,
+    prompt,
+    messages: inputMessages,
+    systemPrompt,
+    jsonMode = false,
+    temperature = 0.7,
+    signal,
+    maxTokens,
+    timeoutMs = DEFAULT_LLM_TIMEOUT_MS,
+  } = params;
+
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
+
+  const normalizedMessages = buildNormalizedMessages({
+    prompt,
+    messages: inputMessages,
+    systemPrompt,
+  });
+  if (normalizedMessages.length === 0) {
+    throw new Error('LLM completion requires either a prompt or non-empty messages');
+  }
+
+  const resolvedMaxTokens =
+    typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0
+      ? Math.floor(maxTokens)
+      : undefined;
+  const resolvedTimeoutMs =
+    typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? Math.floor(timeoutMs)
+      : DEFAULT_LLM_TIMEOUT_MS;
 
   if (config.provider === 'openrouter') {
     const apiKey = config.openRouterApiKey?.trim();
@@ -190,36 +257,21 @@ export async function callLlmCompletion(
         ? window.location.origin
         : 'https://repostitch.vercel.app';
 
-    const messages: Array<{ role: 'system' | 'user'; content: string }> = [];
-    if (systemPrompt) {
-      messages.push({ role: 'system', content: systemPrompt });
-    }
-    messages.push({ role: 'user', content: prompt });
-
     const bodyPayload: Record<string, unknown> = {
       model,
-      messages,
+      messages: normalizedMessages,
       temperature,
     };
+    if (resolvedMaxTokens !== undefined) {
+      bodyPayload.max_tokens = resolvedMaxTokens;
+    }
     if (jsonMode) {
       bodyPayload.response_format = { type: 'json_object' };
     }
 
-    let res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': referer,
-        'X-Title': 'RepoStitch',
-      },
-      body: JSON.stringify(bodyPayload),
-    });
-
-    // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
-    if (res.status === 400 && jsonMode) {
-      const retryPayload = { model, messages, temperature };
-      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    let res = await fetchWithResilience(
+      'https://openrouter.ai/api/v1/chat/completions',
+      {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -227,8 +279,37 @@ export async function callLlmCompletion(
           'HTTP-Referer': referer,
           'X-Title': 'RepoStitch',
         },
-        body: JSON.stringify(retryPayload),
-      });
+        body: JSON.stringify(bodyPayload),
+        signal,
+      },
+      { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true }
+    );
+
+    // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
+    if (res.status === 400 && jsonMode) {
+      const retryPayload: Record<string, unknown> = {
+        model,
+        messages: normalizedMessages,
+        temperature,
+      };
+      if (resolvedMaxTokens !== undefined) {
+        retryPayload.max_tokens = resolvedMaxTokens;
+      }
+      res = await fetchWithResilience(
+        'https://openrouter.ai/api/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+            'HTTP-Referer': referer,
+            'X-Title': 'RepoStitch',
+          },
+          body: JSON.stringify(retryPayload),
+          signal,
+        },
+        { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true }
+      );
     }
 
     if (!res.ok) {
@@ -257,7 +338,13 @@ export async function callLlmCompletion(
     throw new Error('Gemini API key not configured');
   }
 
-  const combinedPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
+  const systemParts = normalizedMessages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content.trim())
+    .filter(Boolean);
+  const combinedSystem = systemParts.join('\n\n');
+  const conversationMessages = normalizedMessages.filter((m) => m.role !== 'system');
+
   const geminiCandidates: Array<{ apiVersion: 'v1beta' | 'v1'; model: string }> = [
     { apiVersion: 'v1beta', model: DEFAULT_GEMINI_MODEL },
     { apiVersion: 'v1beta', model: 'gemini-2.0-flash' },
@@ -269,23 +356,53 @@ export async function callLlmCompletion(
   let lastDetail = '';
 
   for (const candidate of geminiCandidates) {
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+
     const generationConfig: Record<string, unknown> = { temperature };
+    if (resolvedMaxTokens !== undefined) {
+      generationConfig.maxOutputTokens = resolvedMaxTokens;
+    }
     if (jsonMode && candidate.apiVersion === 'v1beta') {
       generationConfig.responseMimeType = 'application/json';
     }
 
-    const res = await fetch(
+    const contents =
+      conversationMessages.length > 0
+        ? conversationMessages.map((msg, idx) => {
+            const text =
+              idx === 0 && candidate.apiVersion === 'v1' && combinedSystem
+                ? `${combinedSystem}\n\n${msg.content}`
+                : msg.content;
+            return {
+              role: msg.role === 'assistant' ? 'model' : 'user',
+              parts: [{ text }],
+            };
+          })
+        : [{ role: 'user', parts: [{ text: combinedSystem }] }];
+
+    const requestBody: Record<string, unknown> = {
+      contents,
+      generationConfig,
+    };
+    if (combinedSystem && candidate.apiVersion === 'v1beta') {
+      requestBody.systemInstruction = {
+        parts: [{ text: combinedSystem }],
+      };
+    }
+
+    const res = await fetchWithResilience(
       `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent?key=${encodeURIComponent(
         geminiKey
       )}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: combinedPrompt }] }],
-          generationConfig,
-        }),
-      }
+        body: JSON.stringify(requestBody),
+        signal,
+      },
+      { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true }
     );
 
     if (!res.ok) {

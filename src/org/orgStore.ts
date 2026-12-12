@@ -7,7 +7,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { BillingCycle, PlanId } from '../business/plans';
-import { checkSeatLimit } from '../business/plans';
+import { checkSeatLimit, PLANS } from '../business/plans';
 import {
   createBackendProject,
   deleteBackendProject,
@@ -66,6 +66,15 @@ export interface AuditEntry {
   at: string;
 }
 
+export interface Invoice {
+  id: string;
+  date: string;
+  amount: string;
+  status: 'Paid';
+  plan: PlanId;
+  billingCycle: BillingCycle;
+}
+
 export interface SsoConfig {
   enabled: boolean;
   enforced: boolean;
@@ -100,9 +109,10 @@ interface OrgState {
   apiKeys: ApiKey[];
   projects: Project[];
   audit: AuditEntry[];
+  aiCreditsUsed: number;
+  invoices: Invoice[];
 
   // Org & billing
-  updateOrg: (updates: Partial<Pick<Organization, 'name' | 'slug' | 'region'>>) => void;
   setPlan: (plan: PlanId) => void;
   setBillingCycle: (cycle: BillingCycle) => void;
 
@@ -318,6 +328,42 @@ const SEED_AUDIT: AuditEntry[] = [
   },
 ];
 
+export const DEFAULT_AI_CREDITS_USED = 18;
+
+export function buildInvoicesForPlan(plan: PlanId, billingCycle: BillingCycle): Invoice[] {
+  const catalogPlan = PLANS[plan];
+  const price = billingCycle === 'monthly' ? catalogPlan.priceMonthly : catalogPlan.priceAnnual;
+  if (price === null || price <= 0) {
+    return [];
+  }
+
+  const amount = `$${price.toFixed(2)}`;
+  const dates =
+    billingCycle === 'annual'
+      ? [
+          { id: 'INV-2026-012', date: '2026-12-01' },
+          { id: 'INV-2026-011', date: '2025-12-01' },
+        ]
+      : [
+          { id: 'INV-2026-012', date: '2026-12-01' },
+          { id: 'INV-2026-011', date: '2026-11-01' },
+          { id: 'INV-2026-010', date: '2026-10-01' },
+        ];
+
+  return dates.map((entry) => ({
+    id: entry.id,
+    date: entry.date,
+    amount,
+    status: 'Paid',
+    plan,
+    billingCycle,
+  }));
+}
+
+export function getPeakReposPerProject(projects: Project[]): number {
+  return projects.reduce((max, project) => Math.max(max, project.repos), 0);
+}
+
 export const ALL_SCOPES = [
   'projects:read',
   'projects:write',
@@ -335,19 +381,14 @@ export const useOrgStore = create<OrgState>()(
       apiKeys: SEED_API_KEYS,
       projects: SEED_PROJECTS,
       audit: SEED_AUDIT,
-
-      updateOrg: (updates) => {
-        set((state) => ({ org: { ...state.org, ...updates } }));
-        get().appendAudit({
-          actor: 'demo@repostitch.dev',
-          action: 'org.updated',
-          target: Object.keys(updates).join(', '),
-          severity: 'info',
-        });
-      },
+      aiCreditsUsed: DEFAULT_AI_CREDITS_USED,
+      invoices: buildInvoicesForPlan(SEED_ORG.plan, SEED_ORG.billingCycle),
 
       setPlan: (plan) => {
-        set((state) => ({ org: { ...state.org, plan } }));
+        set((state) => ({
+          org: { ...state.org, plan },
+          invoices: buildInvoicesForPlan(plan, state.org.billingCycle),
+        }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
           action: 'billing.plan_changed',
@@ -357,7 +398,10 @@ export const useOrgStore = create<OrgState>()(
       },
 
       setBillingCycle: (billingCycle) => {
-        set((state) => ({ org: { ...state.org, billingCycle } }));
+        set((state) => ({
+          org: { ...state.org, billingCycle },
+          invoices: buildInvoicesForPlan(state.org.plan, billingCycle),
+        }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
           action: 'billing.cycle_changed',
@@ -584,7 +628,37 @@ export const useOrgStore = create<OrgState>()(
 
       clearAudit: () => set({ audit: [] }),
     }),
-    { name: 'repostitch.org.v1' }
+    {
+      name: 'repostitch.org.v1',
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<OrgState>;
+        const mergedOrg: Organization = {
+          ...currentState.org,
+          ...(persisted.org ?? {}),
+          sso: {
+            ...currentState.org.sso,
+            ...(persisted.org?.sso ?? {}),
+          },
+          scim: {
+            ...currentState.org.scim,
+            ...(persisted.org?.scim ?? {}),
+          },
+        };
+        const aiCreditsUsed =
+          typeof persisted.aiCreditsUsed === 'number' && Number.isFinite(persisted.aiCreditsUsed)
+            ? persisted.aiCreditsUsed
+            : DEFAULT_AI_CREDITS_USED;
+        const invoices = buildInvoicesForPlan(mergedOrg.plan, mergedOrg.billingCycle);
+
+        return {
+          ...currentState,
+          ...persisted,
+          org: mergedOrg,
+          aiCreditsUsed,
+          invoices,
+        };
+      },
+    }
   )
 );
 
