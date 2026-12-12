@@ -1,24 +1,36 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 /**
- * Hash a password with Node's built-in scrypt KDF and a random 16-byte salt.
+ * Synchronous scrypt helper reserved strictly for startup seed initialization.
  */
-export function hashPasswordScrypt(password) {
+function hashPasswordScryptSync(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
 
 /**
- * Constant-time verification of a password against a stored scrypt hash.
+ * Hash a password asynchronously with Node's built-in scrypt KDF on the libuv thread pool.
  */
-export function verifyPasswordScrypt(password, storedHash) {
+export async function hashPasswordScrypt(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = (await scryptAsync(password, salt, 64)).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+/**
+ * Asynchronous constant-time verification of a password against a stored scrypt hash.
+ */
+export async function verifyPasswordScrypt(password, storedHash) {
   const [salt, keyHex] = String(storedHash || '').split(':');
   if (!salt || !keyHex) return false;
   const expected = Buffer.from(keyHex, 'hex');
-  const actual = crypto.scryptSync(password, salt, 64);
+  const actual = await scryptAsync(password, salt, 64);
   if (expected.length !== actual.length) return false;
   return crypto.timingSafeEqual(expected, actual);
 }
@@ -105,7 +117,7 @@ function applyEnvAdminBootstrap(state, env) {
     id: uid('acct'),
     name,
     email,
-    passwordHash: hashPasswordScrypt(password),
+    passwordHash: hashPasswordScryptSync(password),
     provider: 'email',
     plan: state.org.plan,
     createdAt,
@@ -134,7 +146,7 @@ export function createSeedState(options = {}) {
             id: 'acct_demo',
             name: 'Demo Builder',
             email: 'demo@repostitch.dev',
-            passwordHash: hashPasswordScrypt('demo1234'),
+            passwordHash: hashPasswordScryptSync('demo1234'),
             provider: 'email',
             plan: 'team',
             createdAt: daysAgo(120),
@@ -244,7 +256,7 @@ export function createSeedState(options = {}) {
             id: 'key_1',
             name: 'CI / GitHub Actions',
             prefix: 'rsk_live_7f2a',
-            tokenHash: crypto.createHash('sha256').update('rsk_live_demo_ci_token').digest('hex'),
+            tokenHash: hashPasswordScryptSync('rsk_live_demo_ci_token'),
             scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
             createdAt: daysAgo(40),
             lastUsedAt: daysAgo(0.5),
@@ -305,9 +317,15 @@ function resolveFlushIntervalMs(optionValue) {
 }
 
 /**
- * File-backed (or in-memory) database store with atomic disk writes.
+ * File-backed (or in-memory) database store with coalesced async atomic disk writes.
  */
 export class RepoStitchDb {
+  #dirty = false;
+  #saveTimer = null;
+  #activeWrite = null;
+  #writeSeq = 0;
+  #lastPersistedApiKeyUse = new Map();
+
   constructor(options = {}) {
     this.inMemory = Boolean(options.inMemory);
     this.seedOptions = {
@@ -320,9 +338,44 @@ export class RepoStitchDb {
       env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
     this.flushIntervalMs = resolveFlushIntervalMs(options.flushIntervalMs);
-    this.dirty = false;
+    this.saveDebounceMs = Number.isFinite(options.saveDebounceMs)
+      ? Math.max(0, options.saveDebounceMs)
+      : 10;
+    const envThrottle =
+      process.env.REPOSTITCH_LAST_USED_THROTTLE_MS !== undefined
+        ? Number(process.env.REPOSTITCH_LAST_USED_THROTTLE_MS)
+        : NaN;
+    this.lastUsedAtThrottleMs = Number.isFinite(options.lastUsedAtThrottleMs)
+      ? Math.max(0, options.lastUsedAtThrottleMs)
+      : Number.isFinite(envThrottle) && envThrottle >= 0
+        ? envThrottle
+        : this.flushIntervalMs;
     this._flushTimer = null;
     this.data = this.#load();
+  }
+
+  get dirty() {
+    return this.#dirty;
+  }
+
+  set dirty(value) {
+    this.#dirty = Boolean(value);
+  }
+
+  get isDirty() {
+    return this.#dirty;
+  }
+
+  #writeSync() {
+    if (this.inMemory) return;
+    const dir = path.dirname(this.filePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${this.filePath}.${process.pid}.${++this.#writeSeq}.${crypto
+      .randomBytes(4)
+      .toString('hex')}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
+    fs.renameSync(tmpPath, this.filePath);
+    this.#dirty = false;
   }
 
   #load() {
@@ -337,7 +390,7 @@ export class RepoStitchDb {
         if (parsed && parsed.version === 1) {
           if (applyEnvAdminBootstrap(parsed, env)) {
             this.data = parsed;
-            this.save();
+            this.#writeSync();
           }
           return parsed;
         }
@@ -347,30 +400,21 @@ export class RepoStitchDb {
     }
     const seed = createSeedState(this.seedOptions);
     this.data = seed;
-    this.save();
+    this.#writeSync();
     return seed;
   }
 
   markDirty() {
     if (this.inMemory) return;
-    this.dirty = true;
-    if (this._flushTimer) return;
+    this.#dirty = true;
+    if (this._flushTimer || this.#saveTimer || this.#activeWrite) return;
     this._flushTimer = setTimeout(() => {
       this._flushTimer = null;
-      this.flush();
+      void this.flush();
     }, this.flushIntervalMs);
     if (typeof this._flushTimer.unref === 'function') {
       this._flushTimer.unref();
     }
-  }
-
-  flush() {
-    if (this._flushTimer) {
-      clearTimeout(this._flushTimer);
-      this._flushTimer = null;
-    }
-    if (this.inMemory || !this.dirty) return;
-    this.save();
   }
 
   save() {
@@ -379,15 +423,95 @@ export class RepoStitchDb {
       this._flushTimer = null;
     }
     if (this.inMemory) {
-      this.dirty = false;
+      this.#dirty = false;
       return;
     }
+    this.#dirty = true;
+    if (this.#activeWrite || this.#saveTimer) {
+      return;
+    }
+    this.#saveTimer = setTimeout(() => {
+      this.#saveTimer = null;
+      void this.#drain();
+    }, this.saveDebounceMs);
+    this.#saveTimer.unref?.();
+  }
+
+  async #writeOnce() {
+    this.#dirty = false;
     const dir = path.dirname(this.filePath);
-    fs.mkdirSync(dir, { recursive: true });
-    const tmpPath = `${this.filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
-    fs.renameSync(tmpPath, this.filePath);
-    this.dirty = false;
+    const payload = JSON.stringify(this.data, null, 2);
+    const tmpPath = `${this.filePath}.${process.pid}.${++this.#writeSeq}.${crypto
+      .randomBytes(4)
+      .toString('hex')}.tmp`;
+    try {
+      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(tmpPath, payload, 'utf8');
+      await fs.promises.rename(tmpPath, this.filePath);
+      return true;
+    } catch (err) {
+      this.#dirty = true;
+      await fs.promises.unlink(tmpPath).catch(() => {});
+      console.error('[RepoStitchDb] Failed to persist database:', err);
+      return false;
+    }
+  }
+
+  #drain() {
+    if (this.#activeWrite) {
+      return this.#activeWrite;
+    }
+    const promise = (async () => {
+      try {
+        while (this.#dirty) {
+          const ok = await this.#writeOnce();
+          if (!ok) {
+            break;
+          }
+        }
+      } finally {
+        this.#activeWrite = null;
+      }
+    })();
+    this.#activeWrite = promise;
+    return promise;
+  }
+
+  async flush() {
+    if (this._flushTimer) {
+      clearTimeout(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this.#saveTimer) {
+      clearTimeout(this.#saveTimer);
+      this.#saveTimer = null;
+    }
+    if (this.inMemory) {
+      this.#dirty = false;
+      return;
+    }
+    if (this.#activeWrite) {
+      await this.#activeWrite;
+      return;
+    }
+    if (this.#dirty) {
+      await this.#drain();
+    }
+  }
+
+  touchApiKey(apiKey, nowMs = Date.now()) {
+    let lastPersistedMs = this.#lastPersistedApiKeyUse.get(apiKey.id);
+    if (lastPersistedMs === undefined) {
+      const parsed = apiKey.lastUsedAt ? Date.parse(apiKey.lastUsedAt) : NaN;
+      lastPersistedMs = Number.isFinite(parsed) ? parsed : 0;
+    }
+    apiKey.lastUsedAt = new Date(nowMs).toISOString();
+    if (nowMs - lastPersistedMs >= this.lastUsedAtThrottleMs) {
+      this.#lastPersistedApiKeyUse.set(apiKey.id, nowMs);
+      this.save();
+    } else {
+      this.#lastPersistedApiKeyUse.set(apiKey.id, lastPersistedMs);
+    }
   }
 
   checkWritable() {
