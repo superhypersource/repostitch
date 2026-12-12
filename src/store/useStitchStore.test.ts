@@ -366,7 +366,7 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
     const missingRepo = batchState.workspaceRepos.find((r) => r.id === 'acme/missing-repo');
     expect(missingRepo?.fetchStatus).toBe('error');
     expect(missingRepo?.isRateLimited).toBe(false);
-    expect(missingRepo?.statusNotice).toBe('No UI components found');
+    expect(missingRepo?.statusNotice).toBe('Repository not found (404)');
     expect(missingRepo?.components).toEqual([]);
 
     const keptPrivateRepo = batchState.workspaceRepos.find((r) => r.id === 'corp/private-api');

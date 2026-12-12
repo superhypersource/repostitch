@@ -6,8 +6,8 @@ import {
   ReactFlowProvider,
   useReactFlow,
   type Connection,
-  type EdgeChange,
-  type NodeChange,
+  type OnEdgesChange,
+  type OnNodesChange,
   type Viewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -111,8 +111,8 @@ export function StitchCanvasInner() {
     [connections]
   );
 
-  const onNodesChange = useCallback(
-    (changes: NodeChange<StitchFlowNode>[]) => {
+  const onNodesChange = useCallback<OnNodesChange<StitchFlowNode>>(
+    (changes) => {
       for (const change of changes) {
         if (change.type === 'position' && change.position) {
           updateNodePosition(change.id, change.position);
@@ -122,8 +122,8 @@ export function StitchCanvasInner() {
     [updateNodePosition]
   );
 
-  const onEdgesChange = useCallback(
-    (changes: EdgeChange<GlowingFlowEdge>[]) => {
+  const onEdgesChange = useCallback<OnEdgesChange<GlowingFlowEdge>>(
+    (changes) => {
       for (const change of changes) {
         if (change.type === 'remove') {
           removeConnection(change.id);
