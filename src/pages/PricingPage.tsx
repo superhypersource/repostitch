@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import {
@@ -9,10 +9,12 @@ import {
   PricingCard,
   TestimonialGrid,
 } from '../components/marketing/Marketing';
+import { CheckoutConfirmationModal } from '../components/modals/CheckoutConfirmationModal';
 import { Badge, Button, Container, Mono, SectionHeader } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { useAuthStore } from '../auth/authStore';
 import { useOrgStore } from '../org/orgStore';
+import { getApiSessionToken } from '../services/apiClient';
 import { FAQS, TESTIMONIALS } from '../business/content';
 import {
   annualSavingsPercent,
@@ -21,15 +23,26 @@ import {
   PLAN_ORDER,
   type BillingCycle,
   type Plan,
+  type PlanId,
 } from '../business/plans';
 
 export function PricingPage() {
   const navigate = useNavigate();
   const [cycle, setCycle] = useState<BillingCycle>('annual');
+  const [checkoutTarget, setCheckoutTarget] = useState<{
+    plan: PlanId;
+    billingCycle: BillingCycle;
+  } | null>(null);
   const user = useAuthStore((s) => s.user);
-  const setPlan = useOrgStore((s) => s.setPlan);
-  const setBillingCycle = useOrgStore((s) => s.setBillingCycle);
-  const currentPlan = useOrgStore((s) => s.org.plan);
+  const org = useOrgStore((s) => s.org);
+  const commitBillingChange = useOrgStore((s) => s.commitBillingChange);
+  const hydrateOrgFromServer = useOrgStore((s) => s.hydrateOrgFromServer);
+
+  useEffect(() => {
+    if (user) {
+      void hydrateOrgFromServer();
+    }
+  }, [user, hydrateOrgFromServer]);
 
   const onSelect = (plan: Plan) => {
     if (plan.id === 'enterprise') {
@@ -37,9 +50,7 @@ export function PricingPage() {
       return;
     }
     if (user) {
-      setPlan(plan.id);
-      setBillingCycle(cycle);
-      navigate('/settings?tab=billing');
+      setCheckoutTarget({ plan: plan.id, billingCycle: cycle });
       return;
     }
     navigate(`/signup?plan=${plan.id}`);
@@ -92,7 +103,7 @@ export function PricingPage() {
               key={id}
               plan={PLANS[id]}
               cycle={cycle}
-              current={Boolean(user) && currentPlan === id}
+              current={Boolean(user) && org.plan === id && org.billingCycle === cycle}
               onSelect={onSelect}
             />
           ))}
@@ -164,6 +175,26 @@ export function PricingPage() {
         secondary={{ label: 'Book an enterprise call', to: '/contact?intent=enterprise' }}
         note="Free forever · no card · MIT licensed"
       />
+
+      {checkoutTarget && (
+        <CheckoutConfirmationModal
+          open={Boolean(checkoutTarget)}
+          onClose={() => setCheckoutTarget(null)}
+          currentPlan={org.plan}
+          currentBillingCycle={org.billingCycle}
+          currentPeriodEnd={org.currentPeriodEnd}
+          targetPlan={checkoutTarget.plan}
+          targetBillingCycle={checkoutTarget.billingCycle}
+          isSimulated={!getApiSessionToken()}
+          onConfirm={async (payload) => {
+            const res = await commitBillingChange(payload);
+            if (res.ok) {
+              navigate('/settings?tab=billing');
+            }
+            return res;
+          }}
+        />
+      )}
     </MarketingLayout>
   );
 }

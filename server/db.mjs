@@ -58,6 +58,7 @@ export function uid(prefix) {
 
 const nowIso = () => new Date().toISOString();
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString();
+const daysFromNow = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
 
 export const TEMPLATE_LIST = [
   {
@@ -160,6 +161,9 @@ export function createSeedState(options = {}) {
       slug: 'acme-labs',
       plan: 'team',
       billingCycle: 'annual',
+      currentPeriodEnd: daysFromNow(30),
+      pendingPlan: null,
+      pendingBillingCycle: null,
       seats: 25,
       region: env.REPOSTITCH_REGION || 'us-east-1',
       createdAt: daysAgo(210),
@@ -297,6 +301,7 @@ export function createSeedState(options = {}) {
       : [],
     contacts: [],
     webhooks: [],
+    invoices: [],
   };
 
   applyEnvAdminBootstrap(state, env);
@@ -388,6 +393,20 @@ export class RepoStitchDb {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1) {
+          if (!Array.isArray(parsed.invoices)) {
+            parsed.invoices = [];
+          }
+          if (parsed.org) {
+            if (!parsed.org.currentPeriodEnd) {
+              parsed.org.currentPeriodEnd = daysFromNow(parsed.org.billingCycle === 'annual' ? 365 : 30);
+            }
+            if (parsed.org.pendingPlan === undefined) {
+              parsed.org.pendingPlan = null;
+            }
+            if (parsed.org.pendingBillingCycle === undefined) {
+              parsed.org.pendingBillingCycle = null;
+            }
+          }
           if (applyEnvAdminBootstrap(parsed, env)) {
             this.data = parsed;
             this.#writeSync();

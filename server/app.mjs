@@ -1005,27 +1005,153 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'GET' && pathname === '/v1/org') {
     const denied = requireScope(auth, 'org:read');
     if (denied) return denied;
-    return apiJson(200, { data: db.data.org });
+    const invoices = Array.isArray(db.data.invoices) ? db.data.invoices : [];
+    return apiJson(200, { data: db.data.org, invoices });
   }
 
   if (upperMethod === 'PATCH' && pathname === '/v1/org') {
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
-    db.data.org = {
+
+    const SELF_SERVE_PLANS = new Set(['free', 'pro', 'team']);
+    const BILLING_CYCLES = new Set(['monthly', 'annual']);
+    const PLAN_RANK = { free: 0, pro: 1, team: 2, enterprise: 3 };
+    const PLAN_PRICING = {
+      free: { monthly: 0, annual: 0 },
+      pro: { monthly: 19, annual: 190 },
+      team: { monthly: 39, annual: 390 },
+    };
+    const COUPON_DISCOUNTS = {
+      LAUNCH10: 0.1,
+      SAVE20: 0.2,
+      STITCH25: 0.25,
+    };
+
+    const requestedPlan = jsonBody.plan !== undefined ? String(jsonBody.plan).trim().toLowerCase() : undefined;
+    const requestedCycle =
+      jsonBody.billingCycle !== undefined ? String(jsonBody.billingCycle).trim().toLowerCase() : undefined;
+    const cancelPendingDowngrade =
+      jsonBody.cancelPendingDowngrade === true || jsonBody.pendingPlan === null;
+
+    if (requestedPlan === 'enterprise' || String(jsonBody.pendingPlan || '').trim().toLowerCase() === 'enterprise') {
+      return apiError(
+        403,
+        'enterprise_contact_required',
+        'Enterprise plans require sales approval. Contact sales at /contact?intent=enterprise.'
+      );
+    }
+
+    if (requestedPlan !== undefined && !SELF_SERVE_PLANS.has(requestedPlan)) {
+      return apiError(422, 'validation_error', 'Invalid plan tier. Allowed self-serve plans: free, pro, team.');
+    }
+
+    if (requestedCycle !== undefined && !BILLING_CYCLES.has(requestedCycle)) {
+      return apiError(422, 'validation_error', 'Invalid billing cycle. Allowed values: monthly, annual.');
+    }
+
+    if (!Array.isArray(db.data.invoices)) {
+      db.data.invoices = [];
+    }
+
+    const currentPlan = db.data.org.plan || 'free';
+    const currentCycle = db.data.org.billingCycle || 'annual';
+    const currentPeriodEnd =
+      db.data.org.currentPeriodEnd ||
+      new Date(Date.now() + (currentCycle === 'annual' ? 365 : 30) * 86_400_000).toISOString();
+
+    const nextOrg = {
       ...db.data.org,
+      currentPeriodEnd,
+      pendingPlan: db.data.org.pendingPlan ?? null,
+      pendingBillingCycle: db.data.org.pendingBillingCycle ?? null,
       ...(jsonBody.name ? { name: String(jsonBody.name) } : {}),
       ...(jsonBody.slug ? { slug: slugify(jsonBody.slug) } : {}),
       ...(jsonBody.region ? { region: String(jsonBody.region) } : {}),
-      ...(jsonBody.plan ? { plan: jsonBody.plan } : {}),
-      ...(jsonBody.billingCycle ? { billingCycle: jsonBody.billingCycle } : {}),
     };
+
+    let auditAction = 'org.updated';
+    let auditTarget = nextOrg.slug;
+    let auditSeverity = 'info';
+    let createdInvoice = null;
+
+    if (cancelPendingDowngrade) {
+      nextOrg.pendingPlan = null;
+      nextOrg.pendingBillingCycle = null;
+      auditAction = 'billing.downgrade_canceled';
+      auditTarget = currentPlan;
+    }
+
+    const hasBillingChange = requestedPlan !== undefined || requestedCycle !== undefined;
+    if (hasBillingChange) {
+      const targetPlan = requestedPlan ?? currentPlan;
+      const targetCycle = requestedCycle ?? currentCycle;
+      const currentRank = PLAN_RANK[currentPlan] ?? 0;
+      const targetRank = PLAN_RANK[targetPlan] ?? 0;
+
+      if (targetRank < currentRank) {
+        // Schedule downgrade for end of current billing period; keep current entitlements active.
+        nextOrg.pendingPlan = targetPlan;
+        nextOrg.pendingBillingCycle = targetCycle;
+        auditAction = 'billing.downgrade_scheduled';
+        auditTarget = `${currentPlan} -> ${targetPlan} (${currentPeriodEnd.slice(0, 10)})`;
+        auditSeverity = 'warning';
+      } else if (targetPlan !== currentPlan || targetCycle !== currentCycle) {
+        // Immediate upgrade or billing cycle change.
+        nextOrg.plan = targetPlan;
+        nextOrg.billingCycle = targetCycle;
+        nextOrg.pendingPlan = null;
+        nextOrg.pendingBillingCycle = null;
+        nextOrg.currentPeriodEnd = new Date(
+          Date.now() + (targetCycle === 'annual' ? 365 : 30) * 86_400_000
+        ).toISOString();
+
+        const basePrice = PLAN_PRICING[targetPlan]?.[targetCycle] ?? 0;
+        const normalizedCoupon =
+          typeof jsonBody.couponCode === 'string' && jsonBody.couponCode.trim()
+            ? jsonBody.couponCode.trim().toUpperCase()
+            : undefined;
+        const discountRate = normalizedCoupon ? COUPON_DISCOUNTS[normalizedCoupon] ?? 0 : 0;
+        const finalPrice = Math.max(0, Number((basePrice * (1 - discountRate)).toFixed(2)));
+
+        const rawLast4 =
+          typeof jsonBody.paymentMethodLast4 === 'string' ? jsonBody.paymentMethodLast4.trim() : '';
+        const safeLast4 = /^\d{4}$/.test(rawLast4) ? rawLast4 : undefined;
+
+        if (basePrice > 0) {
+          const now = new Date();
+          const seq = String(db.data.invoices.length + 1).padStart(4, '0');
+          const suffix = crypto.randomBytes(2).toString('hex').toUpperCase();
+          createdInvoice = {
+            id: `INV-${now.getUTCFullYear()}-${seq}-${suffix}`,
+            date: now.toISOString().slice(0, 10),
+            amount: `$${finalPrice.toFixed(2)}`,
+            status: 'Paid',
+            plan: targetPlan,
+            billingCycle: targetCycle,
+            ...(normalizedCoupon && discountRate > 0 ? { couponCode: normalizedCoupon } : {}),
+            ...(safeLast4 ? { paymentMethodLast4: safeLast4 } : {}),
+          };
+          db.data.invoices.unshift(createdInvoice);
+        }
+
+        auditAction = targetPlan !== currentPlan ? 'billing.plan_changed' : 'billing.cycle_changed';
+        auditTarget = `${targetPlan} (${targetCycle})`;
+        auditSeverity = targetPlan !== currentPlan ? 'warning' : 'info';
+      }
+    }
+
+    db.data.org = nextOrg;
     db.appendAudit({
       actor: auth.actor,
-      action: 'org.updated',
-      target: db.data.org.slug,
-      severity: 'info',
+      action: auditAction,
+      target: auditTarget,
+      severity: auditSeverity,
     });
-    return apiJson(200, { data: db.data.org });
+    return apiJson(200, {
+      data: db.data.org,
+      invoices: db.data.invoices,
+      ...(createdInvoice ? { invoice: createdInvoice } : {}),
+    });
   }
 
   if (upperMethod === 'GET' && pathname === '/v1/org/members') {
