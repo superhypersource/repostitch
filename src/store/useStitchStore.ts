@@ -8,9 +8,11 @@ import type {
   PreviewMode,
   ProductBlueprint,
   ProductScreenBrief,
+  RefinementTurn,
   RepoAccent,
   RepoItem,
   RepoLibraryTab,
+  RuntimePreviewError,
   StitchHtmlVersion,
   SurfaceMode,
   SwarmStepEntry,
@@ -125,6 +127,35 @@ export interface CanvasSnapshot {
 }
 
 const MAX_CANVAS_HISTORY = 20;
+const MAX_REFINEMENT_HISTORY = 12;
+const MAX_RUNTIME_REPAIR_ATTEMPTS = 2;
+
+let activeAiAbortController: AbortController | null = null;
+
+function createEmptyRefinementHistory(): Record<SurfaceMode, RefinementTurn[]> {
+  return {
+    landing: [],
+    dashboard: [],
+    mobile: [],
+    onboarding: [],
+    pricing: [],
+  };
+}
+
+function startActiveAiRun(): AbortController {
+  if (activeAiAbortController) {
+    activeAiAbortController.abort('Superseded by new AI run');
+  }
+  const controller = new AbortController();
+  activeAiAbortController = controller;
+  return controller;
+}
+
+function finishActiveAiRun(controller: AbortController): void {
+  if (activeAiAbortController === controller) {
+    activeAiAbortController = null;
+  }
+}
 
 function createCanvasSnapshot(state: StitchState, label: string): CanvasSnapshot {
   return {
@@ -176,6 +207,9 @@ interface StitchState {
   designPresetId: DesignPresetId;
   htmlVersions: Record<SurfaceMode, StitchHtmlVersion[]>;
   activeHtmlVersionIndex: Record<SurfaceMode, number>;
+  refinementHistory: Record<SurfaceMode, RefinementTurn[]>;
+  lastRuntimeError: RuntimePreviewError | null;
+  runtimeRepairAttempts: Record<string, number>;
   isGeneratingDesign: boolean;
   productBlueprint: ProductBlueprint;
   externalContextUrls: ExternalContextUrl[];
@@ -233,6 +267,8 @@ interface StitchState {
   generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
   generateAllSelectedScreens: () => Promise<void>;
   refineDesign: (instruction: string) => Promise<void>;
+  cancelActiveAiRun: () => void;
+  handlePreviewRuntimeError: (error: RuntimePreviewError) => Promise<void>;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
   selectHtmlVersion: (index: number) => void;
   importReposFromSheet: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
@@ -692,6 +728,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   designPresetId: 'auto',
   htmlVersions: createEmptyHtmlVersions(),
   activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+  refinementHistory: createEmptyRefinementHistory(),
+  lastRuntimeError: null,
+  runtimeRepairAttempts: {},
   isGeneratingDesign: false,
   productBlueprint: createEmptyBlueprint('My AI Workspace Stitch'),
   externalContextUrls: [],
@@ -1591,10 +1630,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : `Gemini · ${DEFAULT_GEMINI_MODEL}`
       : 'local engine';
 
+    const controller = startActiveAiRun();
     set({ isSynthesizing: true, swarmSteps: [] });
     get().appendLog(
       'info',
-      `[swarm] Starting Scout → Architect → Inventor → Tom/Jerry Retaker (${modelDesc})...`
+      `[swarm] Starting Scout → Architect → Inventor → Bounded Retaker (${modelDesc})...`
     );
 
     try {
@@ -1609,6 +1649,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
+        signal: controller.signal,
         onSwarmStep: (entry) => {
           set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
           get().appendLog(
@@ -1623,6 +1664,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         productBlueprint: blueprint,
         swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
         isSynthesizing: false,
+        refinementHistory: createEmptyRefinementHistory(),
+        runtimeRepairAttempts: {},
         htmlVersions: buildInitialHtmlVersions(
           blueprint,
           targetRepos,
@@ -1640,13 +1683,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
+          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.stopReason ? ` · ${blueprint.stopReason}` : ''}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
         );
       }
     } catch (err) {
       set({ isSynthesizing: false });
       const msg = err instanceof Error ? err.message : 'Synthesis failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
     }
   },
 
@@ -1666,6 +1711,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : `Gemini · ${DEFAULT_GEMINI_MODEL}`
       : 'local generator';
 
+    const controller = startActiveAiRun();
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog(
       'info',
@@ -1684,6 +1730,14 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
+        signal: controller.signal,
+        onSwarmStep: (entry) => {
+          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+          get().appendLog(
+            entry.status === 'retake' ? 'warning' : 'info',
+            `[${entry.agentName}] ${entry.summary}`
+          );
+        },
       });
 
       set((prev) => {
@@ -1700,6 +1754,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           fallbackReason: result.fallbackReason,
           retakeCount: result.retakeCount ?? 0,
           retakeNotes: result.retakeNotes ?? [],
+          stopReason: result.stopReason,
+          iterationsRun: result.iterationsRun,
+          defectScore: result.defectScore,
+          swarmLog: result.swarmLog,
+          budgetWarning: result.budgetWarning,
           timestamp: nowTime(),
         };
         const updatedList = [...list, newEntry];
@@ -1724,13 +1783,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
+          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.stopReason ? ` · ${result.stopReason}` : ''}${result.retakeCount ? ` · ${result.retakeCount} retakes` : ''})`
         );
       }
     } catch (err) {
       set({ isGeneratingDesign: false });
       const msg = err instanceof Error ? err.message : 'Design generation failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
     }
   },
 
@@ -1773,6 +1834,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       openRouterModel: state.openRouterModel,
     };
 
+    const controller = startActiveAiRun();
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
 
@@ -1790,6 +1852,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           surface,
           presetId: latestState.designPresetId,
         });
+      const priorHistory = latestState.refinementHistory[surface] ?? [];
 
       const result = await refineStitchHtml({
         currentHtml,
@@ -1800,23 +1863,49 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         repos: targetRepos,
         geminiApiKey: latestState.geminiApiKey,
         llmConfig,
+        history: priorHistory,
+        signal: controller.signal,
+        onSwarmStep: (entry) => {
+          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+          get().appendLog(
+            entry.status === 'retake' ? 'warning' : 'info',
+            `[${entry.agentName}] ${entry.summary}`
+          );
+        },
       });
 
+      const turnTimestamp = nowTime();
       set((prev) => {
         const list = prev.htmlVersions[surface] ?? [];
         const nextVersionNum = list.length + 1;
+        const versionLabel = `v${nextVersionNum}`;
         const newEntry: StitchHtmlVersion = {
-          id: `v${nextVersionNum}-${surface}-${Date.now()}`,
-          versionLabel: `v${nextVersionNum}`,
+          id: `${versionLabel}-${surface}-${Date.now()}`,
+          versionLabel,
           html: result.html,
           prompt: trimmed,
           presetId: prev.designPresetId,
           source: result.source,
           modelId: result.modelId,
           fallbackReason: result.fallbackReason,
-          timestamp: nowTime(),
+          retakeCount: result.retakeCount ?? 0,
+          retakeNotes: result.retakeNotes ?? [],
+          stopReason: result.stopReason,
+          iterationsRun: result.iterationsRun,
+          defectScore: result.defectScore,
+          swarmLog: result.swarmLog,
+          budgetWarning: result.budgetWarning,
+          timestamp: turnTimestamp,
         };
         const updatedList = [...list, newEntry];
+        const prevTurns = prev.refinementHistory[surface] ?? [];
+        const newTurn: RefinementTurn = {
+          id: `turn-${surface}-${Date.now()}`,
+          instruction: trimmed,
+          summary: `${versionLabel} (${result.source}${result.stopReason ? ` · ${result.stopReason}` : ''})`,
+          timestamp: turnTimestamp,
+          versionLabel,
+        };
         return {
           isGeneratingDesign: false,
           htmlVersions: {
@@ -1827,21 +1916,195 @@ export const useStitchStore = create<StitchState>((set, get) => ({
             ...prev.activeHtmlVersionIndex,
             [surface]: updatedList.length - 1,
           },
+          refinementHistory: {
+            ...prev.refinementHistory,
+            [surface]: [...prevTurns, newTurn].slice(-MAX_REFINEMENT_HISTORY),
+          },
         };
       });
 
+      if (result.budgetWarning) {
+        get().appendLog('warning', `[refine-budget] ${result.budgetWarning}`);
+      }
       if (result.fallbackReason) {
         get().appendLog(
           'warning',
           `! LLM refinement failed (${result.fallbackReason}) — applied local refinement`
         );
       } else {
-        get().appendLog('success', `✓ Refined ${surface} UI → saved new version`);
+        get().appendLog(
+          'success',
+          `✓ Refined ${surface} UI → saved new version (${result.stopReason ?? 'passed'})`
+        );
       }
     } catch (err) {
       set({ isGeneratingDesign: false });
       const msg = err instanceof Error ? err.message : 'Refinement failed';
       get().appendLog('warning', `! ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
+    }
+  },
+
+  cancelActiveAiRun: () => {
+    if (activeAiAbortController) {
+      activeAiAbortController.abort('Cancelled by user');
+      activeAiAbortController = null;
+      set({ isGeneratingDesign: false, isSynthesizing: false });
+      get().appendLog('warning', '[swarm] Cancelled active AI refinement run');
+    }
+  },
+
+  handlePreviewRuntimeError: async (error) => {
+    const state = get();
+    const targetSurface = error.surface ?? state.surfaceMode;
+    const sourceLabel = error.source === 'webcontainer' ? 'WebContainer' : 'Preview Iframe';
+    const contextPrefix = error.componentTitle
+      ? `${error.componentTitle}${error.repoSlug ? ` (${error.repoSlug})` : ''}: `
+      : '';
+    const detailMessage = `${contextPrefix}${error.message}`;
+
+    const guardStep: SwarmStepEntry = {
+      id: `swarm-runtime-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      stage: 'retaker',
+      agentName: 'Runtime Guard',
+      status: 'retake',
+      surface: targetSurface,
+      summary: `${sourceLabel} runtime error captured: ${detailMessage}`,
+      findings: [detailMessage, ...(error.stack ? [error.stack.split('\n')[0]] : [])],
+      timestamp: error.timestamp || nowTime(),
+    };
+
+    set((prev) => ({
+      lastRuntimeError: error,
+      swarmSteps: [...prev.swarmSteps, guardStep],
+    }));
+    get().appendLog('error', `[runtime-error:${error.source}] ${detailMessage}`);
+
+    if (state.isGeneratingDesign || state.isSynthesizing) {
+      return;
+    }
+
+    const versions = state.htmlVersions[targetSurface] ?? [];
+    const activeIdx = state.activeHtmlVersionIndex[targetSurface] ?? versions.length - 1;
+    const activeVersion = versions[activeIdx];
+    const attemptKey = `${targetSurface}:${activeVersion?.id ?? 'initial'}`;
+    const priorAttempts = state.runtimeRepairAttempts[attemptKey] ?? 0;
+
+    if (priorAttempts >= MAX_RUNTIME_REPAIR_ATTEMPTS) {
+      get().appendLog(
+        'warning',
+        `[runtime-repair] Reached auto-repair cap (${MAX_RUNTIME_REPAIR_ATTEMPTS}) for ${targetSurface}; awaiting manual refinement.`
+      );
+      return;
+    }
+
+    set((prev) => ({
+      runtimeRepairAttempts: {
+        ...prev.runtimeRepairAttempts,
+        [attemptKey]: priorAttempts + 1,
+      },
+      isGeneratingDesign: true,
+    }));
+
+    const controller = startActiveAiRun();
+    get().appendLog(
+      'info',
+      `[runtime-repair] Running bounded auto-repair pass ${priorAttempts + 1}/${MAX_RUNTIME_REPAIR_ATTEMPTS} for ${targetSurface}...`
+    );
+
+    try {
+      await get().ensureWorkspaceInitialized();
+      const { buildLocalStitchHtml, refineStitchHtml } = await loadGenerativeUiEngine();
+      const latestState = get();
+      const latestVersions = latestState.htmlVersions[targetSurface] ?? [];
+      const latestIdx = latestState.activeHtmlVersionIndex[targetSurface] ?? latestVersions.length - 1;
+      const currentHtml =
+        latestVersions[latestIdx]?.html ??
+        buildLocalStitchHtml({
+          blueprint: latestState.productBlueprint,
+          repos: latestState.workspaceRepos,
+          surface: targetSurface,
+          presetId: latestState.designPresetId,
+        });
+
+      const connectedIds = new Set(latestState.connections.map((c) => c.source));
+      const connectedRepos = latestState.workspaceRepos.filter((r) => connectedIds.has(r.id));
+      const targetRepos = connectedRepos.length > 0 ? connectedRepos : latestState.workspaceRepos;
+      const llmConfig: LlmConfig = {
+        provider: latestState.llmProvider,
+        geminiApiKey: latestState.geminiApiKey,
+        openRouterApiKey: latestState.openRouterApiKey,
+        openRouterModel: latestState.openRouterModel,
+      };
+
+      const repairInstruction = `Fix the following live ${sourceLabel} runtime error without removing existing features:\nError: ${detailMessage}${
+        error.stack ? `\nStack:\n${error.stack.slice(0, 600)}` : ''
+      }\nEnsure all scripts guard against null DOM queries, undefined variables, and unhandled promise rejections.`;
+
+      const result = await refineStitchHtml({
+        currentHtml,
+        instruction: repairInstruction,
+        surface: targetSurface,
+        presetId: latestState.designPresetId,
+        blueprint: latestState.productBlueprint,
+        repos: targetRepos,
+        geminiApiKey: latestState.geminiApiKey,
+        llmConfig,
+        history: latestState.refinementHistory[targetSurface] ?? [],
+        signal: controller.signal,
+        maxIterations: 2,
+        onSwarmStep: (entry) => {
+          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+        },
+      });
+
+      set((prev) => {
+        const list = prev.htmlVersions[targetSurface] ?? [];
+        const nextVersionNum = list.length + 1;
+        const versionLabel = `v${nextVersionNum}`;
+        const repairedEntry: StitchHtmlVersion = {
+          id: `${versionLabel}-${targetSurface}-repair-${Date.now()}`,
+          versionLabel,
+          html: result.html,
+          prompt: `Auto-repair: ${error.message.slice(0, 80)}`,
+          presetId: prev.designPresetId,
+          source: result.source,
+          modelId: result.modelId,
+          fallbackReason: result.fallbackReason,
+          retakeCount: result.retakeCount ?? 0,
+          retakeNotes: result.retakeNotes ?? [],
+          stopReason: result.stopReason,
+          iterationsRun: result.iterationsRun,
+          defectScore: result.defectScore,
+          swarmLog: result.swarmLog,
+          timestamp: nowTime(),
+        };
+        const updatedList = [...list, repairedEntry];
+        return {
+          isGeneratingDesign: false,
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [targetSurface]: updatedList,
+          },
+          activeHtmlVersionIndex: {
+            ...prev.activeHtmlVersionIndex,
+            [targetSurface]: updatedList.length - 1,
+          },
+          previewRefreshKey: prev.previewRefreshKey + 1,
+        };
+      });
+
+      get().appendLog(
+        'success',
+        `✓ Auto-repaired ${targetSurface} after runtime error (${result.stopReason ?? 'passed'})`
+      );
+    } catch (err) {
+      set({ isGeneratingDesign: false });
+      const msg = err instanceof Error ? err.message : 'Runtime auto-repair failed';
+      get().appendLog('warning', `! [runtime-repair] ${msg}`);
+    } finally {
+      finishActiveAiRun(controller);
     }
   },
 
