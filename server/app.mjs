@@ -155,6 +155,25 @@ function publicUser(user) {
   };
 }
 
+const ROLE_SCOPES = {
+  owner: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  admin: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  member: ['projects:read', 'projects:write', 'stitch:run'],
+  viewer: ['projects:read'],
+};
+
+function parseAllowedOrigins(raw) {
+  if (Array.isArray(raw)) {
+    return new Set(raw.map((item) => String(item).trim()).filter((item) => item && item !== '*'));
+  }
+  return new Set(
+    String(raw || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item && item !== '*')
+  );
+}
+
 function resolveAuth(headers, db) {
   const rawAuth = headers?.authorization || headers?.Authorization || '';
   const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
@@ -176,17 +195,15 @@ function resolveAuth(headers, db) {
 
   const user = db.getSessionWithUser(token);
   if (!user) return null;
+  const member = db.getMemberByEmail(user.email);
+  if (!member || member.status !== 'active') return null;
+  const roleScopes = ROLE_SCOPES[member.role];
+  if (!roleScopes) return null;
   return {
     kind: 'session',
     actor: user.email,
-    scopes: new Set([
-      'projects:read',
-      'projects:write',
-      'stitch:run',
-      'org:read',
-      'org:write',
-      'audit:read',
-    ]),
+    role: member.role,
+    scopes: new Set(roleScopes),
     token,
     user: publicUser(user),
   };
@@ -211,10 +228,33 @@ function requireScope(auth, scope) {
   return null;
 }
 
-function generateStitchZipFiles(project, build) {
-  const title = project.name || 'RepoStitch App';
-  const repos = build.repos.length > 0 ? build.repos : project.repoSlugs || ['shadcn/ui'];
-  const preset = build.preset || project.presetId || 'framer';
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function serializeJsValue(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function generateStitchZipFiles(project, build) {
+  const title = String(project?.name ?? '') || 'RepoStitch App';
+  const repos =
+    Array.isArray(build?.repos) && build.repos.length > 0
+      ? build.repos.map((r) => String(r ?? ''))
+      : Array.isArray(project?.repoSlugs) && project.repoSlugs.length > 0
+        ? project.repoSlugs.map((r) => String(r ?? ''))
+        : ['shadcn/ui'];
+  const preset = String(build?.preset ?? project?.presetId ?? '') || 'framer';
+  const buildId = String(build?.id ?? '');
   const pkg = {
     name: slugify(title),
     private: true,
@@ -223,17 +263,20 @@ function generateStitchZipFiles(project, build) {
     scripts: { dev: 'vite', build: 'vite build' },
     dependencies: { react: '^18.3.1', 'react-dom': '^18.3.1' },
     devDependencies: { '@vitejs/plugin-react': '^4.3.4', vite: '^6.0.11' },
-    repostitch: { buildId: build.id, projectId: project.id, preset, repos },
+    repostitch: { buildId, projectId: project?.id, preset, repos },
   };
 
   const appCode = `import React from 'react';
 
 export default function App() {
-  const repos = ${JSON.stringify(repos)};
+  const title = ${serializeJsValue(title)};
+  const preset = ${serializeJsValue(preset)};
+  const buildId = ${serializeJsValue(buildId)};
+  const repos = ${serializeJsValue(repos)};
   return (
     <main style={{ minHeight: '100vh', background: '#09090B', color: '#FAFAFA', padding: '48px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-      <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>${title.replace(/`/g, '')}</h1>
-      <p style={{ color: '#A1A1AA', marginBottom: '24px' }}>Preset: ${preset} · Build ${build.id}</p>
+      <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>{title}</h1>
+      <p style={{ color: '#A1A1AA', marginBottom: '24px' }}>Preset: {preset} · Build {buildId}</p>
       <section style={{ display: 'grid', gap: '12px', maxWidth: '680px' }}>
         {repos.map((slug) => (
           <div key={slug} style={{ padding: '16px', border: '1px solid #27272A', borderRadius: '8px', background: '#18181B' }}>
@@ -255,7 +298,7 @@ export default function App() {
     },
     {
       path: 'index.html',
-      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${title}</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(title)}</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
     },
     {
       path: 'src/main.tsx',
@@ -265,7 +308,7 @@ export default function App() {
     { path: 'src/App.tsx', content: appCode },
     {
       path: 'README.md',
-      content: `# ${title}\n\nGenerated by RepoStitch (${build.id}) with preset \`${preset}\`.\n\nRepos:\n${repos.map((r) => `- ${r}`).join('\n')}\n`,
+      content: `# ${title}\n\nGenerated by RepoStitch (${buildId}) with preset \`${preset}\`.\n\nRepos:\n${repos.map((r) => `- ${r}`).join('\n')}\n`,
     },
   ];
 }
@@ -555,7 +598,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
 /**
  * Pure request dispatcher for the RepoStitch HTTP API (/api/v1/*).
  */
-export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db) {
+export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db, context = {}) {
   const parsedUrl = new URL(url, 'http://localhost');
   const pathname = parsedUrl.pathname.replace(/^\/api(?=\/v1)/, '');
   const upperMethod = String(method || 'GET').toUpperCase();
@@ -573,14 +616,29 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   // Health (public)
   if (upperMethod === 'GET' && pathname === '/v1/health') {
-    return apiJson(200, {
-      status: 'ok',
+    const draining =
+      typeof context?.isDraining === 'function'
+        ? Boolean(context.isDraining())
+        : Boolean(context?.draining);
+    const dbHealth =
+      typeof db?.checkWritable === 'function'
+        ? db.checkWritable()
+        : { ok: true, mode: db?.inMemory ? 'memory' : 'file' };
+    const ready = !draining && Boolean(dbHealth.ok);
+    const status = draining ? 'draining' : dbHealth.ok ? 'ok' : 'unhealthy';
+    const payload = {
+      status,
+      ready,
+      draining,
       service: 'repostitch-api',
       version: '1.0.0',
       storage: db.storageBackend ?? (db.inMemory ? 'sqlite-memory' : 'sqlite-wal'),
+      storage_writable: Boolean(dbHealth.ok),
+      ...(dbHealth.ok ? {} : { storage_error: dbHealth.error || 'Storage path is not writable.' }),
       uptime_s: Math.round((Date.now() - startedAt) / 1000),
       counts: db.getCounts(),
-    });
+    };
+    return apiJson(ready ? 200 : 503, payload, draining ? { Connection: 'close' } : {});
   }
 
   // Public templates
@@ -614,7 +672,6 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const name = String(jsonBody.name || '').trim();
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const password = String(jsonBody.password || '');
-    const plan = ['free', 'pro', 'team'].includes(jsonBody.plan) ? jsonBody.plan : 'free';
     if (!name) return apiError(422, 'validation_error', 'Please enter your name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return apiError(422, 'validation_error', 'Enter a valid email address.');
@@ -626,10 +683,16 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       name,
       email,
       passwordHash: hashPasswordScrypt(password),
-      plan,
     });
     if (result.conflict) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
+    }
+    if (result.inviteRequired) {
+      return apiError(
+        403,
+        'invite_required',
+        'An active workspace invitation is required to sign up.'
+      );
     }
     return apiJson(201, { token: result.token, user: publicUser(result.user) });
   }
@@ -641,7 +704,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (!user || !verifyPasswordScrypt(password, user.passwordHash)) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
     }
-    const token = db.loginSession({ user });
+    const member = db.getMemberByEmail(email);
+    if (!member || member.status !== 'active') {
+      return apiError(403, 'account_suspended', 'This workspace membership is not active.');
+    }
+    const token = db.loginSession({ user, memberId: member.id });
     return apiJson(200, { token, user: publicUser(user) });
   }
 
@@ -649,7 +716,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
-    return apiJson(200, { user: auth.user, kind: auth.kind });
+    return apiJson(200, {
+      user: auth.user,
+      kind: auth.kind,
+      ...(auth.role ? { role: auth.role } : {}),
+    });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/logout') {
@@ -838,8 +909,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       const decoded = decodePathParam(memberMatch[1]);
       if (decoded.error) return decoded.error;
       const updated = db.updateMember(decoded.value, {
-        role: jsonBody.role,
-        status: jsonBody.status,
+        role: ['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role)
+          ? jsonBody.role
+          : undefined,
+        status: ['active', 'invited', 'suspended'].includes(jsonBody.status)
+          ? jsonBody.status
+          : undefined,
       });
       if (!updated) return apiError(404, 'not_found', 'Member not found.');
       return apiJson(200, { data: updated });
@@ -949,21 +1024,35 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
  * Create a Node HTTP request listener serving both /api/v1/* and (optionally) built static files.
  */
 export function createRequestListener(options = {}) {
-  const db = options.db || new RepoStitchDb({ inMemory: options.inMemory, filePath: options.filePath });
+  const db =
+    options.db ||
+    new RepoStitchDb({
+      inMemory: options.inMemory,
+      filePath: options.filePath,
+      flushIntervalMs: options.flushIntervalMs,
+    });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
+  const getAllowedOrigins = () =>
+    parseAllowedOrigins(
+      options.allowedOrigins !== undefined
+        ? options.allowedOrigins
+        : process.env.REPOSTITCH_ALLOWED_ORIGINS
+    );
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
+  const isDraining = typeof options.isDraining === 'function' ? options.isDraining : () => false;
 
   return async (req, res) => {
     try {
       const reqUrl = req.url || '/';
-      const origin = req.headers.origin;
-      if (origin) {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+      const allowedOrigins = getAllowedOrigins();
+      res.setHeader('Vary', 'Origin');
+      if (origin && allowedOrigins.has(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       }
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
@@ -992,7 +1081,8 @@ export function createRequestListener(options = {}) {
         }
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
-          db
+          db,
+          { isDraining }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);

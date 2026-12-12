@@ -125,9 +125,10 @@ function safeJsonParse(raw, fallback) {
 }
 
 function resolvePaths(options = {}) {
+  const env = options.env || process.env;
   const configured =
     options.filePath ||
-    process.env.REPOSTITCH_DATA_FILE ||
+    env.REPOSTITCH_DATA_FILE ||
     path.resolve(process.cwd(), 'data', 'repostitch.db');
 
   let filePath = configured;
@@ -179,20 +180,70 @@ export const TEMPLATE_LIST = [
   },
 ];
 
-export function createSeedState() {
-  return {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isDemoSeedingEnabled(options = {}) {
+  const env = options.env || process.env;
+  if (typeof options.demoMode === 'boolean') {
+    return options.demoMode;
+  }
+  const demoFlag = String(env.REPOSTITCH_DEMO_MODE || '').trim().toLowerCase() === 'true';
+  if (demoFlag) return true;
+  const nodeEnv = String(env.NODE_ENV || '').trim().toLowerCase();
+  return nodeEnv !== 'production';
+}
+
+function applyEnvAdminBootstrap(state, env) {
+  if (!state || state.users.length > 0 || state.members.some((m) => m.role === 'owner')) {
+    return false;
+  }
+  const email = String(env?.REPOSTITCH_ADMIN_EMAIL || '').trim().toLowerCase();
+  const password = String(env?.REPOSTITCH_ADMIN_PASSWORD || '');
+  if (!EMAIL_REGEX.test(email) || password.length < 8) {
+    return false;
+  }
+  const name = String(env?.REPOSTITCH_ADMIN_NAME || '').trim() || email.split('@')[0] || 'Workspace Owner';
+  const createdAt = nowIso();
+  state.users.push({
+    id: uid('acct'),
+    name,
+    email,
+    passwordHash: hashPasswordScrypt(password),
+    provider: 'email',
+    plan: state.org.plan,
+    createdAt,
+  });
+  state.members.push({
+    id: uid('mem'),
+    name,
+    email,
+    role: 'owner',
+    status: 'active',
+    joinedAt: createdAt,
+    lastActiveAt: createdAt,
+  });
+  return true;
+}
+
+export function createSeedState(options = {}) {
+  const env = options.env || process.env;
+  const demoEnabled = isDemoSeedingEnabled(options);
+
+  const state = {
     version: 1,
-    users: [
-      {
-        id: 'acct_demo',
-        name: 'Demo Builder',
-        email: 'demo@repostitch.dev',
-        passwordHash: hashPasswordScrypt('demo1234'),
-        provider: 'email',
-        plan: 'team',
-        createdAt: daysAgo(120),
-      },
-    ],
+    users: demoEnabled
+      ? [
+          {
+            id: 'acct_demo',
+            name: 'Demo Builder',
+            email: 'demo@repostitch.dev',
+            passwordHash: hashPasswordScrypt('demo1234'),
+            provider: 'email',
+            plan: 'team',
+            createdAt: daysAgo(120),
+          },
+        ]
+      : [],
     sessions: {},
     org: {
       id: 'org_acme',
@@ -201,7 +252,7 @@ export function createSeedState() {
       plan: 'team',
       billingCycle: 'annual',
       seats: 25,
-      region: process.env.REPOSTITCH_REGION || 'us-east-1',
+      region: env.REPOSTITCH_REGION || 'us-east-1',
       createdAt: daysAgo(210),
       sso: {
         enabled: false,
@@ -215,121 +266,132 @@ export function createSeedState() {
         endpoint: '/api/v1/scim/v2',
       },
     },
-    members: [
-      {
-        id: 'mem_1',
-        name: 'Demo Builder',
-        email: 'demo@repostitch.dev',
-        role: 'owner',
-        status: 'active',
-        joinedAt: daysAgo(210),
-        lastActiveAt: nowIso(),
-      },
-      {
-        id: 'mem_2',
-        name: 'Maya Chen',
-        email: 'maya@acme.dev',
-        role: 'admin',
-        status: 'active',
-        joinedAt: daysAgo(140),
-        lastActiveAt: daysAgo(0.2),
-      },
-      {
-        id: 'mem_3',
-        name: 'Sofia Ramos',
-        email: 'sofia@acme.dev',
-        role: 'member',
-        status: 'active',
-        joinedAt: daysAgo(96),
-        lastActiveAt: daysAgo(1),
-      },
-    ],
-    projects: [
-      {
-        id: 'proj_1',
-        name: 'AI Agent Studio',
-        slug: 'ai-agent-studio',
-        description: 'Streaming chat, tool calls and a visual canvas stitched from 3 repos.',
-        repos: 3,
-        repoSlugs: ['shadcn/ui', 'open-webui', 'excalidraw'],
-        presetId: 'framer',
-        status: 'live',
-        hue: 258,
-        updatedAt: daysAgo(0.3),
-        createdAt: daysAgo(52),
-      },
-      {
-        id: 'proj_2',
-        name: 'Billing Portal',
-        slug: 'billing-portal',
-        description: 'Customer-facing billing portal with role-based access and invoices.',
-        repos: 2,
-        repoSlugs: ['shadcn/ui', 'better-auth'],
-        presetId: 'webflow',
-        status: 'live',
-        hue: 189,
-        updatedAt: daysAgo(2),
-        createdAt: daysAgo(30),
-      },
-      {
-        id: 'proj_3',
-        name: 'Docs Playground',
-        slug: 'docs-playground',
-        description: 'MDX documentation with an interactive component playground.',
-        repos: 2,
-        repoSlugs: ['radix-ui', 'fumadocs'],
-        presetId: 'obsidian',
-        status: 'draft',
-        hue: 142,
-        updatedAt: daysAgo(6),
-        createdAt: daysAgo(14),
-      },
-    ],
+    members: demoEnabled
+      ? [
+          {
+            id: 'mem_1',
+            name: 'Demo Builder',
+            email: 'demo@repostitch.dev',
+            role: 'owner',
+            status: 'active',
+            joinedAt: daysAgo(210),
+            lastActiveAt: nowIso(),
+          },
+          {
+            id: 'mem_2',
+            name: 'Maya Chen',
+            email: 'maya@acme.dev',
+            role: 'admin',
+            status: 'active',
+            joinedAt: daysAgo(140),
+            lastActiveAt: daysAgo(0.2),
+          },
+          {
+            id: 'mem_3',
+            name: 'Sofia Ramos',
+            email: 'sofia@acme.dev',
+            role: 'member',
+            status: 'active',
+            joinedAt: daysAgo(96),
+            lastActiveAt: daysAgo(1),
+          },
+        ]
+      : [],
+    projects: demoEnabled
+      ? [
+          {
+            id: 'proj_1',
+            name: 'AI Agent Studio',
+            slug: 'ai-agent-studio',
+            description: 'Streaming chat, tool calls and a visual canvas stitched from 3 repos.',
+            repos: 3,
+            repoSlugs: ['shadcn/ui', 'open-webui', 'excalidraw'],
+            presetId: 'framer',
+            status: 'live',
+            hue: 258,
+            updatedAt: daysAgo(0.3),
+            createdAt: daysAgo(52),
+          },
+          {
+            id: 'proj_2',
+            name: 'Billing Portal',
+            slug: 'billing-portal',
+            description: 'Customer-facing billing portal with role-based access and invoices.',
+            repos: 2,
+            repoSlugs: ['shadcn/ui', 'better-auth'],
+            presetId: 'webflow',
+            status: 'live',
+            hue: 189,
+            updatedAt: daysAgo(2),
+            createdAt: daysAgo(30),
+          },
+          {
+            id: 'proj_3',
+            name: 'Docs Playground',
+            slug: 'docs-playground',
+            description: 'MDX documentation with an interactive component playground.',
+            repos: 2,
+            repoSlugs: ['radix-ui', 'fumadocs'],
+            presetId: 'obsidian',
+            status: 'draft',
+            hue: 142,
+            updatedAt: daysAgo(6),
+            createdAt: daysAgo(14),
+          },
+        ]
+      : [],
     builds: [],
-    apiKeys: [
-      {
-        id: 'key_1',
-        name: 'CI / GitHub Actions',
-        prefix: 'rsk_live_7f2a',
-        tokenHash: getDemoCiTokenHash(),
-        scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
-        createdAt: daysAgo(40),
-        lastUsedAt: daysAgo(0.5),
-        revoked: false,
-      },
-    ],
-    audit: [
-      {
-        id: 'aud_1',
-        actor: 'maya@acme.dev',
-        action: 'project.created',
-        target: 'billing-portal',
-        ip: '203.0.113.24',
-        severity: 'info',
-        at: daysAgo(2),
-      },
-      {
-        id: 'aud_2',
-        actor: 'demo@repostitch.dev',
-        action: 'apikey.created',
-        target: 'CI / GitHub Actions',
-        ip: '198.51.100.7',
-        severity: 'info',
-        at: daysAgo(0.5),
-      },
-      {
-        id: 'aud_3',
-        actor: 'system',
-        action: 'stitch.completed',
-        target: 'ai-agent-studio',
-        ip: '10.0.0.12',
-        severity: 'info',
-        at: daysAgo(0.3),
-      },
-    ],
+    apiKeys: demoEnabled
+      ? [
+          {
+            id: 'key_1',
+            name: 'CI / GitHub Actions',
+            prefix: 'rsk_live_7f2a',
+            tokenHash: getDemoCiTokenHash(),
+            scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
+            createdAt: daysAgo(40),
+            lastUsedAt: daysAgo(0.5),
+            revoked: false,
+          },
+        ]
+      : [],
+    audit: demoEnabled
+      ? [
+          {
+            id: 'aud_1',
+            actor: 'maya@acme.dev',
+            action: 'project.created',
+            target: 'billing-portal',
+            ip: '203.0.113.24',
+            severity: 'info',
+            at: daysAgo(2),
+          },
+          {
+            id: 'aud_2',
+            actor: 'demo@repostitch.dev',
+            action: 'apikey.created',
+            target: 'CI / GitHub Actions',
+            ip: '198.51.100.7',
+            severity: 'info',
+            at: daysAgo(0.5),
+          },
+          {
+            id: 'aud_3',
+            actor: 'system',
+            action: 'stitch.completed',
+            target: 'ai-agent-studio',
+            ip: '10.0.0.12',
+            severity: 'info',
+            at: daysAgo(0.3),
+          },
+        ]
+      : [],
     contacts: [],
     webhooks: [],
   };
+
+  applyEnvAdminBootstrap(state, env);
+  return state;
 }
 
 const SCHEMA_SQL = `
@@ -629,6 +691,10 @@ export class RepoStitchDb {
 
   constructor(options = {}) {
     this.inMemory = Boolean(options.inMemory);
+    this.seedOptions = {
+      env: options.env,
+      demoMode: options.demoMode,
+    };
     this.migratedFromLegacyJson = false;
     this.legacyBackupPath = null;
 
@@ -669,6 +735,34 @@ export class RepoStitchDb {
   getJournalMode() {
     const row = this.#db.prepare('PRAGMA journal_mode').get();
     return row ? String(Object.values(row)[0]).toLowerCase() : '';
+  }
+
+  checkWritable() {
+    if (this.inMemory) {
+      return { ok: true, mode: 'memory' };
+    }
+    const dir = path.dirname(this.filePath);
+    try {
+      const stat = fs.statSync(dir);
+      if (!stat.isDirectory()) {
+        return { ok: false, mode: 'file', error: `Storage parent path is not a directory: ${dir}` };
+      }
+      fs.accessSync(dir, fs.constants.W_OK);
+      if (fs.existsSync(this.filePath)) {
+        fs.accessSync(this.filePath, fs.constants.W_OK);
+      }
+      return { ok: true, mode: 'file' };
+    } catch (err) {
+      return {
+        ok: false,
+        mode: 'file',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  flush() {
+    // SQLite WAL persists every transaction directly; no deferred buffer to flush.
   }
 
   close() {
@@ -713,6 +807,8 @@ export class RepoStitchDb {
       countBuilds: db.prepare('SELECT COUNT(*) AS count FROM builds'),
       countMembers: db.prepare('SELECT COUNT(*) AS count FROM members'),
       countAudit: db.prepare('SELECT COUNT(*) AS count FROM audit_entries'),
+      countUsers: db.prepare('SELECT COUNT(*) AS count FROM users'),
+      countOwnerMembers: db.prepare("SELECT COUNT(*) AS count FROM members WHERE role = 'owner'"),
 
       // Users
       insertUser: db.prepare(
@@ -753,6 +849,10 @@ export class RepoStitchDb {
       getMemberById: db.prepare('SELECT * FROM members WHERE id = ?'),
       getMemberByEmail: db.prepare('SELECT * FROM members WHERE email = ?'),
       updateMember: db.prepare('UPDATE members SET role = ?, status = ? WHERE id = ?'),
+      activateInvitedMember: db.prepare(
+        "UPDATE members SET name = ?, status = 'active', last_active_at = ? WHERE id = ?"
+      ),
+      touchMemberLastActive: db.prepare('UPDATE members SET last_active_at = ? WHERE id = ?'),
       deleteMember: db.prepare('DELETE FROM members WHERE id = ?'),
       listMembersFirst: db.prepare('SELECT * FROM members ORDER BY seq ASC LIMIT ?'),
       listMembersAfter: db.prepare('SELECT * FROM members WHERE seq > ? ORDER BY seq ASC LIMIT ?'),
@@ -847,7 +947,9 @@ export class RepoStitchDb {
   }
 
   #initialize() {
+    const env = this.seedOptions.env || process.env;
     if (this.#stmts.getMeta.get('initialized')?.value === '1') {
+      this.#applyEnvAdminBootstrapIfNeeded(env);
       return;
     }
 
@@ -857,6 +959,7 @@ export class RepoStitchDb {
         const raw = fs.readFileSync(this.legacyJsonPath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1) {
+          applyEnvAdminBootstrap(parsed, env);
           legacyParsed = parsed;
         }
       } catch {
@@ -875,7 +978,7 @@ export class RepoStitchDb {
         this.#stmts.setMeta.run('migrated_from_json_at', nowIso());
         return true;
       }
-      this.#importState(createSeedState());
+      this.#importState(createSeedState(this.seedOptions));
       this.#stmts.setMeta.run('schema_version', '1');
       this.#stmts.setMeta.run('initialized', '1');
       return false;
@@ -897,8 +1000,46 @@ export class RepoStitchDb {
     }
   }
 
+  #applyEnvAdminBootstrapIfNeeded(env) {
+    const email = String(env?.REPOSTITCH_ADMIN_EMAIL || '').trim().toLowerCase();
+    const password = String(env?.REPOSTITCH_ADMIN_PASSWORD || '');
+    if (!EMAIL_REGEX.test(email) || password.length < 8) {
+      return false;
+    }
+    return this.transaction(() => {
+      const userCount = Number(this.#stmts.countUsers.get().count);
+      const ownerCount = Number(this.#stmts.countOwnerMembers.get().count);
+      if (userCount > 0 || ownerCount > 0) {
+        return false;
+      }
+      const org = this.getOrg();
+      const name =
+        String(env?.REPOSTITCH_ADMIN_NAME || '').trim() || email.split('@')[0] || 'Workspace Owner';
+      const createdAt = nowIso();
+      this.#stmts.insertUser.run(
+        uid('acct'),
+        name,
+        email,
+        hashPasswordScrypt(password),
+        'email',
+        org?.plan || 'team',
+        createdAt
+      );
+      this.#stmts.insertMember.run(
+        uid('mem'),
+        name,
+        email,
+        'owner',
+        'active',
+        createdAt,
+        createdAt
+      );
+      return true;
+    });
+  }
+
   #importState(state) {
-    const seedFallback = createSeedState();
+    const seedFallback = createSeedState(this.seedOptions);
 
     // Users
     const users = Array.isArray(state.users) ? state.users : [];
@@ -1131,22 +1272,39 @@ export class RepoStitchDb {
     this.#stmts.deleteSession.run(tokenHash);
   }
 
-  signupUser({ name, email, passwordHash, plan = 'free', ip = '127.0.0.1' }) {
+  signupUser({ name, email, passwordHash, ip = '127.0.0.1' }) {
     const normalizedEmail = String(email).trim().toLowerCase();
     const createdAt = nowIso();
-    const user = {
-      id: uid('acct'),
-      name,
-      email: normalizedEmail,
-      passwordHash,
-      provider: 'email',
-      plan,
-      createdAt,
-    };
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
 
     try {
       return this.transaction(() => {
+        if (this.#stmts.getUserByEmail.get(normalizedEmail)) {
+          return { conflict: true, inviteRequired: false, token: null, user: null };
+        }
+
+        const isBootstrap =
+          Number(this.#stmts.countUsers.get().count) === 0 &&
+          Number(this.#stmts.countOwnerMembers.get().count) === 0;
+        const invitation = isBootstrap
+          ? null
+          : mapMemberRow(this.#stmts.getMemberByEmail.get(normalizedEmail));
+
+        if (!isBootstrap && (!invitation || invitation.status !== 'invited')) {
+          return { conflict: false, inviteRequired: true, token: null, user: null };
+        }
+
+        const org = this.getOrg();
+        const user = {
+          id: uid('acct'),
+          name,
+          email: normalizedEmail,
+          passwordHash,
+          provider: 'email',
+          plan: org?.plan || 'team',
+          createdAt,
+        };
+
         this.#stmts.insertUser.run(
           user.id,
           user.name,
@@ -1156,32 +1314,47 @@ export class RepoStitchDb {
           user.plan,
           user.createdAt
         );
-        this.#stmts.insertSession.run(hashToken(token), user.id, createdAt);
-        if (plan !== 'free') {
-          this.#stmts.updateOrgPlan.run(plan);
+
+        if (isBootstrap) {
+          this.#stmts.insertMember.run(
+            uid('mem'),
+            name,
+            normalizedEmail,
+            'owner',
+            'active',
+            createdAt,
+            createdAt
+          );
+        } else if (invitation) {
+          this.#stmts.activateInvitedMember.run(name || invitation.name, createdAt, invitation.id);
         }
+
+        this.#stmts.insertSession.run(hashToken(token), user.id, createdAt);
         this.appendAudit({
           actor: normalizedEmail,
-          action: 'user.signed_up',
+          action: isBootstrap ? 'owner.bootstrapped' : 'user.signed_up',
           target: normalizedEmail,
           ip,
           severity: 'info',
         });
-        return { conflict: false, token, user };
+        return { conflict: false, inviteRequired: false, token, user };
       });
     } catch (err) {
       if (isUniqueConstraintError(err)) {
-        return { conflict: true, token: null, user: null };
+        return { conflict: true, inviteRequired: false, token: null, user: null };
       }
       throw err;
     }
   }
 
-  loginSession({ user, ip = '127.0.0.1' }) {
+  loginSession({ user, memberId = null, ip = '127.0.0.1' }) {
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
     const createdAt = nowIso();
     this.transaction(() => {
       this.#stmts.insertSession.run(hashToken(token), user.id, createdAt);
+      if (memberId) {
+        this.#stmts.touchMemberLastActive.run(createdAt, memberId);
+      }
       this.appendAudit({
         actor: user.email,
         action: 'user.signed_in',
@@ -1258,6 +1431,12 @@ export class RepoStitchDb {
 
   getMemberById(id) {
     return mapMemberRow(this.#stmts.getMemberById.get(id));
+  }
+
+  getMemberByEmail(email) {
+    return mapMemberRow(
+      this.#stmts.getMemberByEmail.get(String(email || '').trim().toLowerCase())
+    );
   }
 
   createMember({ name, email, role = 'member', status = 'invited' }, { actor = 'system', ip = '127.0.0.1' } = {}) {

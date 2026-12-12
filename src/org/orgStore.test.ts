@@ -18,7 +18,12 @@ vi.stubGlobal('localStorage', localStorageStub);
 // global must exist as well as `localStorage`.
 vi.stubGlobal('window', { localStorage: localStorageStub });
 
-const { useOrgStore } = await import('./orgStore');
+const {
+  buildInvoicesForPlan,
+  DEFAULT_AI_CREDITS_USED,
+  getPeakReposPerProject,
+  useOrgStore,
+} = await import('./orgStore');
 const baseline = useOrgStore.getState();
 
 beforeEach(() => {
@@ -195,5 +200,75 @@ describe('plan changes', () => {
       useOrgStore.getState().appendAudit({ actor: 'test', action: 'noise', target: String(i), severity: 'info' });
     }
     expect(useOrgStore.getState().audit).toHaveLength(200);
+  });
+});
+
+describe('billing usage and plan-aware invoices', () => {
+  it('seeds aiCreditsUsed and derives consistent annual team invoices', () => {
+    const s = useOrgStore.getState();
+    expect(s.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
+    expect(s.invoices).toHaveLength(2);
+    expect(s.invoices.every((inv) => inv.amount === '$390.00')).toBe(true);
+    expect(s.invoices.every((inv) => inv.plan === 'team' && inv.billingCycle === 'annual')).toBe(true);
+  });
+
+  it('updates invoices consistently when toggling billing cycle and switching plans', () => {
+    useOrgStore.getState().setBillingCycle('monthly');
+    let invoices = useOrgStore.getState().invoices;
+    expect(invoices).toHaveLength(3);
+    expect(invoices.every((inv) => inv.amount === '$39.00')).toBe(true);
+
+    useOrgStore.getState().setPlan('pro');
+    invoices = useOrgStore.getState().invoices;
+    expect(invoices).toHaveLength(3);
+    expect(invoices.every((inv) => inv.amount === '$19.00')).toBe(true);
+
+    useOrgStore.getState().setBillingCycle('annual');
+    invoices = useOrgStore.getState().invoices;
+    expect(invoices).toHaveLength(2);
+    expect(invoices.every((inv) => inv.amount === '$190.00')).toBe(true);
+
+    useOrgStore.getState().setPlan('free');
+    expect(useOrgStore.getState().invoices).toEqual([]);
+
+    useOrgStore.getState().setPlan('enterprise');
+    expect(useOrgStore.getState().invoices).toEqual([]);
+  });
+
+  it('computes peak repos per project from stored projects', () => {
+    expect(getPeakReposPerProject([])).toBe(0);
+    expect(getPeakReposPerProject(useOrgStore.getState().projects)).toBe(3);
+
+    useOrgStore.getState().addProject({
+      name: 'Mega Stitch',
+      description: 'Five repos combined',
+      repoSlugs: ['a/1', 'a/2', 'a/3', 'a/4', 'a/5'],
+    });
+    expect(getPeakReposPerProject(useOrgStore.getState().projects)).toBe(5);
+  });
+
+  it('migrates legacy persisted storage without aiCreditsUsed or invoices cleanly', async () => {
+    const legacyState = {
+      state: {
+        org: {
+          ...baseline.org,
+          plan: 'pro',
+          billingCycle: 'monthly',
+        },
+        members: baseline.members,
+        apiKeys: baseline.apiKeys,
+        projects: baseline.projects,
+        audit: baseline.audit,
+      },
+      version: 0,
+    };
+    localStorageStub.setItem('repostitch.org.v1', JSON.stringify(legacyState));
+    await useOrgStore.persist.rehydrate();
+
+    const migrated = useOrgStore.getState();
+    expect(migrated.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
+    expect(migrated.org.plan).toBe('pro');
+    expect(migrated.org.billingCycle).toBe('monthly');
+    expect(migrated.invoices).toEqual(buildInvoicesForPlan('pro', 'monthly'));
   });
 });
