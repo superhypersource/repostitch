@@ -51,6 +51,19 @@ function loadProductSynthesizerModule() {
   return productSynthesizerModulePromise;
 }
 
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildExportIndexHtml(productName: unknown): string {
+  return `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(productName)}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`;
+}
+
 export function ExportShareModal() {
   const {
     isExportModalOpen,
@@ -312,7 +325,7 @@ export function ExportShareModal() {
       },
       {
         path: 'index.html',
-        content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${productBlueprint.productName}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+        content: buildExportIndexHtml(productBlueprint.productName),
       },
       { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
       {

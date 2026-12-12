@@ -97,11 +97,11 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
       <Link
         to={item.to}
         aria-current={isActive ? 'page' : undefined}
-        className={`flex items-center gap-2.5 px-3 py-2 rounded text-label-md transition-colors ${
+        className={`flex items-center gap-2.5 px-3 rounded text-label-md transition-colors ${
           isActive
             ? 'bg-surface-elevated text-on-surface border border-outline-strong'
             : 'text-on-surface-muted hover:text-on-surface hover:bg-surface border border-transparent'
-        } ${compact ? 'shrink-0' : ''}`}
+        } ${compact ? 'py-2 shrink-0' : 'py-1.5'}`}
       >
         <Icon name={item.icon} className="w-4 h-4 shrink-0" strokeWidth={1.6} />
         <span className="whitespace-nowrap">{item.label}</span>
@@ -115,60 +115,70 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
       <SiteHeader />
       <div className="mx-auto w-full max-w-[1440px] px-gutter-md lg:px-gutter-lg flex gap-6">
         {/* Sidebar */}
-        <aside className="hidden lg:flex flex-col w-60 shrink-0 py-6 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto">
-          <nav aria-label="Workspace" className="flex flex-col gap-1">
-            <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
-              Workspace
-            </span>
-            {WORKSPACE_NAV.map((item) => (
-              <NavLink key={item.key} item={item} />
-            ))}
-          </nav>
+        <aside className="hidden lg:flex flex-col w-60 shrink-0 sticky top-[65px] h-[calc(100vh-65px)] overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1">
+            <nav aria-label="Workspace" className="flex flex-col gap-0.5">
+              <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                Workspace
+              </span>
+              {WORKSPACE_NAV.map((item) => (
+                <NavLink key={item.key} item={item} />
+              ))}
+            </nav>
 
-          <nav aria-label="Organization" className="flex flex-col gap-1 mt-6">
-            <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
-              Organization
-            </span>
-            {ORG_NAV.map((item) => (
-              <NavLink key={item.key} item={item} />
-            ))}
-          </nav>
+            <nav aria-label="Organization" className="flex flex-col gap-0.5 mt-4">
+              <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                Organization
+              </span>
+              {ORG_NAV.map((item) => (
+                <NavLink key={item.key} item={item} />
+              ))}
+            </nav>
 
-          <nav aria-label="Resources" className="flex flex-col gap-1 mt-6">
-            <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
-              Resources
-            </span>
-            <Link to="/docs" className="flex items-center gap-2.5 px-3 py-2 rounded text-label-md text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors">
-              <Icon name="book" strokeWidth={1.6} /> Docs
-            </Link>
-            <Link to="/design" className="flex items-center gap-2.5 px-3 py-2 rounded text-label-md text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors">
-              <Icon name="layers" strokeWidth={1.6} /> Design system
-            </Link>
-          </nav>
-
-          <div className="mt-6 rounded-md border border-outline bg-surface/70 p-3 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-md text-on-surface">{plan} plan</span>
-              <Badge variant="soft" tone={org.plan === 'enterprise' ? 'primary' : 'secondary'}>
-                {org.billingCycle}
-              </Badge>
-            </div>
-            <UsageBar label="Seats" used={seatsUsed} limit={seatLimit} />
-            <UsageBar label="Projects" used={projects.length} limit={projectLimit} />
-            {canUpgrade && (
-              <Button variant="primary" size="sm" fullWidth onClick={() => navigate('/pricing')}>
-                Upgrade
-              </Button>
-            )}
+            <nav aria-label="Resources" className="flex flex-col gap-0.5 mt-4">
+              <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                Resources
+              </span>
+              <Link
+                to="/docs"
+                className="flex items-center gap-2.5 px-3 py-1.5 rounded text-label-md text-on-surface-muted hover:text-on-surface hover:bg-surface border border-transparent transition-colors"
+              >
+                <Icon name="book" strokeWidth={1.6} /> Docs
+              </Link>
+              <Link
+                to="/design"
+                className="flex items-center gap-2.5 px-3 py-1.5 rounded text-label-md text-on-surface-muted hover:text-on-surface hover:bg-surface border border-transparent transition-colors"
+              >
+                <Icon name="layers" strokeWidth={1.6} /> Design system
+              </Link>
+            </nav>
           </div>
 
-          <div className="mt-auto pt-6 flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
-              {user?.name?.slice(0, 1).toUpperCase() ?? 'U'}
-            </span>
-            <div className="min-w-0">
-              <div className="font-label text-label-md text-on-surface truncate">{user?.name}</div>
-              <Mono className="text-[10px] truncate block">{user?.email}</Mono>
+          <div className="shrink-0 border-t border-outline/80 pt-3 pb-4 flex flex-col gap-3 bg-background">
+            <div className="rounded-md border border-outline bg-surface/70 p-2.5 flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="font-label text-label-md text-on-surface">{plan} plan</span>
+                <Badge variant="soft" tone={org.plan === 'enterprise' ? 'primary' : 'secondary'}>
+                  {org.billingCycle}
+                </Badge>
+              </div>
+              <UsageBar label="Seats" used={seatsUsed} limit={seatLimit} />
+              <UsageBar label="Projects" used={projects.length} limit={projectLimit} />
+              {canUpgrade && (
+                <Button variant="primary" size="sm" fullWidth onClick={() => navigate('/pricing')}>
+                  Upgrade
+                </Button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 min-w-0 px-0.5">
+              <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
+                {user?.name?.slice(0, 1).toUpperCase() ?? 'U'}
+              </span>
+              <div className="min-w-0">
+                <div className="font-label text-label-md text-on-surface truncate">{user?.name}</div>
+                <Mono className="text-[10px] truncate block">{user?.email}</Mono>
+              </div>
             </div>
           </div>
         </aside>
