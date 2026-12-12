@@ -69,12 +69,14 @@ export const DEFAULT_TOKEN_BUDGET = 36_000;
 const PLACEHOLDER_REGEX =
   /\b(lorem ipsum|dolor sit amet|consectetur adipiscing|placeholder text|insert .* here|todo:)\b/i;
 
+const FORBIDDEN_CDN_HOSTS = [
+  'cdn.tailwindcss.com',
+  'unpkg.com',
+  'cdn.jsdelivr.net',
+  'cdnjs.cloudflare.com',
+] as const;
+
 const EXTERNAL_CDN_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: 'cdn.tailwindcss.com', regex: /https?:\/\/cdn\.tailwindcss\.com/i },
-  { label: 'unpkg.com', regex: /https?:\/\/unpkg\.com/i },
-  { label: 'cdn.jsdelivr.net', regex: /https?:\/\/cdn\.jsdelivr\.net/i },
-  { label: 'cdnjs.cloudflare.com', regex: /https?:\/\/cdnjs\.cloudflare\.com/i },
-  { label: 'bootstrapcdn', regex: /https?:\/\/[^"'\s)]*bootstrapcdn\.com/i },
   {
     label: 'external <script src>',
     regex: /<script\b[^>]*\bsrc\s*=\s*["']https?:\/\/[^"']+["']/i,
@@ -94,6 +96,147 @@ const EXTERNAL_CDN_PATTERNS: Array<{ label: string; regex: RegExp }> = [
     regex: /@import\s+(?:url\()?["']?https?:\/\//i,
   },
 ];
+
+interface HtmlTagRange {
+  start: number;
+  end: number;
+  openTag: string;
+}
+
+function findHtmlTagRanges(html: string, tagName: string): HtmlTagRange[] {
+  const ranges: HtmlTagRange[] = [];
+  const lower = html.toLowerCase();
+  const openNeedle = `<${tagName.toLowerCase()}`;
+  const closeNeedle = `</${tagName.toLowerCase()}`;
+  let cursor = 0;
+
+  while (cursor < lower.length) {
+    const start = lower.indexOf(openNeedle, cursor);
+    if (start === -1) break;
+
+    const afterOpen = lower[start + openNeedle.length];
+    if (
+      afterOpen !== undefined &&
+      afterOpen !== '>' &&
+      afterOpen !== '/' &&
+      !/\s/.test(afterOpen)
+    ) {
+      cursor = start + openNeedle.length;
+      continue;
+    }
+
+    const openTagEnd = html.indexOf('>', start + openNeedle.length);
+    if (openTagEnd === -1) break;
+
+    let closeSearchFrom = openTagEnd + 1;
+    let closeEnd = -1;
+    while (closeSearchFrom < lower.length) {
+      const closeStart = lower.indexOf(closeNeedle, closeSearchFrom);
+      if (closeStart === -1) break;
+      const afterClose = lower[closeStart + closeNeedle.length];
+      if (afterClose !== undefined && afterClose !== '>' && !/\s/.test(afterClose)) {
+        closeSearchFrom = closeStart + closeNeedle.length;
+        continue;
+      }
+      const gtIndex = html.indexOf('>', closeStart + closeNeedle.length);
+      if (gtIndex !== -1) {
+        closeEnd = gtIndex + 1;
+      }
+      break;
+    }
+
+    if (closeEnd === -1) break;
+
+    ranges.push({
+      start,
+      end: closeEnd,
+      openTag: html.slice(start, openTagEnd + 1),
+    });
+    cursor = closeEnd;
+  }
+
+  return ranges;
+}
+
+export function extractHtmlTagBlocks(html: string, tagName: string): string[] {
+  return findHtmlTagRanges(html, tagName).map((range) => html.slice(range.start, range.end));
+}
+
+export function stripHtmlTagBlocks(
+  html: string,
+  tagName: string,
+  options?: {
+    predicate?: (openTag: string) => boolean;
+    replacement?: string;
+    trimTrailingWhitespace?: boolean;
+  }
+): string {
+  const predicate = options?.predicate;
+  const replacement = options?.replacement ?? '';
+  const trimTrailingWhitespace = options?.trimTrailingWhitespace ?? false;
+
+  let current = html;
+  for (let pass = 0; pass < 8; pass += 1) {
+    const ranges = findHtmlTagRanges(current, tagName).filter((range) =>
+      predicate ? predicate(range.openTag) : true
+    );
+    if (ranges.length === 0) break;
+
+    let out = '';
+    let lastIndex = 0;
+    for (const range of ranges) {
+      out += current.slice(lastIndex, range.start);
+      out += replacement;
+      let nextIndex = range.end;
+      if (trimTrailingWhitespace && replacement === '') {
+        while (nextIndex < current.length && /\s/.test(current[nextIndex])) {
+          nextIndex += 1;
+        }
+      }
+      lastIndex = nextIndex;
+    }
+    out += current.slice(lastIndex);
+    if (out === current) break;
+    current = out;
+  }
+
+  return current;
+}
+
+export function stripScriptElementsById(
+  html: string,
+  elementId: string,
+  trimTrailingWhitespace = false
+): string {
+  const escapedId = elementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const idAttrRegex = new RegExp(`\\bid\\s*=\\s*(?:"${escapedId}"|'${escapedId}')`, 'i');
+  return stripHtmlTagBlocks(html, 'script', {
+    predicate: (openTag) => idAttrRegex.test(openTag),
+    trimTrailingWhitespace,
+  });
+}
+
+function findForbiddenCdnHosts(html: string): string[] {
+  const found = new Set<string>();
+  const urlMatches = html.match(/https?:\/\/[^\s"'<>()]+/gi) ?? [];
+  for (const rawUrl of urlMatches) {
+    const cleaned = rawUrl.replace(/[,;.]+$/, '');
+    try {
+      const hostname = new URL(cleaned).hostname.toLowerCase();
+      for (const host of FORBIDDEN_CDN_HOSTS) {
+        if (hostname === host) {
+          found.add(host);
+        }
+      }
+      if (hostname === 'bootstrapcdn.com' || hostname.endsWith('.bootstrapcdn.com')) {
+        found.add('bootstrapcdn');
+      }
+    } catch {
+      // Ignore malformed URL-like substrings
+    }
+  }
+  return Array.from(found);
+}
 
 export function estimateTokens(text: string): number {
   if (!text) return 0;
@@ -279,9 +422,9 @@ function countTagOccurrences(html: string, tagName: string): { open: number; clo
 }
 
 function extractVisibleTextFallback(html: string): string {
-  return html
-    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+  const withoutScripts = stripHtmlTagBlocks(html, 'script', { replacement: ' ' });
+  const withoutStyles = stripHtmlTagBlocks(withoutScripts, 'style', { replacement: ' ' });
+  return withoutStyles
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -456,6 +599,19 @@ export function evaluateHtmlRubric(params: {
   }
 
   // 3. Zero external CDN URLs
+  for (const hostLabel of findForbiddenCdnHosts(trimmed)) {
+    const alreadyReported = findings.some(
+      (f) => f.category === 'external-cdn' && f.message.includes(hostLabel)
+    );
+    if (!alreadyReported) {
+      findings.push({
+        id: `html-cdn-${hostLabel.replace(/[^a-z0-9]+/gi, '-')}`,
+        severity: 'blocking',
+        category: 'external-cdn',
+        message: `External CDN or remote asset reference forbidden in self-contained HTML: ${hostLabel}.`,
+      });
+    }
+  }
   for (const pattern of EXTERNAL_CDN_PATTERNS) {
     if (pattern.regex.test(trimmed)) {
       const alreadyReported = findings.some(
@@ -487,10 +643,7 @@ export function evaluateHtmlRubric(params: {
   }
 
   // 5. Interactive event bindings (ignore our own runtime bridge script when checking interactivity)
-  const htmlWithoutRuntimeBridge = trimmed.replace(
-    /<script\s+id=["']repostitch-runtime-bridge["'][\s\S]*?<\/script>/gi,
-    ''
-  );
+  const htmlWithoutRuntimeBridge = stripScriptElementsById(trimmed, 'repostitch-runtime-bridge');
   const hasEventBinding =
     /(addEventListener|onclick\s*=|onsubmit\s*=|oninput\s*=|onchange\s*=)/i.test(
       htmlWithoutRuntimeBridge

@@ -22,7 +22,10 @@ import {
   DEFAULT_LOOP_TIMEOUT_MS,
   DEFAULT_MAX_ITERATIONS,
   evaluateHtmlRubric,
+  extractHtmlTagBlocks,
   runBoundedRecursiveRefinement,
+  stripHtmlTagBlocks,
+  stripScriptElementsById,
 } from './recursiveRefinementEngine';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 import { escapeHtml } from '../lib/format';
@@ -48,10 +51,7 @@ const FULL_DOC_REFINEMENT_BUDGET_CHARS = 80_000;
  * so unhandled errors and rejected promises post `repostitch:runtime-error` to the host.
  */
 export function injectPreviewRuntimeBridge(html: string, surface: SurfaceMode): string {
-  const stripped = html.replace(
-    /<script\s+id=["']repostitch-runtime-bridge["'][\s\S]*?<\/script>\s*/gi,
-    ''
-  );
+  const stripped = stripScriptElementsById(html, 'repostitch-runtime-bridge', true);
   const safeSurface = surface.replace(/[^a-z0-9_-]/gi, '');
   const bridgeScript = `<script id="repostitch-runtime-bridge">
 (function () {
@@ -1601,10 +1601,9 @@ function applyDeterministicHtmlPatch(params: {
   const notes: string[] = [];
 
   // 1. Strip forbidden external CDN script/stylesheet references
-  const withoutExternalScripts = current.replace(
-    /<script\b[^>]*\bsrc\s*=\s*["']https?:\/\/[^"']+["'][^>]*>\s*<\/script>/gi,
-    ''
-  );
+  const withoutExternalScripts = stripHtmlTagBlocks(current, 'script', {
+    predicate: (openTag) => /\bsrc\s*=\s*["']https?:\/\/[^"']+["']/i.test(openTag),
+  });
   if (withoutExternalScripts !== current) {
     current = withoutExternalScripts;
     notes.push('Deterministic Guard: Removed external CDN <script> dependency');
@@ -1629,10 +1628,7 @@ function applyDeterministicHtmlPatch(params: {
   }
 
   // 3. Missing interactive JS / event handlers
-  const htmlWithoutBridge = current.replace(
-    /<script\s+id=["']repostitch-runtime-bridge["'][\s\S]*?<\/script>/gi,
-    ''
-  );
+  const htmlWithoutBridge = stripScriptElementsById(current, 'repostitch-runtime-bridge');
   if (
     !/(addEventListener|onclick\s*=|onsubmit\s*=|oninput\s*=|onchange\s*=)/i.test(htmlWithoutBridge)
   ) {
@@ -2108,7 +2104,7 @@ function prepareHtmlForRefinement(
   // Section-aware extraction for extraordinarily large documents (>80KB) instead of blind slicing
   const headMatch = currentHtml.match(/<head[\s\S]*?<\/head>/i);
   const mainMatch = currentHtml.match(/<main[\s\S]*?<\/main>/i);
-  const scriptMatches = currentHtml.match(/<script\b[\s\S]*?<\/script>/gi) ?? [];
+  const scriptMatches = extractHtmlTagBlocks(currentHtml, 'script');
   const headPart = headMatch ? headMatch[0] : '';
   const mainPart = mainMatch ? mainMatch[0] : '';
   const scriptsPart = scriptMatches.slice(-2).join('\n');

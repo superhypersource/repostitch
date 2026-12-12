@@ -4,7 +4,9 @@ import { buildLocalBlueprint } from './productSynthesizer';
 import {
   evaluateBlueprintRubric,
   evaluateHtmlRubric,
+  extractHtmlTagBlocks,
   runBoundedRecursiveRefinement,
+  stripScriptElementsById,
 } from './recursiveRefinementEngine';
 
 const sampleRepos = [PRESET_REPOS['shadcn/ui'], PRESET_REPOS['vercel/ai-chatbot']];
@@ -234,5 +236,44 @@ describe('runBoundedRecursiveRefinement orchestrator', () => {
     expect(result.report.passed).toBe(true);
     expect(result.fallbackReason).toContain('429');
     expect(result.retakeNotes.some((n) => n.includes('Deterministic Guard'))).toBe(true);
+  });
+});
+
+describe('HTML tag-range helpers & hostname CDN detection', () => {
+  it('strips script elements with whitespace in closing tags and handles nested smuggling attempts', () => {
+    const htmlWithSpacedClose =
+      '<main>Hello</main><script id="repostitch-runtime-bridge">console.log(1);</script >';
+    expect(stripScriptElementsById(htmlWithSpacedClose, 'repostitch-runtime-bridge')).toBe(
+      '<main>Hello</main>'
+    );
+
+    const extracted = extractHtmlTagBlocks(htmlWithSpacedClose, 'script');
+    expect(extracted).toHaveLength(1);
+    expect(extracted[0]).toContain('</script >');
+
+    const nested =
+      '<scr<script id="repostitch-runtime-bridge">x</script>ipt id="repostitch-runtime-bridge">y</script>';
+    expect(stripScriptElementsById(nested, 'repostitch-runtime-bridge')).toBe('');
+  });
+
+  it('detects forbidden CDN hosts strictly by URL hostname rather than arbitrary query substrings', () => {
+    const htmlWithBenignQuery = `<!DOCTYPE html>
+<html lang="en">
+<head><title>Safe</title><style>body{color:#fff}</style></head>
+<body>
+  <main>
+    <p>Connected repos: shadcn/ui and vercel/ai-chatbot</p>
+    <a href="https://example.com/docs?ref=unpkg.com">Docs</a>
+    <button id="go">Run</button>
+  </main>
+  <script>document.getElementById('go').addEventListener('click', function () {});</script>
+</body>
+</html>`;
+    const report = evaluateHtmlRubric({
+      html: htmlWithBenignQuery,
+      repos: sampleRepos,
+      surface: 'dashboard',
+    });
+    expect(report.findings.some((f) => f.category === 'external-cdn')).toBe(false);
   });
 });
