@@ -1,0 +1,53 @@
+name: "Template Remix or CLI 1.0 Bounty"
+description: "Claim or propose a Q1 2027 RepoStitch community bounty ($250 starter remix or $750 CLI 1.0 export adapter)"
+title: "[Bounty]: "
+labels: ["bounty", "q1-2027", "community"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Welcome to the **RepoStitch Q1 2027 Community Bounty Program**.
+        - **Curated `content.ts` starter remixes:** `$250` per merged template PR
+        - **CLI 1.0 & Next.js / Astro export adapters:** `$750` per merged adapter PR
+        - **Maintainer SLA:** Target issue-to-PR review within `<= 7 days`
+
+  - type: dropdown
+    id: bounty_track
+    attributes:
+      label: "Bounty Track"
+      options:
+        - "Curated Starter Remix (src/business/content.ts) — $250"
+        - "CLI 1.0 / Next.js / Astro Export Adapter — $750"
+    validations:
+      required: true
+
+  - type: input
+    id: source_repos
+    attributes:
+      label: "Source GitHub Repositories (owner/repo)"
+      description: "List the permissive MIT / Apache-2.0 repositories being stitched."
+      placeholder: "e.g., vercel/next.js + shadcn-ui/ui + lucide-icons/lucide"
+    validations:
+      required: true
+
+  - type: textarea
+    id: deliverable_scope
+    attributes:
+      label: "Deliverable & Verification Plan"
+      description: "Describe the stitched frontend, Anatomy organ mapping, and Vitest / WebContainer verification."
+      placeholder: |
+        - Target template category (AI / SaaS / Design / DevTools / Creator / Security)
+        - Expected WebContainer boot check (Vite + React + Tailwind)
+        - Screenshots or 30s sandbox recording link
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: "Bounty Guardrails"
+      options:
+        - label: "All stitched upstream dependencies use permissive open-source licenses (MIT / Apache-2.0)."
+          required: true
+        - label: "PR commits include DCO sign-off (`git commit -s`) and pass `60/60` Vitest + CSP checks."
+          required: true
