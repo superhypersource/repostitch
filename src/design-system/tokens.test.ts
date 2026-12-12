@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import designTokensJson from '../../design-tokens.json';
-import tailwindConfigSource from '../../tailwind.config.js?raw';
+import repostitchTokensCss from '../../design/tokens/repostitch.css?raw';
+import tailwindPresetSource from '../../design/tokens/tailwind.preset.js?raw';
 import { colors } from './tokens';
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -39,11 +40,15 @@ function blendHex(fgHex: string, bgHex: string, alpha: number): string {
 
 describe('error color token accessibility', () => {
   it('keeps error token synchronized as #F87171 across token sources', () => {
-    const tailwindErrorMatch = tailwindConfigSource.match(/error:\s*'([^']+)'/);
+    const cssHexMatch = repostitchTokensCss.match(/--shs-color-status-error:\s*([^;]+);/);
+    const cssRgbMatch = repostitchTokensCss.match(/--shs-color-status-error-rgb:\s*([^;]+);/);
+    const tailwindErrorMatch = tailwindPresetSource.match(/error:\s*'([^']+)'/);
 
     expect(designTokensJson.color.error.value).toBe('#F87171');
     expect(colors.error.value).toBe('#F87171');
-    expect(tailwindErrorMatch?.[1]).toBe('#F87171');
+    expect(cssHexMatch?.[1]?.trim()).toBe('#F87171');
+    expect(cssRgbMatch?.[1]?.trim()).toBe('248 113 113');
+    expect(tailwindErrorMatch?.[1]).toContain('--shs-color-status-error-rgb');
   });
 
   it('meets WCAG 2.2 AA 4.5:1 contrast across RepoStitch surfaces and hover tints', () => {

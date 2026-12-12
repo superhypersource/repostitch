@@ -154,6 +154,25 @@ function publicUser(user) {
   };
 }
 
+const ROLE_SCOPES = {
+  owner: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  admin: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  member: ['projects:read', 'projects:write', 'stitch:run'],
+  viewer: ['projects:read'],
+};
+
+function parseAllowedOrigins(raw) {
+  if (Array.isArray(raw)) {
+    return new Set(raw.map((item) => String(item).trim()).filter((item) => item && item !== '*'));
+  }
+  return new Set(
+    String(raw || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item && item !== '*')
+  );
+}
+
 function resolveAuth(headers, db) {
   const rawAuth = headers?.authorization || headers?.Authorization || '';
   const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
@@ -179,17 +198,18 @@ function resolveAuth(headers, db) {
   if (!session) return null;
   const user = db.data.users.find((u) => u.id === session.userId);
   if (!user) return null;
+  const normalizedEmail = String(user.email || '').trim().toLowerCase();
+  const member = db.data.members.find(
+    (m) => String(m.email || '').trim().toLowerCase() === normalizedEmail
+  );
+  if (!member || member.status !== 'active') return null;
+  const roleScopes = ROLE_SCOPES[member.role];
+  if (!roleScopes) return null;
   return {
     kind: 'session',
     actor: user.email,
-    scopes: new Set([
-      'projects:read',
-      'projects:write',
-      'stitch:run',
-      'org:read',
-      'org:write',
-      'audit:read',
-    ]),
+    role: member.role,
+    scopes: new Set(roleScopes),
     token,
     user: publicUser(user),
   };
@@ -546,7 +566,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
 /**
  * Pure request dispatcher for the RepoStitch HTTP API (/api/v1/*).
  */
-export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db) {
+export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db, context = {}) {
   const parsedUrl = new URL(url, 'http://localhost');
   const pathname = parsedUrl.pathname.replace(/^\/api(?=\/v1)/, '');
   const upperMethod = String(method || 'GET').toUpperCase();
@@ -564,11 +584,25 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   // Health (public)
   if (upperMethod === 'GET' && pathname === '/v1/health') {
-    return apiJson(200, {
-      status: 'ok',
+    const draining =
+      typeof context?.isDraining === 'function'
+        ? Boolean(context.isDraining())
+        : Boolean(context?.draining);
+    const dbHealth =
+      typeof db?.checkWritable === 'function'
+        ? db.checkWritable()
+        : { ok: true, mode: db?.inMemory ? 'memory' : 'file' };
+    const ready = !draining && Boolean(dbHealth.ok);
+    const status = draining ? 'draining' : dbHealth.ok ? 'ok' : 'unhealthy';
+    const payload = {
+      status,
+      ready,
+      draining,
       service: 'repostitch-api',
       version: '1.0.0',
       storage: db.inMemory ? 'memory' : 'file',
+      storage_writable: Boolean(dbHealth.ok),
+      ...(dbHealth.ok ? {} : { storage_error: dbHealth.error || 'Storage path is not writable.' }),
       uptime_s: Math.round((Date.now() - startedAt) / 1000),
       counts: {
         projects: db.data.projects.length,
@@ -576,7 +610,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         members: db.data.members.length,
         audit: db.data.audit.length,
       },
-    });
+    };
+    return apiJson(ready ? 200 : 503, payload, draining ? { Connection: 'close' } : {});
   }
 
   // Public templates
@@ -618,7 +653,6 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const name = String(jsonBody.name || '').trim();
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const password = String(jsonBody.password || '');
-    const plan = ['free', 'pro', 'team'].includes(jsonBody.plan) ? jsonBody.plan : 'free';
     if (!name) return apiError(422, 'validation_error', 'Please enter your name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return apiError(422, 'validation_error', 'Enter a valid email address.');
@@ -626,37 +660,82 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (password.length < 8) {
       return apiError(422, 'validation_error', 'Password must be at least 8 characters.');
     }
-    if (db.data.users.some((u) => u.email === email)) {
+    if (db.data.users.some((u) => String(u.email || '').trim().toLowerCase() === email)) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
+
+    const isBootstrap =
+      db.data.users.length === 0 && !db.data.members.some((m) => m.role === 'owner');
+    const invitation = isBootstrap
+      ? null
+      : db.data.members.find(
+          (m) =>
+            String(m.email || '').trim().toLowerCase() === email && m.status === 'invited'
+        );
+
+    if (!isBootstrap && !invitation) {
+      return apiError(
+        403,
+        'invite_required',
+        'An active workspace invitation is required to sign up.'
+      );
+    }
+
+    const now = new Date().toISOString();
     const user = {
       id: uid('acct'),
       name,
       email,
       passwordHash: hashPasswordScrypt(password),
       provider: 'email',
-      plan,
-      createdAt: new Date().toISOString(),
+      plan: db.data.org.plan,
+      createdAt: now,
     };
     db.data.users.push(user);
-    const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
-    db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
-    if (plan !== 'free') {
-      db.data.org.plan = plan;
+
+    if (isBootstrap) {
+      db.data.members.push({
+        id: uid('mem'),
+        name,
+        email,
+        role: 'owner',
+        status: 'active',
+        joinedAt: now,
+        lastActiveAt: now,
+      });
+    } else if (invitation) {
+      invitation.name = name || invitation.name;
+      invitation.status = 'active';
+      invitation.lastActiveAt = now;
     }
-    db.appendAudit({ actor: email, action: 'user.signed_up', target: email, severity: 'info' });
+
+    const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
+    db.data.sessions[token] = { userId: user.id, createdAt: now };
+    db.appendAudit({
+      actor: email,
+      action: isBootstrap ? 'owner.bootstrapped' : 'user.signed_up',
+      target: email,
+      severity: 'info',
+    });
     return apiJson(201, { token, user: publicUser(user) });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/login') {
     const email = String(jsonBody.email || '').trim().toLowerCase();
     const password = String(jsonBody.password || '');
-    const user = db.data.users.find((u) => u.email === email);
+    const user = db.data.users.find((u) => String(u.email || '').trim().toLowerCase() === email);
     if (!user || !verifyPasswordScrypt(password, user.passwordHash)) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
     }
+    const member = db.data.members.find(
+      (m) => String(m.email || '').trim().toLowerCase() === email
+    );
+    if (!member || member.status !== 'active') {
+      return apiError(403, 'account_suspended', 'This workspace membership is not active.');
+    }
     const token = `rs_sess_${crypto.randomBytes(24).toString('hex')}`;
     db.data.sessions[token] = { userId: user.id, createdAt: new Date().toISOString() };
+    member.lastActiveAt = new Date().toISOString();
     db.appendAudit({ actor: email, action: 'user.signed_in', target: email, severity: 'info' });
     return apiJson(200, { token, user: publicUser(user) });
   }
@@ -665,7 +744,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
-    return apiJson(200, { user: auth.user, kind: auth.kind });
+    return apiJson(200, {
+      user: auth.user,
+      kind: auth.kind,
+      ...(auth.role ? { role: auth.role } : {}),
+    });
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/logout') {
@@ -925,8 +1008,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
       db.data.members[idx] = {
         ...db.data.members[idx],
-        ...(jsonBody.role ? { role: jsonBody.role } : {}),
-        ...(jsonBody.status ? { status: jsonBody.status } : {}),
+        ...(['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role)
+          ? { role: jsonBody.role }
+          : {}),
+        ...(['active', 'invited', 'suspended'].includes(jsonBody.status)
+          ? { status: jsonBody.status }
+          : {}),
       };
       db.save();
       return apiJson(200, { data: db.data.members[idx] });
@@ -1056,18 +1143,26 @@ export function createRequestListener(options = {}) {
     });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
+  const getAllowedOrigins = () =>
+    parseAllowedOrigins(
+      options.allowedOrigins !== undefined
+        ? options.allowedOrigins
+        : process.env.REPOSTITCH_ALLOWED_ORIGINS
+    );
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
+  const isDraining = typeof options.isDraining === 'function' ? options.isDraining : () => false;
 
   return async (req, res) => {
     try {
       const reqUrl = req.url || '/';
-      const origin = req.headers.origin;
-      if (origin) {
+      const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+      const allowedOrigins = getAllowedOrigins();
+      res.setHeader('Vary', 'Origin');
+      if (origin && allowedOrigins.has(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       }
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
@@ -1096,7 +1191,8 @@ export function createRequestListener(options = {}) {
         }
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
-          db
+          db,
+          { isDraining }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);
