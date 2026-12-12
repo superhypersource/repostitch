@@ -33,12 +33,21 @@ import {
 } from '../services/github';
 import {
   DEFAULT_GEMINI_MODEL,
+  formatProviderModelBadge,
+  getActiveModelLabel,
+  getStoredCustomApiKey,
+  getStoredCustomBaseUrl,
+  getStoredCustomModel,
   getStoredGeminiKey,
   getStoredLlmConfig,
   getStoredLlmProvider,
   getStoredOpenRouterKey,
   getStoredOpenRouterModel,
   hasActiveLlmKey,
+  normalizeCustomBaseUrl,
+  setStoredCustomApiKey,
+  setStoredCustomBaseUrl,
+  setStoredCustomModel,
   setStoredGeminiKey,
   setStoredLlmProvider,
   setStoredOpenRouterKey,
@@ -134,6 +143,9 @@ interface StitchState {
   openRouterApiKey: string | null;
   llmProvider: LlmProviderId;
   openRouterModel: string;
+  customBaseUrl: string;
+  customModel: string;
+  customApiKey: string | null;
   productBrief: ProductScreenBrief;
   viewMode: ViewMode;
   previewMode: PreviewMode;
@@ -221,6 +233,9 @@ interface StitchState {
     geminiApiKey: string | null;
     openRouterApiKey: string | null;
     openRouterModel: string;
+    customBaseUrl?: string;
+    customModel?: string;
+    customApiKey?: string | null;
   }) => void;
   connectGitHubToken: (token: string) => Promise<void>;
   disconnectGitHub: () => void;
@@ -470,9 +485,31 @@ function buildProposedBrief(
     selectedScreens: ['landing', 'dashboard', 'mobile'],
     designPresetId: presetId,
     preferredProvider: llmConfig.provider,
-    preferredModel:
-      llmConfig.provider === 'openrouter' ? llmConfig.openRouterModel : DEFAULT_GEMINI_MODEL,
+    preferredModel: getActiveModelLabel(llmConfig),
     additionalNotes: '',
+  };
+}
+
+function buildLlmConfigFromState(
+  state: Pick<
+    StitchState,
+    | 'llmProvider'
+    | 'geminiApiKey'
+    | 'openRouterApiKey'
+    | 'openRouterModel'
+    | 'customBaseUrl'
+    | 'customModel'
+    | 'customApiKey'
+  >
+): LlmConfig {
+  return {
+    provider: state.llmProvider,
+    geminiApiKey: state.geminiApiKey,
+    openRouterApiKey: state.openRouterApiKey,
+    openRouterModel: state.openRouterModel,
+    customBaseUrl: state.customBaseUrl,
+    customModel: state.customModel,
+    customApiKey: state.customApiKey,
   };
 }
 
@@ -599,6 +636,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   openRouterApiKey: getStoredOpenRouterKey(),
   llmProvider: getStoredLlmProvider(),
   openRouterModel: getStoredOpenRouterModel(),
+  customBaseUrl: getStoredCustomBaseUrl(),
+  customModel: getStoredCustomModel(),
+  customApiKey: getStoredCustomApiKey(),
   productBrief: INITIAL_BRIEF,
   viewMode: 'split',
   previewMode: 'stitch',
@@ -695,12 +735,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       const resolvedTitle = options?.projectTitle?.trim() || state.projectTitle;
       chosenPresetForInit = chosenPreset;
       resolvedTitleForInit = resolvedTitle;
-      const baseBrief = buildProposedBrief(initialRepos, chosenPreset, {
-        provider: state.llmProvider,
-        geminiApiKey: state.geminiApiKey,
-        openRouterApiKey: state.openRouterApiKey,
-        openRouterModel: state.openRouterModel,
-      });
+      const baseBrief = buildProposedBrief(initialRepos, chosenPreset, buildLlmConfigFromState(state));
       const nextBrief: ProductScreenBrief = options?.prompt?.trim()
         ? {
             ...baseBrief,
@@ -1313,16 +1348,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
-    const llmConfig: LlmConfig = {
-      provider: state.llmProvider,
-      geminiApiKey: state.geminiApiKey,
-      openRouterApiKey: state.openRouterApiKey,
-      openRouterModel: state.openRouterModel,
-    };
+    const llmConfig = buildLlmConfigFromState(state);
     const modelDesc = hasActiveLlmKey(llmConfig)
-      ? llmConfig.provider === 'openrouter'
-        ? `OpenRouter · ${llmConfig.openRouterModel}`
-        : `Gemini · ${DEFAULT_GEMINI_MODEL}`
+      ? formatProviderModelBadge(llmConfig.provider, getActiveModelLabel(llmConfig))
       : 'local engine';
 
     set({ isSynthesizing: true, swarmSteps: [] });
@@ -1374,7 +1402,14 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
+          `✓ Invented "${blueprint.productName}" (${
+            blueprint.synthesizedBy !== 'local'
+              ? formatProviderModelBadge(
+                  blueprint.synthesizedBy,
+                  blueprint.synthesizedModel || getActiveModelLabel(llmConfig)
+                )
+              : 'Local Synthesizer'
+          }${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
         );
       }
     } catch (err) {
@@ -1390,16 +1425,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
-    const llmConfig: LlmConfig = {
-      provider: state.llmProvider,
-      geminiApiKey: state.geminiApiKey,
-      openRouterApiKey: state.openRouterApiKey,
-      openRouterModel: state.openRouterModel,
-    };
+    const llmConfig = buildLlmConfigFromState(state);
     const modelLabel = hasActiveLlmKey(llmConfig)
-      ? llmConfig.provider === 'openrouter'
-        ? `OpenRouter · ${llmConfig.openRouterModel}`
-        : `Gemini · ${DEFAULT_GEMINI_MODEL}`
+      ? formatProviderModelBadge(llmConfig.provider, getActiveModelLabel(llmConfig))
       : 'local generator';
 
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
@@ -1460,7 +1488,14 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       } else {
         get().appendLog(
           'success',
-          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
+          `✓ Rendered ${targetSurface} design (${
+            result.source !== 'local'
+              ? formatProviderModelBadge(
+                  result.source,
+                  result.modelId || getActiveModelLabel(llmConfig)
+                )
+              : 'Local Engine'
+          }${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
         );
       }
     } catch (err) {
@@ -1504,12 +1539,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
-    const llmConfig: LlmConfig = {
-      provider: state.llmProvider,
-      geminiApiKey: state.geminiApiKey,
-      openRouterApiKey: state.openRouterApiKey,
-      openRouterModel: state.openRouterModel,
-    };
+    const llmConfig = buildLlmConfigFromState(state);
 
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
@@ -1604,12 +1634,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       previewRefreshKey: prev.previewRefreshKey + 1,
     }));
     persistWorkspaceState(get);
-    const llmConfig: LlmConfig = {
-      provider: state.llmProvider,
-      geminiApiKey: state.geminiApiKey,
-      openRouterApiKey: state.openRouterApiKey,
-      openRouterModel: state.openRouterModel,
-    };
+    const llmConfig = buildLlmConfigFromState(state);
     if (hasActiveLlmKey(llmConfig)) {
       await get().generateDesign();
     }
@@ -1713,20 +1738,24 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         setStoredLlmProvider(updates.preferredProvider);
         syncUpdates.llmProvider = updates.preferredProvider;
       }
-      if (updates.preferredModel && (updates.preferredProvider ?? state.llmProvider) === 'openrouter') {
+      const activeProvider = updates.preferredProvider ?? state.llmProvider;
+      if (updates.preferredModel && activeProvider === 'openrouter') {
         setStoredOpenRouterModel(updates.preferredModel);
         syncUpdates.openRouterModel = updates.preferredModel;
+      }
+      if (updates.preferredModel !== undefined && activeProvider === 'openai-compatible') {
+        setStoredCustomModel(updates.preferredModel);
+        syncUpdates.customModel = updates.preferredModel.trim();
       }
       return syncUpdates;
     }),
   proposeBriefFromRepos: () => {
     const state = get();
-    const proposed = buildProposedBrief(state.workspaceRepos, state.designPresetId, {
-      provider: state.llmProvider,
-      geminiApiKey: state.geminiApiKey,
-      openRouterApiKey: state.openRouterApiKey,
-      openRouterModel: state.openRouterModel,
-    });
+    const proposed = buildProposedBrief(
+      state.workspaceRepos,
+      state.designPresetId,
+      buildLlmConfigFromState(state)
+    );
     set({ productBrief: proposed });
     return proposed;
   },
@@ -1738,34 +1767,74 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       key ? '[ai] Saved Gemini 2.5 Flash API key' : '[ai] Cleared Gemini API key'
     );
   },
-  saveLlmSettings: ({ provider, geminiApiKey, openRouterApiKey, openRouterModel }) => {
+  saveLlmSettings: ({
+    provider,
+    geminiApiKey,
+    openRouterApiKey,
+    openRouterModel,
+    customBaseUrl,
+    customModel,
+    customApiKey,
+  }) => {
+    const current = get();
+    const resolvedCustomBaseUrl =
+      customBaseUrl !== undefined
+        ? normalizeCustomBaseUrl(customBaseUrl) ?? current.customBaseUrl
+        : current.customBaseUrl;
+    const resolvedCustomModel =
+      customModel !== undefined ? customModel.trim() : current.customModel;
+    const resolvedCustomApiKey =
+      customApiKey !== undefined ? (customApiKey?.trim() || null) : current.customApiKey;
+
     setStoredLlmProvider(provider);
     setStoredGeminiKey(geminiApiKey);
     setStoredOpenRouterKey(openRouterApiKey);
     setStoredOpenRouterModel(openRouterModel);
+    setStoredCustomBaseUrl(resolvedCustomBaseUrl);
+    setStoredCustomModel(resolvedCustomModel);
+    setStoredCustomApiKey(resolvedCustomApiKey);
+
+    const nextConfig: LlmConfig = {
+      provider,
+      geminiApiKey,
+      openRouterApiKey,
+      openRouterModel,
+      customBaseUrl: resolvedCustomBaseUrl,
+      customModel: resolvedCustomModel,
+      customApiKey: resolvedCustomApiKey,
+    };
+
     set((state) => ({
       llmProvider: provider,
       geminiApiKey,
       openRouterApiKey,
       openRouterModel,
+      customBaseUrl: resolvedCustomBaseUrl,
+      customModel: resolvedCustomModel,
+      customApiKey: resolvedCustomApiKey,
       productBrief: {
         ...state.productBrief,
         preferredProvider: provider,
-        preferredModel: provider === 'openrouter' ? openRouterModel : DEFAULT_GEMINI_MODEL,
+        preferredModel:
+          provider === 'openrouter'
+            ? openRouterModel
+            : provider === 'openai-compatible'
+              ? resolvedCustomModel
+              : DEFAULT_GEMINI_MODEL,
       },
     }));
-    const activeLabel =
-      provider === 'openrouter'
-        ? `OpenRouter (${openRouterModel})`
-        : `Gemini (${DEFAULT_GEMINI_MODEL})`;
-    get().appendLog(
-      'success',
-      `✓ AI Provider set to ${activeLabel}${
-        (provider === 'openrouter' ? openRouterApiKey : geminiApiKey)
+
+    const isReady = hasActiveLlmKey(nextConfig);
+    const activeLabel = formatProviderModelBadge(provider, getActiveModelLabel(nextConfig));
+    const detail =
+      provider === 'openai-compatible'
+        ? isReady
+          ? ` — endpoint ${resolvedCustomBaseUrl}${resolvedCustomApiKey ? ' (with bearer token)' : ' (no API key required)'}`
+          : ' — configure a valid base URL and model ID to activate'
+        : isReady
           ? ' — API key stored locally'
-          : ' — using local engine fallback until key is added'
-      }`
-    );
+          : ' — using local engine fallback until key is added';
+    get().appendLog('success', `✓ AI Provider set to ${activeLabel}${detail}`);
   },
 
   connectGitHubToken: async (token) => {

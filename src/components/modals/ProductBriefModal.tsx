@@ -1,8 +1,11 @@
 import { useEffect, type FormEvent } from 'react';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
+  DEFAULT_CUSTOM_MODEL,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENROUTER_MODEL,
+  formatProviderModelBadge,
+  hasActiveLlmKey,
   OPENROUTER_MODEL_PRESETS,
   type LlmProviderId,
 } from '../../services/llmProvider';
@@ -69,6 +72,10 @@ export function ProductBriefModal() {
     workspaceRepos,
     geminiApiKey,
     openRouterApiKey,
+    openRouterModel,
+    customBaseUrl,
+    customModel,
+    customApiKey,
     openGeminiModal,
     isSynthesizing,
     isGeneratingDesign,
@@ -83,6 +90,10 @@ export function ProductBriefModal() {
       workspaceRepos: s.workspaceRepos,
       geminiApiKey: s.geminiApiKey,
       openRouterApiKey: s.openRouterApiKey,
+      openRouterModel: s.openRouterModel,
+      customBaseUrl: s.customBaseUrl,
+      customModel: s.customModel,
+      customApiKey: s.customApiKey,
       openGeminiModal: s.openGeminiModal,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
@@ -126,8 +137,10 @@ export function ProductBriefModal() {
         provider === 'openrouter'
           ? productBrief.preferredModel.includes('/')
             ? productBrief.preferredModel
-            : DEFAULT_OPENROUTER_MODEL
-          : DEFAULT_GEMINI_MODEL,
+            : openRouterModel || DEFAULT_OPENROUTER_MODEL
+          : provider === 'openai-compatible'
+            ? customModel || DEFAULT_CUSTOM_MODEL
+            : DEFAULT_GEMINI_MODEL,
     });
   };
 
@@ -137,10 +150,20 @@ export function ProductBriefModal() {
     await generateAllSelectedScreens();
   };
 
-  const hasKeyForSelected =
-    productBrief.preferredProvider === 'openrouter'
-      ? Boolean(openRouterApiKey?.trim())
-      : Boolean(geminiApiKey?.trim());
+  const effectiveCustomModel =
+    productBrief.preferredProvider === 'openai-compatible'
+      ? productBrief.preferredModel.trim() || customModel
+      : customModel;
+
+  const hasKeyForSelected = hasActiveLlmKey({
+    provider: productBrief.preferredProvider,
+    geminiApiKey,
+    openRouterApiKey,
+    openRouterModel: productBrief.preferredModel || openRouterModel,
+    customBaseUrl,
+    customModel: effectiveCustomModel,
+    customApiKey,
+  });
 
   return (
     <div
@@ -323,14 +346,20 @@ export function ProductBriefModal() {
                   }}
                   className="font-mono text-[10px] text-secondary hover:underline"
                 >
-                  {hasKeyForSelected ? 'Key Connected ✓' : 'Add API Key →'}
+                  {hasKeyForSelected
+                    ? productBrief.preferredProvider === 'openai-compatible'
+                      ? 'Local Ready ✓'
+                      : 'Key Connected ✓'
+                    : productBrief.preferredProvider === 'openai-compatible'
+                      ? 'Configure URL →'
+                      : 'Add API Key →'}
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleProviderChange('openrouter')}
-                  className={`px-2.5 py-1.5 rounded border font-mono text-[11px] ${
+                  className={`px-2 py-1.5 rounded border font-mono text-[11px] ${
                     productBrief.preferredProvider === 'openrouter'
                       ? 'bg-primary-soft border-primary text-on-primary-soft'
                       : 'bg-surface border-outline text-on-surface-muted'
@@ -341,13 +370,24 @@ export function ProductBriefModal() {
                 <button
                   type="button"
                   onClick={() => handleProviderChange('gemini')}
-                  className={`px-2.5 py-1.5 rounded border font-mono text-[11px] ${
+                  className={`px-2 py-1.5 rounded border font-mono text-[11px] ${
                     productBrief.preferredProvider === 'gemini'
                       ? 'bg-primary-soft border-primary text-on-primary-soft'
                       : 'bg-surface border-outline text-on-surface-muted'
                   }`}
                 >
                   Gemini Flash
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleProviderChange('openai-compatible')}
+                  className={`px-2 py-1.5 rounded border font-mono text-[11px] ${
+                    productBrief.preferredProvider === 'openai-compatible'
+                      ? 'bg-primary-soft border-primary text-on-primary-soft'
+                      : 'bg-surface border-outline text-on-surface-muted'
+                  }`}
+                >
+                  Local / Ollama
                 </button>
               </div>
               {productBrief.preferredProvider === 'openrouter' && (
@@ -371,6 +411,16 @@ export function ProductBriefModal() {
                     </option>
                   ))}
                 </select>
+              )}
+              {productBrief.preferredProvider === 'openai-compatible' && (
+                <input
+                  type="text"
+                  aria-label="Local or OpenAI-compatible model ID"
+                  value={effectiveCustomModel}
+                  onChange={(e) => updateProductBrief({ preferredModel: e.target.value })}
+                  placeholder={DEFAULT_CUSTOM_MODEL}
+                  className="w-full px-2.5 py-1.5 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface placeholder-on-surface-muted"
+                />
               )}
             </div>
 
@@ -413,8 +463,17 @@ export function ProductBriefModal() {
           <footer className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[11px] text-on-surface-muted">
               {hasKeyForSelected
-                ? `Using ${productBrief.preferredProvider === 'openrouter' ? productBrief.preferredModel : DEFAULT_GEMINI_MODEL}`
-                : 'No API key set — local multi-screen synthesizer ready'}
+                ? `Using ${formatProviderModelBadge(
+                    productBrief.preferredProvider,
+                    productBrief.preferredProvider === 'openrouter'
+                      ? productBrief.preferredModel
+                      : productBrief.preferredProvider === 'openai-compatible'
+                        ? effectiveCustomModel
+                        : DEFAULT_GEMINI_MODEL
+                  )}`
+                : productBrief.preferredProvider === 'openai-compatible'
+                  ? 'Set a valid base URL & model ID — local synthesizer ready'
+                  : 'No API key set — local multi-screen synthesizer ready'}
             </span>
             <div className="flex items-center gap-gutter-sm">
               <button

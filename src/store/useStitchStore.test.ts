@@ -45,6 +45,26 @@ describe('useStitchStore canvas-to-preview reactivity', () => {
     expect(s.webContainerPhase).toBe('idle');
     expect(s.webContainerError).toBeNull();
   });
+
+  it('persists openai-compatible provider config with blank API key and syncs productBrief', () => {
+    useStitchStore.getState().saveLlmSettings({
+      provider: 'openai-compatible',
+      geminiApiKey: null,
+      openRouterApiKey: null,
+      openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
+      customBaseUrl: 'http://localhost:11434/v1/',
+      customModel: 'qwen2.5-coder:14b',
+      customApiKey: null,
+    });
+
+    const s = useStitchStore.getState();
+    expect(s.llmProvider).toBe('openai-compatible');
+    expect(s.customBaseUrl).toBe('http://localhost:11434/v1');
+    expect(s.customModel).toBe('qwen2.5-coder:14b');
+    expect(s.customApiKey).toBeNull();
+    expect(s.productBrief.preferredProvider).toBe('openai-compatible');
+    expect(s.productBrief.preferredModel).toBe('qwen2.5-coder:14b');
+  });
 });
 
 describe('useStitchStore lazy initialization', () => {
