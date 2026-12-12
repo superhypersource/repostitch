@@ -18,7 +18,10 @@ vi.stubGlobal('localStorage', localStorageStub);
 // global must exist as well as `localStorage`.
 vi.stubGlobal('window', { localStorage: localStorageStub });
 
-const { useOrgStore } = await import('./orgStore');
+const {
+  getPeakReposPerProject,
+  useOrgStore,
+} = await import('./orgStore');
 const baseline = useOrgStore.getState();
 
 beforeEach(() => {
@@ -252,5 +255,42 @@ describe('plan limit enforcement and live usage metering', () => {
     expect(blocked.limitFeature).toBe('aiGenerationsPerMonth');
     expect(blocked.error).toContain('25 AI generations');
     expect(useOrgStore.getState().usage.aiGenerations).toBe(25);
+  });
+
+  it('computes peak repos per project from stored projects', () => {
+    expect(getPeakReposPerProject([])).toBe(0);
+    expect(getPeakReposPerProject(useOrgStore.getState().projects)).toBe(3);
+
+    useOrgStore.getState().addProject({
+      name: 'Mega Stitch',
+      description: 'Five repos combined',
+      repoSlugs: ['a/1', 'a/2', 'a/3', 'a/4', 'a/5'],
+    });
+    expect(getPeakReposPerProject(useOrgStore.getState().projects)).toBe(5);
+  });
+
+  it('migrates legacy persisted storage without usage or invoices cleanly', async () => {
+    const legacyState = {
+      state: {
+        org: {
+          ...baseline.org,
+          plan: 'pro',
+          billingCycle: 'monthly',
+        },
+        members: baseline.members,
+        apiKeys: baseline.apiKeys,
+        projects: baseline.projects,
+        audit: baseline.audit,
+      },
+      version: 0,
+    };
+    localStorageStub.setItem('repostitch.org.v1', JSON.stringify(legacyState));
+    await useOrgStore.persist.rehydrate();
+
+    const migrated = useOrgStore.getState();
+    expect(migrated.usage.aiGenerations).toBe(0);
+    expect(migrated.org.plan).toBe('pro');
+    expect(migrated.org.billingCycle).toBe('monthly');
+    expect(migrated.invoices.length).toBeGreaterThan(0);
   });
 });

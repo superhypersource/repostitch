@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { AppShell } from '../../components/layout/AppShell';
 import { CheckoutModal } from '../../components/billing/CheckoutModal';
@@ -7,6 +7,7 @@ import { useAuthStore } from '../../auth/authStore';
 import {
   useOrgStore,
   ALL_SCOPES,
+  getPeakReposPerProject,
   type BillingInvoice,
   type Member,
   type Role,
@@ -25,6 +26,8 @@ import {
 import {
   checkSeatLimit,
   formatLimit,
+  formatPrice,
+  formatPriceSuffix,
   getLimit,
   isUnlimited,
   PLANS,
@@ -47,13 +50,13 @@ import { relativeTime } from '../../lib/format';
 
 type TabKey = 'account' | 'team' | 'billing' | 'sso' | 'audit' | 'api';
 
-const TABS: Array<{ key: TabKey; label: string; icon: string; description: string }> = [
-  { key: 'account', label: 'Account', icon: 'user', description: 'Your profile and session.' },
-  { key: 'team', label: 'Team', icon: 'users', description: 'Members, roles and invitations.' },
-  { key: 'billing', label: 'Billing & plan', icon: 'card', description: 'Plan, cycle, usage and invoices.' },
-  { key: 'sso', label: 'SSO & SCIM', icon: 'shield', description: 'Enterprise identity and provisioning.' },
-  { key: 'audit', label: 'Audit log', icon: 'list', description: 'Immutable security and billing events.' },
-  { key: 'api', label: 'API keys', icon: 'key', description: 'Machine access for automation and CI.' },
+const TABS: Array<{ key: TabKey; label: string; description: string }> = [
+  { key: 'account', label: 'Account', description: 'Your profile and session.' },
+  { key: 'team', label: 'Team', description: 'Members, roles and invitations.' },
+  { key: 'billing', label: 'Billing & plan', description: 'Plan, cycle, usage and invoices.' },
+  { key: 'sso', label: 'SSO & SCIM', description: 'Enterprise identity and provisioning.' },
+  { key: 'audit', label: 'Audit log', description: 'Immutable security and billing events.' },
+  { key: 'api', label: 'API keys', description: 'Machine access for automation and CI.' },
 ];
 
 const ROLES: Role[] = ['owner', 'admin', 'member', 'viewer'];
@@ -368,6 +371,7 @@ function TeamTab() {
 function BillingTab() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const user = useAuthStore((s) => s.user);
   const {
     org,
     setBillingCycle,
@@ -375,12 +379,21 @@ function BillingTab() {
     projects,
     usage,
     invoices,
+    appendAudit,
     hydrateBillingFromServer,
   } = useOrgStore();
   const [apiConnected, setApiConnected] = useState<boolean>(false);
   const [checkoutTarget, setCheckoutTarget] = useState<PlanId | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadedIds, setDownloadedIds] = useState<Record<string, boolean>>({});
   const [billingNotice, setBillingNotice] = useState<string | null>(null);
+  const timersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(timersRef.current).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
 
   const seatLimit = getLimit(org.plan, 'seats');
   const projectLimit = getLimit(org.plan, 'projects');
@@ -390,8 +403,7 @@ function BillingTab() {
   const liveAiUsed = usage?.aiGenerations ?? 0;
   const livePeakRepos = Math.max(
     usage?.peakReposPerStitch ?? 0,
-    ...projects.map((p) => p.repos),
-    0
+    getPeakReposPerProject(projects)
   );
 
   useEffect(() => {
@@ -455,6 +467,24 @@ function BillingTab() {
         blob = new Blob([copy.buffer], { type: 'application/pdf' });
       }
       triggerBlobDownload(blob, `${inv.number || inv.id}.pdf`);
+      appendAudit({
+        actor: user?.email ?? 'demo@repostitch.dev',
+        action: 'billing.invoice_downloaded',
+        target: inv.number || inv.id,
+        severity: 'info',
+      });
+      setDownloadedIds((prev) => ({ ...prev, [inv.id]: true }));
+      if (timersRef.current[inv.id]) {
+        window.clearTimeout(timersRef.current[inv.id]);
+      }
+      timersRef.current[inv.id] = window.setTimeout(() => {
+        setDownloadedIds((prev) => {
+          const next = { ...prev };
+          delete next[inv.id];
+          return next;
+        });
+        delete timersRef.current[inv.id];
+      }, 3000);
     } finally {
       setDownloadingId(null);
     }
@@ -493,11 +523,12 @@ function BillingTab() {
             : ''
         }`}
         actions={
-          <div className="inline-flex rounded border border-outline overflow-hidden">
+          <div role="group" aria-label="Billing cycle" className="inline-flex rounded border border-outline overflow-hidden">
             {(['monthly', 'annual'] as BillingCycle[]).map((cycle) => (
               <button
                 key={cycle}
                 type="button"
+                aria-pressed={org.billingCycle === cycle}
                 onClick={() => handleCycleChange(cycle)}
                 className={`px-3 py-1.5 font-label text-label-md capitalize transition-colors ${
                   org.billingCycle === cycle ? 'bg-surface-elevated text-on-surface' : 'text-on-surface-muted hover:text-on-surface'
@@ -509,7 +540,7 @@ function BillingTab() {
           </div>
         }
       >
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             { label: 'Projects', used: projects.length, limit: projectLimit },
             { label: 'Seats', used: members.length, limit: seatLimit },
@@ -534,7 +565,7 @@ function BillingTab() {
             : 'Local preview mode: switches update local entitlements for testing without charging a card.'
         }
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {PLAN_ORDER.map((id: PlanId) => {
             const plan = PLANS[id];
             const current = org.plan === id;
@@ -552,20 +583,17 @@ function BillingTab() {
             return (
               <div
                 key={id}
-                className={`rounded border p-4 flex flex-col gap-2 ${
+                className={`rounded border p-4 flex flex-col gap-3 ${
                   current ? 'border-primary/60 bg-primary/5' : 'border-outline bg-surface/60'
                 }`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-label text-label-lg text-on-surface">{plan.name}</span>
                   {current && <Badge variant="soft" tone="primary">Current</Badge>}
                 </div>
                 <div className="font-mono text-mono-sm text-on-surface-muted">
-                  {plan.priceMonthly === null
-                    ? 'Custom'
-                    : plan.priceMonthly === 0
-                      ? 'Free'
-                      : `$${plan.priceMonthly}/mo`}
+                  <span className="text-on-surface">{formatPrice(plan, org.billingCycle)}</span>{' '}
+                  <span>{formatPriceSuffix(plan, org.billingCycle)}</span>
                 </div>
                 <Button
                   variant={current ? 'outline' : plan.highlighted ? 'primary' : 'secondary'}
@@ -573,6 +601,7 @@ function BillingTab() {
                   fullWidth
                   disabled={current}
                   onClick={() => handleSelectPlan(id)}
+                  className="mt-auto whitespace-nowrap"
                 >
                   {buttonLabel}
                 </Button>
@@ -583,51 +612,82 @@ function BillingTab() {
       </SectionCard>
 
       <SectionCard title="Invoices" description="Downloadable PDF receipts for your finance team.">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] border-collapse">
-            <thead>
-              <tr className="text-left">
-                {['Invoice', 'Date', 'Amount', 'Status', ''].map((h) => (
-                  <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
-                    {h}
-                  </th>
+        {invoices.length === 0 && org.plan === 'enterprise' ? (
+          <div className="rounded border border-outline bg-surface/60 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-label text-label-md text-on-surface">Contract billing</p>
+              <p className="text-body-md text-on-surface-muted mt-0.5">
+                Enterprise plans are billed directly via annual agreement and purchase order. Contact your dedicated account manager for invoice copies.
+              </p>
+            </div>
+            <Badge variant="soft" tone="primary">Custom contract</Badge>
+          </div>
+        ) : invoices.length === 0 && org.plan === 'free' ? (
+          <div className="rounded border border-outline bg-surface/60 p-6 text-center">
+            <p className="font-label text-label-md text-on-surface">No invoices on the Free plan</p>
+            <p className="text-body-md text-on-surface-muted mt-1">
+              Upgrade to Pro or Team to view billing history and download PDF receipts.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] border-collapse">
+              <thead>
+                <tr className="text-left">
+                  {['Invoice', 'Date', 'Amount', 'Status', ''].map((h) => (
+                    <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((inv) => (
+                  <tr key={inv.id} className="border-b border-outline/60 last:border-0">
+                    <td className="px-2 py-3 font-mono text-[11px] text-on-surface">{inv.number || inv.id}</td>
+                    <td className="px-2 py-3 font-mono text-[11px] text-on-surface-muted">{inv.date}</td>
+                    <td className="px-2 py-3 font-mono text-[11px] text-on-surface tabular-nums">
+                      {formatCurrencyCents(inv.amountCents, inv.currency)}
+                    </td>
+                    <td className="px-2 py-3">
+                      <Badge variant="soft" tone="success" className="capitalize">{inv.status}</Badge>
+                    </td>
+                    <td className="px-2 py-3 text-right">
+                      <div className="inline-flex items-center justify-end gap-3">
+                        {downloadedIds[inv.id] && (
+                          <span
+                            role="status"
+                            className="inline-flex items-center gap-1 font-label text-label-md text-success"
+                          >
+                            <Icon name="check" className="w-3.5 h-3.5" />
+                            Downloaded
+                          </span>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={downloadingId === inv.id}
+                          onClick={() => void handleDownloadReceipt(inv)}
+                          startIcon={<Icon name="download" className="w-3.5 h-3.5" />}
+                          aria-label={`Download PDF receipt for ${inv.number || inv.id}`}
+                        >
+                          {downloadingId === inv.id ? 'Downloading…' : 'PDF'}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {invoices.map((inv) => (
-                <tr key={inv.id} className="border-b border-outline/60 last:border-0">
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface">{inv.number || inv.id}</td>
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface-muted">{inv.date}</td>
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface tabular-nums">
-                    {formatCurrencyCents(inv.amountCents, inv.currency)}
-                  </td>
-                  <td className="px-2 py-3">
-                    <Badge variant="soft" tone="success" className="capitalize">{inv.status}</Badge>
-                  </td>
-                  <td className="px-2 py-3 text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={downloadingId === inv.id}
-                      onClick={() => void handleDownloadReceipt(inv)}
-                      startIcon={<Icon name="download" className="w-3.5 h-3.5" />}
-                    >
-                      {downloadingId === inv.id ? 'Downloading…' : 'PDF'}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-              {invoices.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-2 py-6 text-center text-body-md text-on-surface-muted">
-                    No invoices yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                {invoices.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-2 py-6 text-center text-body-md text-on-surface-muted">
+                      No invoices yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </SectionCard>
 
       <CheckoutModal
@@ -1041,49 +1101,20 @@ function ApiTab() {
 
 /* -------------------------------- Shell ---------------------------------- */
 export function SettingsPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const tabParam = params.get('tab') as TabKey | null;
   const tab: TabKey = TABS.some((t) => t.key === tabParam) ? (tabParam as TabKey) : 'account';
   const current = TABS.find((t) => t.key === tab)!;
 
-  const selectTab = (key: TabKey) => {
-    if (key === 'account') setParams({});
-    else setParams({ tab: key });
-  };
-
   return (
-    <AppShell title="Settings" subtitle={current.description}>
-      <div className="grid grid-cols-1 lg:grid-cols-[200px_1fr] gap-gutter-md">
-        <nav aria-label="Settings sections" className="flex lg:flex-col gap-1 overflow-x-auto pb-2 lg:pb-0">
-          {TABS.map((t) => {
-            const active = t.key === tab;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => selectTab(t.key)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded text-label-md whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                    : 'text-on-surface-muted hover:text-on-surface hover:bg-surface border border-transparent'
-                }`}
-              >
-                <Icon name={t.icon} className="w-4 h-4 shrink-0" />
-                {t.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="min-w-0">
-          {tab === 'account' && <AccountTab />}
-          {tab === 'team' && <TeamTab />}
-          {tab === 'billing' && <BillingTab />}
-          {tab === 'sso' && <SsoTab />}
-          {tab === 'audit' && <AuditTab />}
-          {tab === 'api' && <ApiTab />}
-        </div>
+    <AppShell title={current.label} subtitle={current.description}>
+      <div className="min-w-0">
+        {tab === 'account' && <AccountTab />}
+        {tab === 'team' && <TeamTab />}
+        {tab === 'billing' && <BillingTab />}
+        {tab === 'sso' && <SsoTab />}
+        {tab === 'audit' && <AuditTab />}
+        {tab === 'api' && <ApiTab />}
       </div>
     </AppShell>
   );

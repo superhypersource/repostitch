@@ -4,6 +4,7 @@
  */
 
 import type { BillingCycle, PlanId } from '../business/plans';
+import { fetchWithResilience } from './httpResilience';
 
 const SESSION_TOKEN_KEY = 'repostitch_api_token_v1';
 
@@ -109,7 +110,7 @@ function buildApiHeaders(init: RequestInit): Record<string, string> {
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T | null> {
   if (typeof fetch !== 'function') return null;
   try {
-    const res = await fetch(`/api/v1${path}`, { ...init, headers: buildApiHeaders(init) });
+    const res = await fetchWithResilience(`/api/v1${path}`, { ...init, headers: buildApiHeaders(init) });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {

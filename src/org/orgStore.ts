@@ -75,6 +75,15 @@ export interface AuditEntry {
   at: string;
 }
 
+export interface Invoice {
+  id: string;
+  date: string;
+  amount: string;
+  status: 'Paid';
+  plan: PlanId;
+  billingCycle: BillingCycle;
+}
+
 export interface SsoConfig {
   enabled: boolean;
   enforced: boolean;
@@ -405,6 +414,10 @@ const SEED_INVOICES: BillingInvoice[] = [
   },
 ];
 
+export function getPeakReposPerProject(projects: Project[]): number {
+  return projects.reduce((max, project) => Math.max(max, project.repos), 0);
+}
+
 export const ALL_SCOPES = [
   'projects:read',
   'projects:write',
@@ -426,7 +439,9 @@ export const useOrgStore = create<OrgState>()(
       invoices: SEED_INVOICES,
 
       setPlan: (plan) => {
-        set((state) => ({ org: { ...state.org, plan } }));
+        set((state) => ({
+          org: { ...state.org, plan },
+        }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
           action: 'billing.plan_changed',
@@ -436,7 +451,9 @@ export const useOrgStore = create<OrgState>()(
       },
 
       setBillingCycle: (billingCycle) => {
-        set((state) => ({ org: { ...state.org, billingCycle } }));
+        set((state) => ({
+          org: { ...state.org, billingCycle },
+        }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
           action: 'billing.cycle_changed',
@@ -787,17 +804,26 @@ export const useOrgStore = create<OrgState>()(
       name: 'repostitch.org.v1',
       merge: (persistedState, currentState) => {
         const persisted = (persistedState as Partial<OrgState> | undefined) ?? {};
+        const mergedOrg: Organization = {
+          ...currentState.org,
+          ...(persisted.org ?? {}),
+          spendLimitCents:
+            persisted.org?.spendLimitCents !== undefined
+              ? persisted.org.spendLimitCents
+              : currentState.org.spendLimitCents,
+          sso: {
+            ...currentState.org.sso,
+            ...(persisted.org?.sso ?? {}),
+          },
+          scim: {
+            ...currentState.org.scim,
+            ...(persisted.org?.scim ?? {}),
+          },
+        };
         return {
           ...currentState,
           ...persisted,
-          org: {
-            ...currentState.org,
-            ...(persisted.org ?? {}),
-            spendLimitCents:
-              persisted.org?.spendLimitCents !== undefined
-                ? persisted.org.spendLimitCents
-                : currentState.org.spendLimitCents,
-          },
+          org: mergedOrg,
           usage: persisted.usage ?? currentState.usage,
           invoices: persisted.invoices ?? currentState.invoices,
         };
