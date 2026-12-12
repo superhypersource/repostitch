@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { CtaSection, PageHero, StatGrid } from '../../components/marketing/Marketing';
 import { Badge, Body, Card, Container, Mono, SectionHeader, StatusDot, Title } from '../../design-system';

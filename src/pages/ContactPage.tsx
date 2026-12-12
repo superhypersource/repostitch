@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { PageHero } from '../components/marketing/Marketing';
 import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
