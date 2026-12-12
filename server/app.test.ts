@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -12,6 +13,22 @@ import {
   validateWebhookTarget,
 } from './app.mjs';
 import { RepoStitchDb, signWebhookPayload } from './db.mjs';
+
+async function withHttpServer(
+  listener: http.RequestListener,
+  fn: (baseUrl: string) => Promise<void>
+) {
+  const server = http.createServer(listener);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    await fn(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+  }
+}
 
 describe('RepoStitch full-stack HTTP API', () => {
   it('returns health, templates, and contact persistence', async () => {
@@ -44,9 +61,52 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(db.data.contacts).toHaveLength(1);
   });
 
-  it('hashes passwords with scrypt and manages auth sessions', async () => {
+  it('requires member invites for signup, hashes passwords with scrypt, and never mutates org.plan', async () => {
     const db = new RepoStitchDb({ inMemory: true });
+    const initialPlan = db.data.org.plan;
 
+    // Uninvited signup must be rejected with 403 and leave org.plan unchanged
+    const uninvited = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Grace Hopper',
+          email: 'grace@navy.mil',
+          password: 'password123',
+          plan: 'pro',
+        }),
+      },
+      db
+    );
+    expect(uninvited.status).toBe(403);
+    expect(JSON.parse(uninvited.body as string).error.code).toBe('invite_required');
+    expect(db.data.org.plan).toBe(initialPlan);
+
+    // Owner invites Grace Hopper
+    const ownerLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(ownerLogin.status).toBe(200);
+    const ownerToken = JSON.parse(ownerLogin.body as string).token;
+
+    const invite = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+        body: JSON.stringify({ name: 'Grace Hopper', email: 'grace@navy.mil', role: 'member' }),
+      },
+      db
+    );
+    expect(invite.status).toBe(201);
+
+    // Invited signup succeeds and still does not mutate org.plan
     const signup = await dispatchApiRequest(
       {
         method: 'POST',
@@ -63,7 +123,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(signup.status).toBe(201);
     const { token, user } = JSON.parse(signup.body as string);
     expect(user.email).toBe('grace@navy.mil');
-    expect(db.data.org.plan).toBe('pro');
+    expect(db.data.org.plan).toBe(initialPlan);
 
     const me = await dispatchApiRequest(
       {
@@ -75,6 +135,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(me.status).toBe(200);
     expect(JSON.parse(me.body as string).user.email).toBe('grace@navy.mil');
+    expect(JSON.parse(me.body as string).role).toBe('member');
 
     const badLogin = await dispatchApiRequest(
       {
@@ -186,6 +247,322 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(deniedAudit.status).toBe(403);
     expect(JSON.parse(deniedAudit.body as string).error.code).toBe('insufficient_scope');
+  });
+
+  it('skips demo seeding in production unless REPOSTITCH_DEMO_MODE=true', async () => {
+    const prodDb = new RepoStitchDb({
+      inMemory: true,
+      env: { NODE_ENV: 'production' },
+    });
+    expect(prodDb.data.users).toHaveLength(0);
+    expect(prodDb.data.apiKeys).toHaveLength(0);
+    expect(prodDb.data.members).toHaveLength(0);
+
+    const demoLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      prodDb
+    );
+    expect(demoLogin.status).toBe(401);
+
+    const demoKeyProjects = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+      },
+      prodDb
+    );
+    expect(demoKeyProjects.status).toBe(401);
+
+    // Explicit REPOSTITCH_DEMO_MODE=true re-enables demo credentials even in production
+    const demoOverrideDb = new RepoStitchDb({
+      inMemory: true,
+      env: { NODE_ENV: 'production', REPOSTITCH_DEMO_MODE: 'true' },
+    });
+    expect(demoOverrideDb.data.users.some((u: { email: string }) => u.email === 'demo@repostitch.dev')).toBe(true);
+    expect(demoOverrideDb.data.apiKeys).toHaveLength(1);
+  });
+
+  it('supports initial owner bootstrap via env vars or one-time signup and locks afterward', async () => {
+    // 1. Env var bootstrap
+    const envBootDb = new RepoStitchDb({
+      inMemory: true,
+      env: {
+        NODE_ENV: 'production',
+        REPOSTITCH_ADMIN_EMAIL: 'owner@acme.dev',
+        REPOSTITCH_ADMIN_PASSWORD: 'super-secret-password',
+      },
+    });
+    expect(envBootDb.data.users).toHaveLength(1);
+    expect(envBootDb.data.members).toHaveLength(1);
+    expect(envBootDb.data.members[0].role).toBe('owner');
+
+    const envOwnerLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'owner@acme.dev', password: 'super-secret-password' }),
+      },
+      envBootDb
+    );
+    expect(envOwnerLogin.status).toBe(200);
+
+    // Subsequent uninvited signup is blocked
+    const blockedAfterEnv = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Attacker',
+          email: 'attacker@evil.example',
+          password: 'password123',
+        }),
+      },
+      envBootDb
+    );
+    expect(blockedAfterEnv.status).toBe(403);
+
+    // 2. One-time bootstrap signup on empty production DB
+    const emptyProdDb = new RepoStitchDb({
+      inMemory: true,
+      env: { NODE_ENV: 'production' },
+    });
+    const firstSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Initial Owner',
+          email: 'founder@acme.dev',
+          password: 'founder-password-123',
+          plan: 'pro',
+        }),
+      },
+      emptyProdDb
+    );
+    expect(firstSignup.status).toBe(201);
+    expect(emptyProdDb.data.members[0].role).toBe('owner');
+    expect(emptyProdDb.data.org.plan).toBe('team');
+
+    const { token: ownerToken } = JSON.parse(firstSignup.body as string);
+    const ownerAudit = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/audit',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      },
+      emptyProdDb
+    );
+    expect(ownerAudit.status).toBe(200);
+
+    // Second uninvited signup is now locked
+    const secondSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Uninvited User',
+          email: 'uninvited@evil.example',
+          password: 'password123',
+        }),
+      },
+      emptyProdDb
+    );
+    expect(secondSignup.status).toBe(403);
+  });
+
+  it('enforces member RBAC scopes and denies suspended or missing members', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+
+    const ownerLogin = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const ownerHeaders = { Authorization: `Bearer ${JSON.parse(ownerLogin.body as string).token}` };
+
+    // Invite a viewer and a member
+    const inviteViewer = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: ownerHeaders,
+        body: JSON.stringify({ name: 'Vic Viewer', email: 'viewer@acme.dev', role: 'viewer' }),
+      },
+      db
+    );
+    expect(inviteViewer.status).toBe(201);
+    const viewerMemberId = JSON.parse(inviteViewer.body as string).data.id;
+
+    const inviteMember = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: ownerHeaders,
+        body: JSON.stringify({ name: 'Dev Member', email: 'dev@acme.dev', role: 'member' }),
+      },
+      db
+    );
+    expect(inviteMember.status).toBe(201);
+
+    // Both complete signup
+    const viewerSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Vic Viewer',
+          email: 'viewer@acme.dev',
+          password: 'viewer-password-1',
+        }),
+      },
+      db
+    );
+    expect(viewerSignup.status).toBe(201);
+    const viewerHeaders = { Authorization: `Bearer ${JSON.parse(viewerSignup.body as string).token}` };
+
+    const memberSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Dev Member',
+          email: 'dev@acme.dev',
+          password: 'member-password-1',
+        }),
+      },
+      db
+    );
+    expect(memberSignup.status).toBe(201);
+    const memberHeaders = { Authorization: `Bearer ${JSON.parse(memberSignup.body as string).token}` };
+
+    // Viewer can read projects but cannot write projects or access admin endpoints
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: viewerHeaders }, db)).status).toBe(200);
+    expect(
+      (
+        await dispatchApiRequest(
+          { method: 'POST', url: '/api/v1/projects', headers: viewerHeaders, body: JSON.stringify({ name: 'Blocked' }) },
+          db
+        )
+      ).status
+    ).toBe(403);
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/audit', headers: viewerHeaders }, db)).status).toBe(403);
+    expect(
+      (
+        await dispatchApiRequest(
+          { method: 'POST', url: '/api/v1/api-keys', headers: viewerHeaders, body: JSON.stringify({ name: 'Nope' }) },
+          db
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await dispatchApiRequest(
+          { method: 'PATCH', url: '/api/v1/org', headers: viewerHeaders, body: JSON.stringify({ name: 'Hacked' }) },
+          db
+        )
+      ).status
+    ).toBe(403);
+
+    // Member can create projects and run stitches, but gets 403 on admin endpoints
+    const memberProject = await dispatchApiRequest(
+      { method: 'POST', url: '/api/v1/projects', headers: memberHeaders, body: JSON.stringify({ name: 'Member App' }) },
+      db
+    );
+    expect(memberProject.status).toBe(201);
+    const memberProjectId = JSON.parse(memberProject.body as string).data.id;
+    expect(
+      (
+        await dispatchApiRequest(
+          { method: 'POST', url: `/api/v1/projects/${memberProjectId}/stitch`, headers: memberHeaders, body: JSON.stringify({}) },
+          db
+        )
+      ).status
+    ).toBe(201);
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/audit', headers: memberHeaders }, db)).status).toBe(403);
+    expect(
+      (
+        await dispatchApiRequest(
+          { method: 'POST', url: '/api/v1/api-keys', headers: memberHeaders, body: JSON.stringify({ name: 'Nope' }) },
+          db
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await dispatchApiRequest(
+          { method: 'PATCH', url: '/api/v1/org', headers: memberHeaders, body: JSON.stringify({ name: 'Hacked' }) },
+          db
+        )
+      ).status
+    ).toBe(403);
+
+    // Suspending the viewer immediately invalidates their session and blocks login
+    const suspend = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: `/api/v1/org/members/${viewerMemberId}`,
+        headers: ownerHeaders,
+        body: JSON.stringify({ status: 'suspended' }),
+      },
+      db
+    );
+    expect(suspend.status).toBe(200);
+    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: viewerHeaders }, db)).status).toBe(401);
+    expect(
+      (
+        await dispatchApiRequest(
+          {
+            method: 'POST',
+            url: '/api/v1/auth/login',
+            body: JSON.stringify({ email: 'viewer@acme.dev', password: 'viewer-password-1' }),
+          },
+          db
+        )
+      ).status
+    ).toBe(403);
+  });
+
+  it('emits Access-Control-Allow-Origin only for exact allowlisted origins', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const listener = createRequestListener({
+      db,
+      serveStatic: false,
+      allowedOrigins: 'https://studio.repostitch.dev, http://localhost:5173',
+    });
+
+    await withHttpServer(listener, async (baseUrl) => {
+      // Untrusted origin receives no Access-Control-Allow-Origin header
+      const untrustedRes = await fetch(`${baseUrl}/api/v1/health`, {
+        headers: { Origin: 'https://untrusted.example' },
+      });
+      expect(untrustedRes.status).toBe(200);
+      expect(untrustedRes.headers.get('access-control-allow-origin')).toBeNull();
+
+      // Prefix/suffix spoofed origin also receives no Access-Control-Allow-Origin header
+      const spoofedRes = await fetch(`${baseUrl}/api/v1/health`, {
+        headers: { Origin: 'https://studio.repostitch.dev.evil.example' },
+      });
+      expect(spoofedRes.status).toBe(200);
+      expect(spoofedRes.headers.get('access-control-allow-origin')).toBeNull();
+
+      // Exact allowlisted origin receives Access-Control-Allow-Origin
+      const allowedRes = await fetch(`${baseUrl}/api/v1/health`, {
+        headers: { Origin: 'https://studio.repostitch.dev' },
+      });
+      expect(allowedRes.status).toBe(200);
+      expect(allowedRes.headers.get('access-control-allow-origin')).toBe(
+        'https://studio.repostitch.dev'
+      );
+      expect(allowedRes.headers.get('vary')).toContain('Origin');
+    });
   });
 });
 
@@ -769,5 +1146,159 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Deferred API key lastUsedAt disk persistence', () => {
+  const tempDirs: string[] = [];
+  const dbs: RepoStitchDb[] = [];
+  const originalKeyFlushEnv = process.env.REPOSTITCH_KEY_FLUSH_MS;
+
+  function createFileBackedDb(options: { flushIntervalMs?: number } = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-db-'));
+    tempDirs.push(dir);
+    const filePath = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({ filePath, ...options });
+    dbs.push(db);
+    return { db, filePath };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (originalKeyFlushEnv === undefined) {
+      delete process.env.REPOSTITCH_KEY_FLUSH_MS;
+    } else {
+      process.env.REPOSTITCH_KEY_FLUSH_MS = originalKeyFlushEnv;
+    }
+    while (dbs.length > 0) {
+      const db = dbs.pop()!;
+      db.dirty = false;
+      db.flush();
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('defers disk writes on repeated rsk_* reads while keeping in-memory lastUsedAt current, and persists on flush()', async () => {
+    const { db, filePath } = createFileBackedDb({ flushIntervalMs: 60_000 });
+    const initialLastUsedAt = db.data.apiKeys[0].lastUsedAt;
+    const saveSpy = vi.spyOn(db, 'save');
+
+    const headers = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+    for (let i = 0; i < 5; i += 1) {
+      const res = await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+      expect(res.status).toBe(200);
+    }
+
+    // Zero synchronous disk writes during read-only rsk_* requests
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.dirty).toBe(true);
+
+    // In-memory lastUsedAt is updated and visible via GET /api/v1/api-keys
+    const updatedLastUsedAt = db.data.apiKeys[0].lastUsedAt;
+    expect(updatedLastUsedAt).not.toBe(initialLastUsedAt);
+    const keysRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/api-keys', headers }, db);
+    expect(keysRes.status).toBe(200);
+    expect(JSON.parse(keysRes.body as string).data[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    // Disk file still holds the initial timestamp until flushed
+    const beforeFlushDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(beforeFlushDisk.apiKeys[0].lastUsedAt).toBe(initialLastUsedAt);
+
+    // flush() persists the updated timestamp and clears dirty state
+    const finalInMemoryLastUsedAt = db.data.apiKeys[0].lastUsedAt;
+    db.flush();
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(db.dirty).toBe(false);
+
+    const afterFlushDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(afterFlushDisk.apiKeys[0].lastUsedAt).toBe(finalInMemoryLastUsedAt);
+
+    // Subsequent flush() with no dirty changes is a no-op
+    db.flush();
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists updated lastUsedAt during normal mutating requests and clears pending timer', async () => {
+    const { db, filePath } = createFileBackedDb({ flushIntervalMs: 60_000 });
+    const saveSpy = vi.spyOn(db, 'save');
+    const headers = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+
+    const readRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+    expect(readRes.status).toBe(200);
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.dirty).toBe(true);
+    expect(db._flushTimer).not.toBeNull();
+
+    // Mutating request calls save() once via appendAudit(), persisting both project and lastUsedAt
+    const createRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers,
+        body: JSON.stringify({ name: 'Deferred Flush Project', repos: ['shadcn/ui'] }),
+      },
+      db
+    );
+    expect(createRes.status).toBe(201);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(db.dirty).toBe(false);
+    expect(db._flushTimer).toBeNull();
+
+    const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
+    expect(persisted.projects.some((p: { name: string }) => p.name === 'Deferred Flush Project')).toBe(true);
+  });
+
+  it('coalesces repeated rsk_* reads and flushes once when the interval timer expires', async () => {
+    vi.useFakeTimers();
+    const { db, filePath } = createFileBackedDb({ flushIntervalMs: 500 });
+    const saveSpy = vi.spyOn(db, 'save');
+    const headers = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+
+    await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+    await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+    await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.dirty).toBe(true);
+
+    vi.advanceTimersByTime(499);
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(db.dirty).toBe(false);
+    expect(db._flushTimer).toBeNull();
+
+    const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
+  });
+
+  it('ignores markDirty() for in-memory stores and safely falls back on invalid flushIntervalMs values', () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const memDb = new RepoStitchDb({ inMemory: true, flushIntervalMs: 100 });
+    memDb.markDirty();
+    expect(memDb.dirty).toBe(false);
+    expect(memDb._flushTimer).toBeNull();
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
+
+    const { db: zeroDb } = createFileBackedDb({ flushIntervalMs: 0 });
+    expect(zeroDb.flushIntervalMs).toBe(60_000);
+
+    const { db: negativeDb } = createFileBackedDb({ flushIntervalMs: -50 });
+    expect(negativeDb.flushIntervalMs).toBe(60_000);
+
+    process.env.REPOSTITCH_KEY_FLUSH_MS = '1234';
+    const { db: envDb } = createFileBackedDb();
+    expect(envDb.flushIntervalMs).toBe(1234);
+
+    process.env.REPOSTITCH_KEY_FLUSH_MS = '0';
+    const { db: badEnvDb } = createFileBackedDb();
+    expect(badEnvDb.flushIntervalMs).toBe(60_000);
   });
 });
