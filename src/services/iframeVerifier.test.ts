@@ -60,6 +60,20 @@ describe('iframeVerifier schema validation, probe injection, and sandboxed execu
       parseSharedStateSyncMessage({
         type: 'repostitch:state-sync',
         surface: 'dashboard',
+        patch: { constructor: 'polluted' },
+      })
+    ).toBeNull();
+    expect(
+      parseSharedStateSyncMessage({
+        type: 'repostitch:state-sync',
+        surface: 'dashboard',
+        patch: { toString: 'polluted' },
+      })
+    ).toBeNull();
+    expect(
+      parseSharedStateSyncMessage({
+        type: 'repostitch:state-sync',
+        surface: 'dashboard',
         patch: {},
       })
     ).toBeNull();

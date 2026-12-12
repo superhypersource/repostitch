@@ -108,26 +108,27 @@ export function parseSharedStateSyncMessage(
   const entries = Object.entries(rawPatch);
   if (entries.length === 0 || entries.length > MAX_SHARED_STATE_KEYS) return null;
 
-  const cleanPatch: SharedSurfaceState = {};
+  const safeEntries = new Map<string, SharedSurfaceStateValue>();
   for (const [key, value] of entries) {
     if (
       !key ||
       key.length > MAX_SHARED_STATE_KEY_LEN ||
       key === '__proto__' ||
       key === 'constructor' ||
-      key === 'prototype'
+      key === 'prototype' ||
+      Object.prototype.hasOwnProperty.call(Object.prototype, key)
     ) {
       return null;
     }
     if (!isValidSharedStateValue(value)) {
       return null;
     }
-    cleanPatch[key] = value;
+    safeEntries.set(key, value);
   }
 
   return {
     surface: obj.surface,
-    patch: cleanPatch,
+    patch: Object.fromEntries(safeEntries) as SharedSurfaceState,
   };
 }
 
