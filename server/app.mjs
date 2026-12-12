@@ -940,7 +940,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
  * Create a Node HTTP request listener serving both /api/v1/* and (optionally) built static files.
  */
 export function createRequestListener(options = {}) {
-  const db = options.db || new RepoStitchDb({ inMemory: options.inMemory, filePath: options.filePath });
+  const db =
+    options.db ||
+    new RepoStitchDb({
+      inMemory: options.inMemory,
+      filePath: options.filePath,
+      flushIntervalMs: options.flushIntervalMs,
+    });
   const distDir = options.distDir || path.resolve(process.cwd(), 'dist');
   const serveStatic = options.serveStatic ?? fs.existsSync(path.join(distDir, 'index.html'));
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);

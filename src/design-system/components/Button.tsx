@@ -89,11 +89,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       >
         {loading ? (
           <svg
-            className="animate-spin"
+            className={cn('animate-spin', iconSize[size])}
             viewBox="0 0 24 24"
             fill="none"
             aria-hidden="true"
-            style={{ width: iconSize[size], height: iconSize[size] }}
           >
             <circle
               className="text-current opacity-25"
@@ -110,13 +109,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
             />
           </svg>
         ) : startIcon ? (
-          <span className="shrink-0" style={{ width: iconSize[size], height: iconSize[size] }}>
+          <span className={cn('inline-flex items-center justify-center shrink-0', iconSize[size])}>
             {startIcon}
           </span>
         ) : null}
         <span className="truncate">{children}</span>
         {!loading && endIcon && (
-          <span className="shrink-0" style={{ width: iconSize[size], height: iconSize[size] }}>
+          <span className={cn('inline-flex items-center justify-center shrink-0', iconSize[size])}>
             {endIcon}
           </span>
         )}

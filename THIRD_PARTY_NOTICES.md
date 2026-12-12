@@ -226,7 +226,6 @@ own licenses. This file is informational; each package ships its full text.
 | react-dom | 18.3.1 | MIT |
 | react-refresh | 0.17.0 | MIT |
 | react-router | 7.18.7 | MIT |
-| react-router-dom | 7.18.7 | MIT |
 | read-cache | 1.0.2 | MIT |
 | readable-stream | 2.3.8 | MIT |
 | readdirp | 3.6.0 | MIT |

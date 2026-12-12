@@ -1099,3 +1099,157 @@ describe('RepoStitchDb encapsulation, slug uniqueness, and schema validation', (
     expect(db.authenticateApiKey(token)).toBeNull();
   });
 });
+
+describe('Deferred API key lastUsedAt disk persistence', () => {
+  const tempDirs: string[] = [];
+  const dbs: RepoStitchDb[] = [];
+  const originalKeyFlushEnv = process.env.REPOSTITCH_KEY_FLUSH_MS;
+
+  function createFileBackedDb(options: { flushIntervalMs?: number } = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-db-'));
+    tempDirs.push(dir);
+    const filePath = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({ filePath, ...options });
+    dbs.push(db);
+    return { db, filePath };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (originalKeyFlushEnv === undefined) {
+      delete process.env.REPOSTITCH_KEY_FLUSH_MS;
+    } else {
+      process.env.REPOSTITCH_KEY_FLUSH_MS = originalKeyFlushEnv;
+    }
+    while (dbs.length > 0) {
+      const db = dbs.pop()!;
+      db.dirty = false;
+      db.flush();
+    }
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('defers disk writes on repeated rsk_* reads while keeping in-memory lastUsedAt current, and persists on flush()', async () => {
+    const { db, filePath } = createFileBackedDb({ flushIntervalMs: 60_000 });
+    const initialLastUsedAt = db.listApiKeys()[0].lastUsedAt;
+    const saveSpy = vi.spyOn(db, 'save');
+
+    const headers = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+    for (let i = 0; i < 5; i += 1) {
+      const res = await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+      expect(res.status).toBe(200);
+    }
+
+    // Zero synchronous disk writes during read-only rsk_* requests
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.dirty).toBe(true);
+
+    // In-memory lastUsedAt is updated and visible via GET /api/v1/api-keys
+    const updatedLastUsedAt = db.listApiKeys()[0].lastUsedAt;
+    expect(updatedLastUsedAt).not.toBe(initialLastUsedAt);
+    const keysRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/api-keys', headers }, db);
+    expect(keysRes.status).toBe(200);
+    expect(JSON.parse(keysRes.body as string).data[0].lastUsedAt).toBe(db.listApiKeys()[0].lastUsedAt);
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    // Disk file still holds the initial timestamp until flushed
+    const beforeFlushDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(beforeFlushDisk.apiKeys[0].lastUsedAt).toBe(initialLastUsedAt);
+
+    // flush() persists the updated timestamp and clears dirty state
+    const finalInMemoryLastUsedAt = db.listApiKeys()[0].lastUsedAt;
+    db.flush();
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(db.dirty).toBe(false);
+
+    const afterFlushDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(afterFlushDisk.apiKeys[0].lastUsedAt).toBe(finalInMemoryLastUsedAt);
+
+    // Subsequent flush() with no dirty changes is a no-op
+    db.flush();
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists updated lastUsedAt during normal mutating requests and clears pending timer', async () => {
+    const { db, filePath } = createFileBackedDb({ flushIntervalMs: 60_000 });
+    const saveSpy = vi.spyOn(db, 'save');
+    const headers = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+
+    const readRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+    expect(readRes.status).toBe(200);
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.dirty).toBe(true);
+    expect(db._flushTimer).not.toBeNull();
+
+    // Mutating request calls save() via createProject() and appendAudit(), persisting both project and lastUsedAt
+    const createRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers,
+        body: JSON.stringify({ name: 'Deferred Flush Project', repos: ['shadcn/ui'] }),
+      },
+      db
+    );
+    expect(createRes.status).toBe(201);
+    expect(saveSpy).toHaveBeenCalled();
+    expect(db.dirty).toBe(false);
+    expect(db._flushTimer).toBeNull();
+
+    const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.listApiKeys()[0].lastUsedAt);
+    expect(persisted.projects.some((p: { name: string }) => p.name === 'Deferred Flush Project')).toBe(true);
+  });
+
+  it('coalesces repeated rsk_* reads and flushes once when the interval timer expires', async () => {
+    vi.useFakeTimers();
+    const { db, filePath } = createFileBackedDb({ flushIntervalMs: 500 });
+    const saveSpy = vi.spyOn(db, 'save');
+    const headers = { Authorization: 'Bearer rsk_live_demo_ci_token' };
+
+    await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+    await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+    await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+
+    expect(saveSpy).not.toHaveBeenCalled();
+    expect(db.dirty).toBe(true);
+
+    vi.advanceTimersByTime(499);
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(db.dirty).toBe(false);
+    expect(db._flushTimer).toBeNull();
+
+    const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.listApiKeys()[0].lastUsedAt);
+  });
+
+  it('ignores markDirty() for in-memory stores and safely falls back on invalid flushIntervalMs values', () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    const memDb = new RepoStitchDb({ inMemory: true, flushIntervalMs: 100 });
+    memDb.markDirty();
+    expect(memDb.dirty).toBe(false);
+    expect(memDb._flushTimer).toBeNull();
+    expect(setTimeoutSpy).not.toHaveBeenCalled();
+
+    const { db: zeroDb } = createFileBackedDb({ flushIntervalMs: 0 });
+    expect(zeroDb.flushIntervalMs).toBe(60_000);
+
+    const { db: negativeDb } = createFileBackedDb({ flushIntervalMs: -50 });
+    expect(negativeDb.flushIntervalMs).toBe(60_000);
+
+    process.env.REPOSTITCH_KEY_FLUSH_MS = '1234';
+    const { db: envDb } = createFileBackedDb();
+    expect(envDb.flushIntervalMs).toBe(1234);
+
+    process.env.REPOSTITCH_KEY_FLUSH_MS = '0';
+    const { db: badEnvDb } = createFileBackedDb();
+    expect(badEnvDb.flushIntervalMs).toBe(60_000);
+  });
+});
