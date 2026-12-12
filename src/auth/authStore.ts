@@ -1,20 +1,27 @@
 /**
- * Authentication store (client-side adapter).
+ * Authentication store (client-side adapter with full-stack backend sync).
  *
- * This is a local-first reference adapter: accounts and sessions persist to
- * localStorage so the product is fully demoable with zero backend. Swap the
- * `signIn`/`signUp` bodies for your API or OIDC flow to go live.
+ * Awaits real backend responses for signup/signin and surfaces server errors
+ * without creating broken local-only sessions. Falls back to local-only mode
+ * strictly when no backend server is reachable (networkError).
  */
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { PlanId } from '../business/plans';
-import { loginWithBackend, logoutBackend, signupWithBackend } from '../services/apiClient';
+import { useOrgStore } from '../org/orgStore';
+import {
+  loginWithBackend,
+  logoutBackend,
+  setApiSessionToken,
+  signupWithBackend,
+} from '../services/apiClient';
 
 export type AuthProvider = 'email' | 'github' | 'google';
 
 export interface AuthUser {
   id: string;
+  orgId?: string;
   name: string;
   email: string;
   avatarUrl?: string;
@@ -40,8 +47,8 @@ export interface AuthResult {
 interface AuthState {
   user: AuthUser | null;
   accounts: AccountRecord[];
-  signUp: (input: { name: string; email: string; password: string }) => AuthResult;
-  signIn: (input: { email: string; password: string; provider?: AuthProvider }) => AuthResult;
+  signUp: (input: { name: string; email: string; password: string }) => Promise<AuthResult>;
+  signIn: (input: { email: string; password: string; provider?: AuthProvider }) => Promise<AuthResult>;
   signInOAuth: (provider: Exclude<AuthProvider, 'email'>, profile?: { name: string; email: string }) => void;
   signOut: () => void;
   updateProfile: (updates: Partial<Pick<AuthUser, 'name' | 'email' | 'avatarUrl' | 'plan'>>) => void;
@@ -90,18 +97,64 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       accounts: [SEED_ACCOUNT],
 
-      signUp: ({ name, email, password }) => {
+      signUp: async ({ name, email, password }) => {
+        const trimmedName = name.trim();
         const normalized = normalizeEmail(email);
-        if (!name.trim()) return { ok: false, error: 'Please enter your name.' };
+        if (!trimmedName) return { ok: false, error: 'Please enter your name.' };
         if (!isValidEmail(normalized)) return { ok: false, error: 'Enter a valid email address.' };
         if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+
+        const backendRes = await signupWithBackend({
+          name: trimmedName,
+          email: normalized,
+          password,
+        });
+
+        if (backendRes.ok) {
+          const remoteUser = backendRes.data.user;
+          const createdAt = remoteUser.createdAt ?? new Date().toISOString();
+          const plan: PlanId = remoteUser.plan ?? backendRes.data.org?.plan ?? 'free';
+          const user: AuthUser = {
+            id: remoteUser.id,
+            orgId: remoteUser.orgId ?? backendRes.data.org?.id,
+            name: remoteUser.name,
+            email: normalizeEmail(remoteUser.email),
+            provider: remoteUser.provider ?? 'email',
+            plan,
+            createdAt,
+          };
+          const account: AccountRecord = {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            passwordHash: hashPassword(password),
+            provider: user.provider,
+            createdAt,
+          };
+          set((state) => ({
+            accounts: state.accounts.some((a) => a.email === user.email)
+              ? state.accounts.map((a) => (a.email === user.email ? account : a))
+              : [...state.accounts, account],
+            user,
+          }));
+          useOrgStore.getState().initializePersonalWorkspace(user, backendRes.data.org);
+          await useOrgStore.getState().hydrateWorkspaceFromServer();
+          return { ok: true };
+        }
+
+        // Never fall back to a local-only session when the backend rejected the request.
+        if (!backendRes.networkError) {
+          return { ok: false, error: backendRes.message };
+        }
+
+        // Static-only offline fallback when no backend server is reachable.
         if (get().accounts.some((a) => a.email === normalized)) {
           return { ok: false, error: 'An account with this email already exists. Sign in instead.' };
         }
 
         const account: AccountRecord = {
           id: `acct_${Date.now().toString(36)}`,
-          name: name.trim(),
+          name: trimmedName,
           email: normalized,
           passwordHash: hashPassword(password),
           provider: 'email',
@@ -115,13 +168,45 @@ export const useAuthStore = create<AuthState>()(
           plan: 'free',
           createdAt: account.createdAt,
         };
+        setApiSessionToken(null);
         set((state) => ({ accounts: [...state.accounts, account], user }));
-        void signupWithBackend({ name: account.name, email: account.email, password });
+        useOrgStore.getState().initializePersonalWorkspace(user);
         return { ok: true };
       },
 
-      signIn: ({ email, password }) => {
+      signIn: async ({ email, password }) => {
         const normalized = normalizeEmail(email);
+        if (!isValidEmail(normalized)) {
+          return { ok: false, error: 'Enter a valid email address.' };
+        }
+
+        const backendRes = await loginWithBackend({ email: normalized, password });
+
+        if (backendRes.ok) {
+          const remoteUser = backendRes.data.user;
+          const createdAt = remoteUser.createdAt ?? new Date().toISOString();
+          const plan: PlanId = remoteUser.plan ?? backendRes.data.org?.plan ?? 'free';
+          const user: AuthUser = {
+            id: remoteUser.id,
+            orgId: remoteUser.orgId ?? backendRes.data.org?.id,
+            name: remoteUser.name,
+            email: normalizeEmail(remoteUser.email),
+            provider: remoteUser.provider ?? 'email',
+            plan,
+            createdAt,
+          };
+          set({ user });
+          useOrgStore.getState().initializePersonalWorkspace(user, backendRes.data.org);
+          await useOrgStore.getState().hydrateWorkspaceFromServer();
+          return { ok: true };
+        }
+
+        // Never fall back to a local-only session when the backend rejected the request.
+        if (!backendRes.networkError) {
+          return { ok: false, error: backendRes.message };
+        }
+
+        // Static-only offline fallback when no backend server is reachable.
         const account = get().accounts.find((a) => a.email === normalized);
         if (!account) {
           return { ok: false, error: 'No account found for that email. Create one to get started.' };
@@ -137,8 +222,13 @@ export const useAuthStore = create<AuthState>()(
           plan: account.email === SEED_EMAIL ? 'team' : 'free',
           createdAt: account.createdAt,
         };
+        setApiSessionToken(null);
         set({ user });
-        void loginWithBackend({ email: account.email, password });
+        if (account.email === SEED_EMAIL) {
+          useOrgStore.getState().loadDemoWorkspace();
+        } else {
+          useOrgStore.getState().initializePersonalWorkspace(user);
+        }
         return { ok: true };
       },
 
@@ -162,16 +252,23 @@ export const useAuthStore = create<AuthState>()(
           plan: email === SEED_EMAIL ? 'team' : 'free',
           createdAt: account.createdAt,
         };
+        setApiSessionToken(null);
         set((state) => ({
           accounts: state.accounts.some((a) => a.email === email)
             ? state.accounts
             : [...state.accounts, account],
           user,
         }));
+        if (email === SEED_EMAIL) {
+          useOrgStore.getState().loadDemoWorkspace();
+        } else {
+          useOrgStore.getState().initializePersonalWorkspace(user);
+        }
       },
 
       signOut: () => {
         set({ user: null });
+        useOrgStore.getState().resetWorkspace();
         void logoutBackend();
       },
 

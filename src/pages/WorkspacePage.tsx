@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
@@ -13,11 +13,13 @@ import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
 import { ProductBriefModal } from '../components/modals/ProductBriefModal';
 import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
+import { savePendingStitch } from '../services/pendingStitch';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
 export function WorkspacePage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isEmbed = searchParams.get('embed') === '1';
   const user = useAuthStore((s) => s.user);
@@ -174,11 +176,23 @@ export function WorkspacePage() {
 
   const handleSaveToDashboard = () => {
     const slugs = workspaceRepos.map((r) => r.slug);
-    const targetSlug = slugify(projectTitle);
+    const trimmedTitle = projectTitle.trim() || 'Untitled Stitch';
+    if (!user) {
+      savePendingStitch({
+        name: trimmedTitle,
+        description: productBlueprint.tagline || '',
+        repoSlugs: slugs,
+        presetId: designPresetId,
+        status: 'live',
+      });
+      navigate('/signup?next=save');
+      return;
+    }
+    const targetSlug = slugify(trimmedTitle);
     const existing = projects.find((p) => p.slug === targetSlug);
     if (existing) {
       updateProject(existing.id, {
-        name: projectTitle,
+        name: trimmedTitle,
         description: productBlueprint.tagline,
         repoSlugs: slugs,
         repos: slugs.length,
@@ -187,7 +201,7 @@ export function WorkspacePage() {
       });
     } else {
       addProject({
-        name: projectTitle,
+        name: trimmedTitle,
         description: productBlueprint.tagline,
         repoSlugs: slugs,
         presetId: designPresetId,
@@ -306,19 +320,21 @@ export function WorkspacePage() {
               </span>
             </button>
 
-            {user && (
-              <button
-                type="button"
-                onClick={handleSaveToDashboard}
-                title="Save stitch to your Dashboard projects"
-                className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
-              >
-                <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
-                  {savedNotice ? 'check' : 'bookmark_add'}
-                </span>
-                <span>{savedNotice ? 'Saved' : 'Save'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleSaveToDashboard}
+              title={
+                user
+                  ? 'Save stitch to your Dashboard projects'
+                  : 'Create a free account to save this stitch'
+              }
+              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+            >
+              <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
+                {savedNotice ? 'check' : 'bookmark_add'}
+              </span>
+              <span>{savedNotice ? 'Saved' : 'Save'}</span>
+            </button>
 
             <button
               type="button"
@@ -410,19 +426,17 @@ export function WorkspacePage() {
                     <span>Brief</span>
                   </button>
 
-                  {user && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => runMoreAction(handleSaveToDashboard)}
-                      className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                        {savedNotice ? 'check' : 'bookmark_add'}
-                      </span>
-                      <span>{savedNotice ? 'Saved' : 'Save'}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMoreAction(handleSaveToDashboard)}
+                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+                      {savedNotice ? 'check' : 'bookmark_add'}
+                    </span>
+                    <span>{savedNotice ? 'Saved' : 'Save'}</span>
+                  </button>
 
                   <button
                     type="button"
