@@ -89,7 +89,7 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       text: '#F8FAFC',
       mutedText: '#94A3B8',
       border: '#232334',
-      primary: '#6366F1',
+      primary: '#818CF8',
       secondary: '#22D3EE',
     },
     typographyHint: 'Inter tight display scale with spring-lifted bento cards and responsive breakpoint cues.',
