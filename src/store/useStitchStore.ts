@@ -4,6 +4,7 @@ import type {
   DesignPresetId,
   ExternalContextUrl,
   GitHubUser,
+  LlmTokenUsage,
   PreviewDevice,
   PreviewMode,
   ProductBlueprint,
@@ -41,6 +42,7 @@ import {
   getStoredOpenRouterKey,
   getStoredOpenRouterModel,
   hasActiveLlmKey,
+  isAbortError,
   setStoredGeminiKey,
   setStoredLlmProvider,
   setStoredOpenRouterKey,
@@ -115,10 +117,90 @@ export interface CanvasSnapshot {
 }
 
 const MAX_CANVAS_HISTORY = 20;
+const DEFAULT_TOKEN_BUDGET_LIMIT = 100_000;
 const MAX_REFINEMENT_HISTORY = 12;
 const MAX_RUNTIME_REPAIR_ATTEMPTS = 2;
 
 let activeAiAbortController: AbortController | null = null;
+
+function createEmptyTokenUsage(): LlmTokenUsage {
+  return { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+}
+
+function addTokenUsage(current: LlmTokenUsage, delta?: LlmTokenUsage): LlmTokenUsage {
+  if (!delta) return current;
+  return {
+    promptTokens: current.promptTokens + delta.promptTokens,
+    completionTokens: current.completionTokens + delta.completionTokens,
+    totalTokens: current.totalTokens + delta.totalTokens,
+  };
+}
+
+function upsertSwarmStep(steps: SwarmStepEntry[], entry: SwarmStepEntry): SwarmStepEntry[] {
+  const idx = steps.findIndex((item) => item.id === entry.id);
+  if (idx >= 0) {
+    const next = steps.slice();
+    next[idx] = entry;
+    return next;
+  }
+  return [...steps, entry];
+}
+
+function markRunningStepsCancelled(steps: SwarmStepEntry[]): SwarmStepEntry[] {
+  let changed = false;
+  const next = steps.map((step) => {
+    if (step.status !== 'running') return step;
+    changed = true;
+    return {
+      ...step,
+      status: 'cancelled' as const,
+      summary: `${step.agentName} cancelled by user`,
+      errorMessage: 'Cancelled by user',
+      streamPreview: undefined,
+      timestamp: nowTime(),
+    };
+  });
+  return changed ? next : steps;
+}
+
+function createThrottledChunkEmitter(
+  onFlush: (preview: string) => void,
+  intervalMs = 100
+): { push: (chunk: string) => void; flush: () => void; dispose: () => void } {
+  let buffer = '';
+  let lastEmitAt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const emitNow = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    lastEmitAt = Date.now();
+    onFlush(buffer);
+  };
+
+  return {
+    push: (chunk: string) => {
+      buffer = (buffer + chunk).slice(-320);
+      const elapsed = Date.now() - lastEmitAt;
+      if (elapsed >= intervalMs) {
+        emitNow();
+      } else if (timer === null) {
+        timer = setTimeout(emitNow, intervalMs - elapsed);
+      }
+    },
+    flush: () => {
+      if (buffer) emitNow();
+    },
+    dispose: () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+  };
+}
 
 function createEmptyRefinementHistory(): Record<SurfaceMode, RefinementTurn[]> {
   return {
@@ -202,6 +284,11 @@ interface StitchState {
   externalContextUrls: ExternalContextUrl[];
   swarmSteps: SwarmStepEntry[];
   isSynthesizing: boolean;
+  activeAbortController: AbortController | null;
+  sessionTokenUsage: LlmTokenUsage;
+  tokenBudgetLimit: number;
+  isTraceOpen: boolean;
+  liveStreamPreview: string;
   repoLibraryTab: RepoLibraryTab;
   repoSearchQuery: string;
   consoleLogs: ConsoleLogEntry[];
@@ -250,11 +337,16 @@ interface StitchState {
   autoLayout: () => void;
   runStitch: () => void;
   autoStitch: () => Promise<void>;
-  inventProduct: () => Promise<void>;
-  generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
+  inventProduct: (externalSignal?: AbortSignal) => Promise<void>;
+  generateDesign: (surfaceOverride?: SurfaceMode, externalSignal?: AbortSignal) => Promise<void>;
   generateAllSelectedScreens: () => Promise<void>;
   refineDesign: (instruction: string) => Promise<void>;
+  cancelActiveRun: () => void;
   cancelActiveAiRun: () => void;
+  setTraceOpen: (open: boolean) => void;
+  toggleTrace: () => void;
+  setTokenBudgetLimit: (limit: number) => void;
+  resetSessionTokenUsage: () => void;
   handlePreviewRuntimeError: (error: RuntimePreviewError) => Promise<void>;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
   selectHtmlVersion: (index: number) => void;
@@ -720,6 +812,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   externalContextUrls: [],
   swarmSteps: [],
   isSynthesizing: false,
+  activeAbortController: null,
+  sessionTokenUsage: createEmptyTokenUsage(),
+  tokenBudgetLimit: DEFAULT_TOKEN_BUDGET_LIMIT,
+  isTraceOpen: false,
+  liveStreamPreview: '',
   repoLibraryTab: 'public',
   repoSearchQuery: '',
   consoleLogs: [
@@ -1579,7 +1676,33 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       });
   },
 
-  inventProduct: async () => {
+  cancelActiveRun: () => {
+    const controller = get().activeAbortController;
+    if (controller && !controller.signal.aborted) {
+      controller.abort(new DOMException('Cancelled by user', 'AbortError'));
+    }
+    set((prev) => ({
+      activeAbortController: null,
+      isSynthesizing: false,
+      isGeneratingDesign: false,
+      liveStreamPreview: '',
+      swarmSteps: markRunningStepsCancelled(prev.swarmSteps),
+    }));
+    get().appendLog('warning', '[swarm] Cancelled active AI run — preserved previous valid state');
+  },
+
+  setTraceOpen: (open) => set({ isTraceOpen: open }),
+
+  toggleTrace: () => set((prev) => ({ isTraceOpen: !prev.isTraceOpen })),
+
+  setTokenBudgetLimit: (limit) =>
+    set({
+      tokenBudgetLimit: Number.isFinite(limit) && limit > 0 ? Math.round(limit) : DEFAULT_TOKEN_BUDGET_LIMIT,
+    }),
+
+  resetSessionTokenUsage: () => set({ sessionTokenUsage: createEmptyTokenUsage() }),
+
+  inventProduct: async (externalSignal) => {
     const state = get();
     const targetRepos = getActiveWorkspaceRepos(state);
     const llmConfig: LlmConfig = {
@@ -1594,12 +1717,28 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : `Gemini · ${DEFAULT_GEMINI_MODEL}`
       : 'local engine';
 
-    const controller = startActiveAiRun();
-    set({ isSynthesizing: true, swarmSteps: [] });
+    const ownController = externalSignal ? null : startActiveAiRun();
+    const activeSignal = externalSignal ?? ownController?.signal;
+
+    set({
+      isSynthesizing: true,
+      isTraceOpen: true,
+      swarmSteps: [],
+      liveStreamPreview: '',
+      ...(ownController ? { activeAbortController: ownController } : {}),
+    });
     get().appendLog(
       'info',
       `[swarm] Starting Scout → Architect → Inventor → Bounded Retaker (${modelDesc})...`
     );
+
+    const throttledPreview = createThrottledChunkEmitter((preview) => {
+      if (!activeSignal?.aborted) {
+        set({ liveStreamPreview: preview });
+      }
+    }, 100);
+
+    let lastStreamStepEmitAt = 0;
 
     try {
       const [{ synthesizeProductBlueprint }, { buildLocalStitchHtml }] =
@@ -1613,23 +1752,42 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
-        signal: controller.signal,
+        signal: activeSignal,
+        onChunk: (chunk) => {
+          throttledPreview.push(chunk);
+        },
         onSwarmStep: (entry) => {
-          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
-          get().appendLog(
-            entry.status === 'retake' ? 'warning' : 'info',
-            `[${entry.agentName}] ${entry.summary}`
-          );
+          const isStreamingUpdate = entry.status === 'running' && Boolean(entry.streamPreview);
+          if (isStreamingUpdate) {
+            const now = Date.now();
+            if (now - lastStreamStepEmitAt < 100) return;
+            lastStreamStepEmitAt = now;
+          }
+          set((prev) => ({ swarmSteps: upsertSwarmStep(prev.swarmSteps, entry) }));
+          if (!isStreamingUpdate && entry.status !== 'running') {
+            get().appendLog(
+              entry.status === 'retake' || entry.status === 'failed' || entry.status === 'cancelled'
+                ? 'warning'
+                : 'info',
+              `[${entry.agentName}] ${entry.summary}`
+            );
+          }
         },
       });
+      throttledPreview.dispose();
       workspaceInitialized = true;
       graphSyncSeq += 1;
       set((prev) => ({
         productBlueprint: blueprint,
         swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
+        sessionTokenUsage: addTokenUsage(prev.sessionTokenUsage, blueprint.tokenUsage),
         isSynthesizing: false,
+        liveStreamPreview: '',
         refinementHistory: createEmptyRefinementHistory(),
         runtimeRepairAttempts: {},
+        ...(ownController && prev.activeAbortController === ownController
+          ? { activeAbortController: null }
+          : {}),
         htmlVersions: buildInitialHtmlVersions(
           blueprint,
           targetRepos,
@@ -1651,15 +1809,28 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         );
       }
     } catch (err) {
-      set({ isSynthesizing: false });
-      const msg = err instanceof Error ? err.message : 'Synthesis failed';
-      get().appendLog('warning', `! ${msg}`);
+      throttledPreview.dispose();
+      const cancelled = isAbortError(err) || Boolean(activeSignal?.aborted);
+      set((prev) => ({
+        isSynthesizing: false,
+        liveStreamPreview: '',
+        swarmSteps: cancelled ? markRunningStepsCancelled(prev.swarmSteps) : prev.swarmSteps,
+        ...(ownController && prev.activeAbortController === ownController
+          ? { activeAbortController: null }
+          : {}),
+      }));
+      if (!cancelled) {
+        const msg = err instanceof Error ? err.message : 'Synthesis failed';
+        get().appendLog('warning', `! ${msg}`);
+      }
     } finally {
-      finishActiveAiRun(controller);
+      if (ownController) {
+        finishActiveAiRun(ownController);
+      }
     }
   },
 
-  generateDesign: async (surfaceOverride) => {
+  generateDesign: async (surfaceOverride, externalSignal) => {
     const state = get();
     const targetSurface = surfaceOverride ?? state.surfaceMode;
     const targetRepos = getActiveWorkspaceRepos(state);
@@ -1675,15 +1846,34 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : `Gemini · ${DEFAULT_GEMINI_MODEL}`
       : 'local generator';
 
-    const controller = startActiveAiRun();
-    set({ isGeneratingDesign: true, previewMode: 'stitch' });
+    const ownController = externalSignal ? null : startActiveAiRun();
+    const activeSignal = externalSignal ?? ownController?.signal;
+
+    set({
+      isGeneratingDesign: true,
+      previewMode: 'stitch',
+      isTraceOpen: true,
+      liveStreamPreview: '',
+      ...(ownController ? { activeAbortController: ownController } : {}),
+    });
     get().appendLog(
       'info',
       `[stitch-ui] Generating bespoke ${targetSurface} UI (${state.designPresetId} preset · ${modelLabel})...`
     );
 
+    const throttledPreview = createThrottledChunkEmitter((preview) => {
+      if (!activeSignal?.aborted) {
+        set({ liveStreamPreview: preview });
+      }
+    }, 100);
+
+    let lastStreamStepEmitAt = 0;
+
     try {
       await get().ensureWorkspaceInitialized();
+      if (activeSignal?.aborted) {
+        throw new DOMException('Cancelled by user', 'AbortError');
+      }
       const { generateStitchHtml } = await loadGenerativeUiEngine();
       const result = await generateStitchHtml({
         blueprint: get().productBlueprint,
@@ -1694,15 +1884,29 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
-        signal: controller.signal,
+        signal: activeSignal,
+        onChunk: (chunk) => {
+          throttledPreview.push(chunk);
+        },
         onSwarmStep: (entry) => {
-          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
-          get().appendLog(
-            entry.status === 'retake' ? 'warning' : 'info',
-            `[${entry.agentName}] ${entry.summary}`
-          );
+          const isStreamingUpdate = entry.status === 'running' && Boolean(entry.streamPreview);
+          if (isStreamingUpdate) {
+            const now = Date.now();
+            if (now - lastStreamStepEmitAt < 100) return;
+            lastStreamStepEmitAt = now;
+          }
+          set((prev) => ({ swarmSteps: upsertSwarmStep(prev.swarmSteps, entry) }));
+          if (!isStreamingUpdate && entry.status !== 'running') {
+            get().appendLog(
+              entry.status === 'retake' || entry.status === 'failed' || entry.status === 'cancelled'
+                ? 'warning'
+                : 'info',
+              `[${entry.agentName}] ${entry.summary}`
+            );
+          }
         },
       });
+      throttledPreview.dispose();
 
       set((prev) => {
         const list = prev.htmlVersions[targetSurface] ?? [];
@@ -1728,6 +1932,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         const updatedList = [...list, newEntry];
         return {
           isGeneratingDesign: false,
+          liveStreamPreview: '',
+          sessionTokenUsage: addTokenUsage(prev.sessionTokenUsage, result.usage),
+          ...(ownController && prev.activeAbortController === ownController
+            ? { activeAbortController: null }
+            : {}),
           htmlVersions: {
             ...prev.htmlVersions,
             [targetSurface]: updatedList,
@@ -1751,11 +1960,24 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         );
       }
     } catch (err) {
-      set({ isGeneratingDesign: false });
-      const msg = err instanceof Error ? err.message : 'Design generation failed';
-      get().appendLog('warning', `! ${msg}`);
+      throttledPreview.dispose();
+      const cancelled = isAbortError(err) || Boolean(activeSignal?.aborted);
+      set((prev) => ({
+        isGeneratingDesign: false,
+        liveStreamPreview: '',
+        swarmSteps: cancelled ? markRunningStepsCancelled(prev.swarmSteps) : prev.swarmSteps,
+        ...(ownController && prev.activeAbortController === ownController
+          ? { activeAbortController: null }
+          : {}),
+      }));
+      if (!cancelled) {
+        const msg = err instanceof Error ? err.message : 'Design generation failed';
+        get().appendLog('warning', `! ${msg}`);
+      }
     } finally {
-      finishActiveAiRun(controller);
+      if (ownController) {
+        finishActiveAiRun(ownController);
+      }
     }
   },
 
@@ -1766,23 +1988,40 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ? state.productBrief.selectedScreens
         : ['landing', 'dashboard', 'mobile'];
 
+    const controller = new AbortController();
+    set({ activeAbortController: controller, isTraceOpen: true });
+
     get().appendLog(
       'info',
       `[multi-screen] Building ${screens.length} screens from Product Brief (${screens.join(', ')})...`
     );
-    await get().inventProduct();
 
-    for (const screen of screens) {
-      await get().generateDesign(screen);
-    }
+    try {
+      await get().inventProduct(controller.signal);
+      if (controller.signal.aborted) return;
 
-    if (!screens.includes(get().surfaceMode)) {
-      set({ surfaceMode: screens[0] });
+      for (const screen of screens) {
+        if (controller.signal.aborted) break;
+        await get().generateDesign(screen, controller.signal);
+      }
+
+      if (controller.signal.aborted) return;
+
+      if (!screens.includes(get().surfaceMode)) {
+        set({ surfaceMode: screens[0] });
+      }
+      get().appendLog(
+        'success',
+        `✓ Built all ${screens.length} selected screens (${screens.join(', ')})`
+      );
+    } finally {
+      set((prev) => ({
+        ...(prev.activeAbortController === controller ? { activeAbortController: null } : {}),
+        isSynthesizing: false,
+        isGeneratingDesign: false,
+        liveStreamPreview: '',
+      }));
     }
-    get().appendLog(
-      'success',
-      `✓ Built all ${screens.length} selected screens (${screens.join(', ')})`
-    );
   },
 
   refineDesign: async (instruction) => {
@@ -1799,11 +2038,28 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     };
 
     const controller = startActiveAiRun();
-    set({ isGeneratingDesign: true, previewMode: 'stitch' });
+    set({
+      isGeneratingDesign: true,
+      previewMode: 'stitch',
+      isTraceOpen: true,
+      liveStreamPreview: '',
+      activeAbortController: controller,
+    });
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
+
+    const throttledPreview = createThrottledChunkEmitter((preview) => {
+      if (!controller.signal.aborted) {
+        set({ liveStreamPreview: preview });
+      }
+    }, 100);
+
+    let lastStreamStepEmitAt = 0;
 
     try {
       await get().ensureWorkspaceInitialized();
+      if (controller.signal.aborted) {
+        throw new DOMException('Cancelled by user', 'AbortError');
+      }
       const { buildLocalStitchHtml, refineStitchHtml } = await loadGenerativeUiEngine();
       const latestState = get();
       const versions = latestState.htmlVersions[surface] ?? [];
@@ -1829,14 +2085,28 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         llmConfig,
         history: priorHistory,
         signal: controller.signal,
+        onChunk: (chunk) => {
+          throttledPreview.push(chunk);
+        },
         onSwarmStep: (entry) => {
-          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
-          get().appendLog(
-            entry.status === 'retake' ? 'warning' : 'info',
-            `[${entry.agentName}] ${entry.summary}`
-          );
+          const isStreamingUpdate = entry.status === 'running' && Boolean(entry.streamPreview);
+          if (isStreamingUpdate) {
+            const now = Date.now();
+            if (now - lastStreamStepEmitAt < 100) return;
+            lastStreamStepEmitAt = now;
+          }
+          set((prev) => ({ swarmSteps: upsertSwarmStep(prev.swarmSteps, entry) }));
+          if (!isStreamingUpdate && entry.status !== 'running') {
+            get().appendLog(
+              entry.status === 'retake' || entry.status === 'failed' || entry.status === 'cancelled'
+                ? 'warning'
+                : 'info',
+              `[${entry.agentName}] ${entry.summary}`
+            );
+          }
         },
       });
+      throttledPreview.dispose();
 
       const turnTimestamp = nowTime();
       set((prev) => {
@@ -1872,6 +2142,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         };
         return {
           isGeneratingDesign: false,
+          liveStreamPreview: '',
+          sessionTokenUsage: addTokenUsage(prev.sessionTokenUsage, result.usage),
+          ...(prev.activeAbortController === controller ? { activeAbortController: null } : {}),
           htmlVersions: {
             ...prev.htmlVersions,
             [surface]: updatedList,
@@ -1902,21 +2175,25 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         );
       }
     } catch (err) {
-      set({ isGeneratingDesign: false });
-      const msg = err instanceof Error ? err.message : 'Refinement failed';
-      get().appendLog('warning', `! ${msg}`);
+      throttledPreview.dispose();
+      const cancelled = isAbortError(err) || controller.signal.aborted;
+      set((prev) => ({
+        isGeneratingDesign: false,
+        liveStreamPreview: '',
+        swarmSteps: cancelled ? markRunningStepsCancelled(prev.swarmSteps) : prev.swarmSteps,
+        ...(prev.activeAbortController === controller ? { activeAbortController: null } : {}),
+      }));
+      if (!cancelled) {
+        const msg = err instanceof Error ? err.message : 'Refinement failed';
+        get().appendLog('warning', `! ${msg}`);
+      }
     } finally {
       finishActiveAiRun(controller);
     }
   },
 
   cancelActiveAiRun: () => {
-    if (activeAiAbortController) {
-      activeAiAbortController.abort('Cancelled by user');
-      activeAiAbortController = null;
-      set({ isGeneratingDesign: false, isSynthesizing: false });
-      get().appendLog('warning', '[swarm] Cancelled active AI refinement run');
-    }
+    get().cancelActiveRun();
   },
 
   handlePreviewRuntimeError: async (error) => {
@@ -1941,7 +2218,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
     set((prev) => ({
       lastRuntimeError: error,
-      swarmSteps: [...prev.swarmSteps, guardStep],
+      swarmSteps: upsertSwarmStep(prev.swarmSteps, guardStep),
     }));
     get().appendLog('error', `[runtime-error:${error.source}] ${detailMessage}`);
 
@@ -1963,15 +2240,16 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       return;
     }
 
+    const controller = startActiveAiRun();
     set((prev) => ({
       runtimeRepairAttempts: {
         ...prev.runtimeRepairAttempts,
         [attemptKey]: priorAttempts + 1,
       },
       isGeneratingDesign: true,
+      activeAbortController: controller,
     }));
 
-    const controller = startActiveAiRun();
     get().appendLog(
       'info',
       `[runtime-repair] Running bounded auto-repair pass ${priorAttempts + 1}/${MAX_RUNTIME_REPAIR_ATTEMPTS} for ${targetSurface}...`
@@ -2019,7 +2297,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         signal: controller.signal,
         maxIterations: 2,
         onSwarmStep: (entry) => {
-          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+          set((prev) => ({ swarmSteps: upsertSwarmStep(prev.swarmSteps, entry) }));
         },
       });
 
@@ -2047,6 +2325,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         const updatedList = [...list, repairedEntry];
         return {
           isGeneratingDesign: false,
+          sessionTokenUsage: addTokenUsage(prev.sessionTokenUsage, result.usage),
+          ...(prev.activeAbortController === controller ? { activeAbortController: null } : {}),
           htmlVersions: {
             ...prev.htmlVersions,
             [targetSurface]: updatedList,
@@ -2064,9 +2344,16 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         `✓ Auto-repaired ${targetSurface} after runtime error (${result.stopReason ?? 'passed'})`
       );
     } catch (err) {
-      set({ isGeneratingDesign: false });
-      const msg = err instanceof Error ? err.message : 'Runtime auto-repair failed';
-      get().appendLog('warning', `! [runtime-repair] ${msg}`);
+      const cancelled = isAbortError(err) || controller.signal.aborted;
+      set((prev) => ({
+        isGeneratingDesign: false,
+        swarmSteps: cancelled ? markRunningStepsCancelled(prev.swarmSteps) : prev.swarmSteps,
+        ...(prev.activeAbortController === controller ? { activeAbortController: null } : {}),
+      }));
+      if (!cancelled) {
+        const msg = err instanceof Error ? err.message : 'Runtime auto-repair failed';
+        get().appendLog('warning', `! [runtime-repair] ${msg}`);
+      }
     } finally {
       finishActiveAiRun(controller);
     }
@@ -2119,7 +2406,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   autoStitch: async () => {
     const repos = get().workspaceRepos;
+    const controller = new AbortController();
     set((state) => ({
+      activeAbortController: controller,
+      isTraceOpen: true,
       connections: repos.map((repo) => ({
         id: `edge-${repo.id}-to-master`,
         source: repo.id,
@@ -2133,8 +2423,18 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ),
       })),
     }));
-    await get().inventProduct();
-    await get().generateDesign();
+    try {
+      await get().inventProduct(controller.signal);
+      if (controller.signal.aborted) return;
+      await get().generateDesign(undefined, controller.signal);
+    } finally {
+      set((prev) => ({
+        ...(prev.activeAbortController === controller ? { activeAbortController: null } : {}),
+        isSynthesizing: false,
+        isGeneratingDesign: false,
+        liveStreamPreview: '',
+      }));
+    }
   },
 
   addExternalContextUrls: (urls) =>

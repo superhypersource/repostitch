@@ -3,6 +3,7 @@ import type {
   ExternalContextUrl,
   LiveProjectArchitecture,
   LiveProjectFileNode,
+  LlmTokenUsage,
   ProductBlueprint,
   ProductScreenBrief,
   RepoItem,
@@ -14,9 +15,11 @@ import { buildDesignContract } from './designPresets';
 import { fetchRepoContextForSynthesis } from './github';
 import {
   callLlmCompletion,
+  DEFAULT_GEMINI_MODEL,
   getStoredGeminiKey,
   getStoredLlmConfig,
   hasActiveLlmKey,
+  isAbortError,
   setStoredGeminiKey,
   type LlmConfig,
   type LlmMessage,
@@ -669,6 +672,17 @@ function applyDeterministicBlueprintPatch(
   };
 }
 
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function createAbortError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) return signal.reason;
+  return new DOMException('Synthesis cancelled', 'AbortError');
+}
+
 export async function synthesizeProductBlueprint(params: {
   projectTitle: string;
   repos: RepoItem[];
@@ -678,8 +692,9 @@ export async function synthesizeProductBlueprint(params: {
   geminiApiKey?: string | null;
   llmConfig?: LlmConfig;
   productBrief?: ProductScreenBrief;
-  onSwarmStep?: (entry: SwarmStepEntry) => void;
   signal?: AbortSignal;
+  onChunk?: (chunk: string) => void;
+  onSwarmStep?: (entry: SwarmStepEntry) => void;
   maxIterations?: number;
   timeoutMs?: number;
 }): Promise<ProductBlueprint> {
@@ -692,8 +707,9 @@ export async function synthesizeProductBlueprint(params: {
     geminiApiKey,
     llmConfig,
     productBrief,
-    onSwarmStep,
     signal,
+    onChunk,
+    onSwarmStep,
     maxIterations = DEFAULT_MAX_ITERATIONS,
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
   } = params;
@@ -702,27 +718,70 @@ export async function synthesizeProductBlueprint(params: {
     ...getStoredLlmConfig(),
     geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
   };
+  const totalStartedAt = nowMs();
 
   const swarmLog: SwarmStepEntry[] = [];
-  const recordStep = (
+  const upsertStep = (entry: SwarmStepEntry) => {
+    const idx = swarmLog.findIndex((item) => item.id === entry.id);
+    if (idx >= 0) {
+      swarmLog[idx] = entry;
+    } else {
+      swarmLog.push(entry);
+    }
+    onSwarmStep?.(entry);
+  };
+
+  const startStage = (
     stage: SwarmStepEntry['stage'],
     agentName: string,
-    status: SwarmStepEntry['status'],
-    summary: string
-  ) => {
+    summary: string,
+    extra: Partial<SwarmStepEntry> = {}
+  ): { entry: SwarmStepEntry; startedAt: number } => {
+    const startedAt = nowMs();
     const entry: SwarmStepEntry = {
       id: `swarm-${stage}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       stage,
       agentName,
-      status,
+      status: 'running',
       summary,
       timestamp: nowTime(),
+      iteration: 1,
+      ...extra,
     };
-    swarmLog.push(entry);
-    onSwarmStep?.(entry);
+    upsertStep(entry);
+    return { entry, startedAt };
   };
 
+  const finishStage = (
+    handle: { entry: SwarmStepEntry; startedAt: number },
+    status: SwarmStepEntry['status'],
+    summary: string,
+    extra: Partial<SwarmStepEntry> = {}
+  ) => {
+    const updated: SwarmStepEntry = {
+      ...handle.entry,
+      status,
+      summary,
+      durationMs: Math.max(0, Math.round(nowMs() - handle.startedAt)),
+      timestamp: nowTime(),
+      ...extra,
+    };
+    handle.entry = updated;
+    upsertStep(updated);
+  };
+
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+
   // STAGE 1: SCOUT
+  const scoutStep = startStage(
+    'scout',
+    'Scout',
+    `Scanning ${repos.length} repositories and ${externalContextUrls.length} external specs...`,
+    { provider: 'local', model: 'repo-scout' }
+  );
+
   const contexts: RepoEnrichedContext[] = await Promise.all(
     repos.map(async (repo) => {
       const selectedComponents = repo.components
@@ -754,31 +813,82 @@ export async function synthesizeProductBlueprint(params: {
     })
   );
 
+  if (signal?.aborted) {
+    finishStage(scoutStep, 'cancelled', 'Scout scan cancelled by user', {
+      errorMessage: 'Cancelled by user',
+    });
+    throw createAbortError(signal);
+  }
+
   const combinedDossierSummary = buildCombinedArchitectureDossierSummary(
     repos,
     externalContextUrls
   );
   const fourZoneArchitecture = buildFourZoneArchitecture(repos, externalContextUrls);
 
-  recordStep(
-    'scout',
-    'Scout',
+  finishStage(
+    scoutStep,
     'done',
     `Scanned ${contexts.length} repos + ${externalContextUrls.length} external specs (${Array.from(
       new Set(contexts.map((c) => c.framework))
-    ).join(', ')})`
+    ).join(', ')})`,
+    { rubricScore: 100 }
   );
 
   // STAGE 2: ARCHITECT
-  const contract = buildDesignContract(designPresetId, repos);
-  recordStep(
+  const architectStep = startStage(
     'architect',
     'Architect',
+    `Locking 4-Zone Architecture & ${designPresetId} design contract...`,
+    { provider: 'local', model: 'opendesign-contract' }
+  );
+
+  if (signal?.aborted) {
+    finishStage(architectStep, 'cancelled', 'Architecture pass cancelled by user', {
+      errorMessage: 'Cancelled by user',
+    });
+    throw createAbortError(signal);
+  }
+
+  const contract = buildDesignContract(designPresetId, repos);
+  finishStage(
+    architectStep,
     'done',
-    `Locked 4-Zone Architecture + ${contract.name} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`
+    `Locked 4-Zone Architecture + ${contract.name} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`,
+    { rubricScore: 100 }
   );
 
   // STAGE 3: INVENTOR
+  const useRemoteLlm = hasActiveLlmKey(resolvedConfig);
+  const plannedProvider: 'gemini' | 'openrouter' | 'local' = useRemoteLlm
+    ? resolvedConfig.provider
+    : 'local';
+  const plannedModel = useRemoteLlm
+    ? resolvedConfig.provider === 'openrouter'
+      ? resolvedConfig.openRouterModel
+      : DEFAULT_GEMINI_MODEL
+    : 'local-architect';
+
+  const inventorStep = startStage(
+    'inventor',
+    'Inventor',
+    useRemoteLlm
+      ? `Synthesizing product blueprint via ${plannedProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'} (${plannedModel})...`
+      : `Synthesizing local product blueprint for "${projectTitle}"...`,
+    {
+      provider: plannedProvider,
+      model: plannedModel,
+      iteration: 1,
+    }
+  );
+
+  if (signal?.aborted) {
+    finishStage(inventorStep, 'cancelled', 'Product invention cancelled by user', {
+      errorMessage: 'Cancelled by user',
+    });
+    throw createAbortError(signal);
+  }
+
   let draftBlueprint = buildLocalBlueprint(projectTitle, contexts, productBrief);
   const localLiveArch = buildLiveProjectArchitecture(draftBlueprint.productName, repos, contexts);
   draftBlueprint = {
@@ -786,8 +896,12 @@ export async function synthesizeProductBlueprint(params: {
     liveProjectArchitecture: localLiveArch,
   };
   let synthesisError: string | undefined;
+  let completionUsage: LlmTokenUsage | undefined;
+  let completionModel: string | undefined = plannedModel;
+  let completionProvider: 'gemini' | 'openrouter' | 'local' = plannedProvider;
+  let streamBuffer = '';
   const initialMessages: LlmMessage[] = [];
-  const hasLlm = hasActiveLlmKey(resolvedConfig);
+  const hasLlm = useRemoteLlm;
 
   if (hasLlm && !signal?.aborted) {
     try {
@@ -870,7 +984,20 @@ Return ONLY valid JSON matching this exact schema:
         temperature: 0.7,
         signal,
         timeoutMs: Math.min(timeoutMs, 45_000),
+        onChunk: (chunk) => {
+          streamBuffer = (streamBuffer + chunk).slice(-320);
+          onChunk?.(chunk);
+          inventorStep.entry = {
+            ...inventorStep.entry,
+            streamPreview: streamBuffer,
+          };
+          upsertStep(inventorStep.entry);
+        },
       });
+
+      completionUsage = completion.usage;
+      completionModel = completion.model;
+      completionProvider = completion.provider;
 
       const parsed = parseBlueprintJsonResponse(
         completion.text,
@@ -885,26 +1012,54 @@ Return ONLY valid JSON matching this exact schema:
       draftBlueprint = parsed;
       initialMessages.push({ role: 'assistant', content: completion.text });
     } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        finishStage(inventorStep, 'cancelled', 'Blueprint synthesis cancelled by user', {
+          errorMessage: 'Cancelled by user',
+          streamPreview: undefined,
+        });
+        throw err;
+      }
       synthesisError = err instanceof Error ? err.message : 'LLM synthesis request failed';
     }
   }
 
-  recordStep(
-    'inventor',
-    'Inventor',
-    synthesisError ? 'retake' : 'done',
+  finishStage(
+    inventorStep,
+    synthesisError ? 'failed' : 'done',
     synthesisError
       ? `LLM call failed (${synthesisError}) — used Local Project Architect for "${draftBlueprint.productName}"`
       : `Synthesized "${draftBlueprint.productName}" (${
           draftBlueprint.synthesizedBy === 'openrouter'
             ? `OpenRouter · ${draftBlueprint.synthesizedModel || resolvedConfig.openRouterModel}`
             : draftBlueprint.synthesizedBy === 'gemini'
-              ? 'Gemini 2.5 Flash'
+              ? `Gemini · ${draftBlueprint.synthesizedModel || DEFAULT_GEMINI_MODEL}`
               : 'Local Engine'
-        })`
+        })`,
+    {
+      provider: synthesisError ? plannedProvider : completionProvider,
+      model: completionModel,
+      tokenUsage: completionUsage,
+      rubricScore: synthesisError ? 72 : 94,
+      errorMessage: synthesisError,
+      streamPreview: undefined,
+    }
   );
 
   // STAGE 4: BOUNDED RECURSIVE EVALUATION & REPAIR PASS
+  const retakerStep = startStage(
+    'retaker',
+    'Tom/Jerry Retaker',
+    'Auditing repo coverage and placeholder density...',
+    { provider: 'local', model: 'tom-jerry-auditor', iteration: 1 }
+  );
+
+  if (signal?.aborted) {
+    finishStage(retakerStep, 'cancelled', 'Quality audit cancelled by user', {
+      errorMessage: 'Cancelled by user',
+    });
+    throw createAbortError(signal);
+  }
+
   const fallbackSnapshot = draftBlueprint;
   const loopResult = await runBoundedRecursiveRefinement<ProductBlueprint>({
     initialCandidate: draftBlueprint,
@@ -932,6 +1087,16 @@ Return ONLY valid JSON matching this exact schema:
               signal: iterSignal,
               timeoutMs: Math.min(remainingTimeoutMs, 35_000),
             });
+            if (completion.usage) {
+              completionUsage = completionUsage
+                ? {
+                    promptTokens: completionUsage.promptTokens + completion.usage.promptTokens,
+                    completionTokens:
+                      completionUsage.completionTokens + completion.usage.completionTokens,
+                    totalTokens: completionUsage.totalTokens + completion.usage.totalTokens,
+                  }
+                : completion.usage;
+            }
             const repaired = parseBlueprintJsonResponse(
               completion.text,
               fallbackSnapshot,
@@ -950,10 +1115,31 @@ Return ONLY valid JSON matching this exact schema:
         : undefined,
     deterministicPatch: (bp) => applyDeterministicBlueprintPatch(bp, contexts),
     onSwarmStep: (entry) => {
-      swarmLog.push(entry);
-      onSwarmStep?.(entry);
+      upsertStep(entry);
     },
   });
+
+  if (signal?.aborted) {
+    finishStage(retakerStep, 'cancelled', 'Quality audit cancelled by user', {
+      errorMessage: 'Cancelled by user',
+    });
+    throw createAbortError(signal);
+  }
+
+  const rubricScore = Math.max(60, 100 - loopResult.retakeNotes.length * 8);
+  finishStage(
+    retakerStep,
+    loopResult.retakeNotes.length > 0 ? 'retake' : 'done',
+    loopResult.retakeNotes.length > 0
+      ? `Completed ${loopResult.retakeNotes.length} retake ${loopResult.retakeNotes.length === 1 ? 'fix' : 'fixes'}: ${loopResult.retakeNotes[0]}`
+      : 'Quality check passed (100% repo coverage, 0 placeholders)',
+    {
+      iteration: Math.max(1, loopResult.iterationsRun),
+      rubricScore,
+      defectScore: loopResult.report.score,
+      stopReason: loopResult.stopReason,
+    }
+  );
 
   return {
     ...loopResult.candidate,
@@ -963,6 +1149,8 @@ Return ONLY valid JSON matching this exact schema:
     retakeCount: loopResult.retakeNotes.length,
     retakeImprovements: loopResult.retakeNotes,
     swarmLog,
+    durationMs: Math.max(0, Math.round(nowMs() - totalStartedAt)),
+    tokenUsage: completionUsage,
     stopReason: loopResult.stopReason,
     iterationsRun: loopResult.iterationsRun,
     defectScore: loopResult.report.score,

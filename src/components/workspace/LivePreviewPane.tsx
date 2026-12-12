@@ -4,6 +4,7 @@ import {
   injectGuaranteedBaseStyles,
   injectPreviewRuntimeBridge,
 } from '../../services/generativeUiEngine';
+import { computeLineDiff } from '../../services/htmlDiff';
 import { formatProviderModelBadge } from '../../services/llmProvider';
 import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 import {
@@ -38,7 +39,6 @@ export function LivePreviewPane() {
     isGeneratingDesign,
     generateDesign,
     refineDesign,
-    cancelActiveAiRun,
     handlePreviewRuntimeError,
     productBlueprint,
     productBrief,
@@ -46,6 +46,13 @@ export function LivePreviewPane() {
     generateAllSelectedScreens,
     swarmSteps,
     isSynthesizing,
+    isTraceOpen,
+    toggleTrace,
+    setTraceOpen,
+    sessionTokenUsage,
+    tokenBudgetLimit,
+    liveStreamPreview,
+    cancelActiveRun,
     inventProduct,
     refreshPreview,
     previewRefreshKey,
@@ -72,7 +79,6 @@ export function LivePreviewPane() {
       isGeneratingDesign: s.isGeneratingDesign,
       generateDesign: s.generateDesign,
       refineDesign: s.refineDesign,
-      cancelActiveAiRun: s.cancelActiveAiRun,
       handlePreviewRuntimeError: s.handlePreviewRuntimeError,
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
@@ -80,6 +86,13 @@ export function LivePreviewPane() {
       generateAllSelectedScreens: s.generateAllSelectedScreens,
       swarmSteps: s.swarmSteps,
       isSynthesizing: s.isSynthesizing,
+      isTraceOpen: s.isTraceOpen,
+      toggleTrace: s.toggleTrace,
+      setTraceOpen: s.setTraceOpen,
+      sessionTokenUsage: s.sessionTokenUsage,
+      tokenBudgetLimit: s.tokenBudgetLimit,
+      liveStreamPreview: s.liveStreamPreview,
+      cancelActiveRun: s.cancelActiveRun,
       inventProduct: s.inventProduct,
       refreshPreview: s.refreshPreview,
       previewRefreshKey: s.previewRefreshKey,
@@ -99,8 +112,8 @@ export function LivePreviewPane() {
   const [copiedDossier, setCopiedDossier] = useState(false);
   const [copiedArchitecture, setCopiedArchitecture] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState('');
-  const [swarmReplayActive, setSwarmReplayActive] = useState(false);
-  const [replayStep, setReplayStep] = useState(0);
+  const [isDiffOpen, setIsDiffOpen] = useState(false);
+  const [diffChangesOnly, setDiffChangesOnly] = useState(true);
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
@@ -227,18 +240,58 @@ export function LivePreviewPane() {
     return () => window.removeEventListener('message', handleMessage);
   }, [setSurfaceMode, handlePreviewRuntimeError, surfaceMode]);
 
-  const startSwarmReplay = () => {
-    setPreviewMode('stitch');
-    setReplayStep(0);
-    setSwarmReplayActive(true);
-  };
-
-  const clampedReplayIndex =
-    activeSwarmLog.length > 0
-      ? Math.min(Math.max(0, replayStep), activeSwarmLog.length - 1)
-      : 0;
-  const currentReplayStep = activeSwarmLog[clampedReplayIndex] ?? null;
-
+  const previousVersion = activeIdx > 0 ? currentVersions[activeIdx - 1] : undefined;
+  const canCompareDiff = Boolean(previousVersion && activeVersion);
+  const showDiffView = isDiffOpen && canCompareDiff;
+  const isAiRunning = isGeneratingDesign || isSynthesizing;
+  const isOverTokenBudget = sessionTokenUsage.totalTokens > tokenBudgetLimit;
+  const budgetPercent = Math.min(
+    100,
+    Math.round((sessionTokenUsage.totalTokens / Math.max(1, tokenBudgetLimit)) * 100)
+  );
+  const runningStep = useMemo(
+    () => [...activeSwarmLog].reverse().find((step) => step.status === 'running'),
+    [activeSwarmLog]
+  );
+  const activeDiff = useMemo(() => {
+    if (!showDiffView || !previousVersion || !activeVersion) return null;
+    return computeLineDiff(previousVersion.html, activeVersion.html);
+  }, [showDiffView, previousVersion, activeVersion]);
+  const visibleDiffRows = useMemo(() => {
+    if (!activeDiff) return [];
+    if (!diffChangesOnly) {
+      return activeDiff.lines.map((line, index) => ({ type: 'line' as const, line, key: `l-${index}` }));
+    }
+    const radius = 2;
+    const keep = new Uint8Array(activeDiff.lines.length);
+    for (let i = 0; i < activeDiff.lines.length; i += 1) {
+      if (activeDiff.lines[i].kind !== 'context') {
+        const start = Math.max(0, i - radius);
+        const end = Math.min(activeDiff.lines.length - 1, i + radius);
+        for (let k = start; k <= end; k += 1) keep[k] = 1;
+      }
+    }
+    const rows: Array<
+      | { type: 'line'; line: (typeof activeDiff.lines)[number]; key: string }
+      | { type: 'gap'; skipped: number; key: string }
+    > = [];
+    let skipped = 0;
+    for (let i = 0; i < activeDiff.lines.length; i += 1) {
+      if (keep[i]) {
+        if (skipped > 0) {
+          rows.push({ type: 'gap', skipped, key: `gap-${i}` });
+          skipped = 0;
+        }
+        rows.push({ type: 'line', line: activeDiff.lines[i], key: `l-${i}` });
+      } else {
+        skipped += 1;
+      }
+    }
+    if (skipped > 0 && rows.length > 0) {
+      rows.push({ type: 'gap', skipped, key: 'gap-end' });
+    }
+    return rows;
+  }, [activeDiff, diffChangesOnly]);
   const rawHtml = activeVersion?.html ?? '';
   const activeHtml = useMemo(
     () =>
@@ -663,25 +716,47 @@ export function LivePreviewPane() {
             </div>
             <button
               type="button"
-              onClick={() => {
-                if (swarmReplayActive) {
-                  setSwarmReplayActive(false);
-                } else {
-                  startSwarmReplay();
-                }
-              }}
-              aria-pressed={swarmReplayActive}
-              title="Toggle multiplayer agent cursor rebuild replay over preview"
+              disabled={!canCompareDiff}
+              onClick={() => setIsDiffOpen((v) => !v)}
+              aria-pressed={showDiffView}
+              title={
+                canCompareDiff
+                  ? `Compare ${previousVersion?.versionLabel} → ${activeVersion?.versionLabel} HTML diff`
+                  : 'Generate or refine a second version to compare HTML diffs'
+              }
+              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors disabled:opacity-40 ${
+                showDiffView
+                  ? 'bg-primary-soft border-primary/60 text-on-primary-soft'
+                  : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                difference
+              </span>
+              <span>Diff</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTrace}
+              aria-pressed={isTraceOpen}
+              title="Toggle live Execution Trace drawer"
               className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
-                swarmReplayActive
+                isTraceOpen
                   ? 'bg-secondary/20 border-secondary text-secondary'
                   : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
               }`}
             >
-              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                {swarmReplayActive ? 'stop_circle' : 'replay'}
-              </span>
-              <span>Swarm Replay</span>
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isAiRunning
+                    ? 'bg-warning animate-pulse'
+                    : activeSwarmLog.some((step) => step.status === 'failed')
+                      ? 'bg-error'
+                      : 'bg-secondary'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Trace{activeSwarmLog.length > 0 ? ` (${activeSwarmLog.length})` : ''}</span>
             </button>
             <button
               type="button"
@@ -1180,138 +1255,319 @@ export function LivePreviewPane() {
             </div>
           </div>
         )}
+            {/* Live Execution Trace Drawer */}
+        {isTraceOpen && (
+          <div
+            aria-label="Live Execution Trace"
+            className="px-3 pb-3 pt-2 border-t border-outline bg-surface-muted/95 space-y-2.5 text-xs max-h-72 overflow-y-auto"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isAiRunning
+                      ? 'bg-warning animate-pulse'
+                      : activeSwarmLog.some((s) => s.status === 'failed')
+                        ? 'bg-error'
+                        : 'bg-success'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="font-label text-label-md text-on-background">
+                  Execution Trace
+                </span>
+                <span className="font-mono text-[10px] text-on-surface-muted">
+                  {activeSwarmLog.length} {activeSwarmLog.length === 1 ? 'stage' : 'stages'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border font-mono text-[10px] ${
+                    isOverTokenBudget
+                      ? 'bg-warning/15 border-warning/60 text-warning'
+                      : 'bg-surface border-outline text-on-surface-muted'
+                  }`}
+                >
+                  <span>
+                    {sessionTokenUsage.totalTokens.toLocaleString()} / {tokenBudgetLimit.toLocaleString()} tok
+                  </span>
+                  <span className="w-12 h-1.5 rounded-full bg-surface-muted overflow-hidden" aria-hidden="true">
+                    <span
+                      className={`block h-full rounded-full ${isOverTokenBudget ? 'bg-warning' : 'bg-secondary'}`}
+                      style={{ width: `${budgetPercent}%` }}
+                    />
+                  </span>
+                  {isOverTokenBudget && (
+                    <span className="uppercase text-[9px] font-semibold">Budget warning</span>
+                  )}
+                </div>
+
+                {isAiRunning && (
+                  <button
+                    type="button"
+                    onClick={cancelActiveRun}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-error/15 border border-error/60 font-mono text-[10px] text-error hover:bg-error/25 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                      stop_circle
+                    </span>
+                    <span>Stop</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setTraceOpen(false)}
+                  aria-label="Close Execution Trace"
+                  className="p-0.5 rounded text-on-surface-muted hover:text-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {activeSwarmLog.length === 0 ? (
+              <div className="p-2.5 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface-muted">
+                No trace stages recorded yet. Run Auto-Stitch UI, Invent, Generate Design, or Refine to stream live agent telemetry.
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {activeSwarmLog.map((step) => {
+                  const statusTone =
+                    step.status === 'running'
+                      ? 'bg-warning/15 border-warning/50 text-warning'
+                      : step.status === 'failed'
+                        ? 'bg-error/15 border-error/50 text-error'
+                        : step.status === 'cancelled'
+                          ? 'bg-surface-elevated border-outline text-on-surface-muted'
+                          : step.status === 'retake'
+                            ? 'bg-warning/10 border-warning/40 text-warning'
+                            : 'bg-success/15 border-success/40 text-success';
+                  return (
+                    <div
+                      key={step.id}
+                      className={`p-2 rounded bg-surface border space-y-1.5 font-mono text-[11px] ${
+                        step.status === 'failed'
+                          ? 'border-error/50'
+                          : step.status === 'running'
+                            ? 'border-primary/50'
+                            : 'border-outline'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={`px-1.5 py-0.2 rounded border text-[9px] uppercase ${statusTone}`}>
+                            {step.status}
+                          </span>
+                          <span className="text-on-surface font-semibold truncate">
+                            {step.agentName}
+                          </span>
+                          {step.model && (
+                            <span className="px-1.5 py-0.2 rounded bg-surface-muted border border-outline text-[10px] text-secondary truncate max-w-[180px]">
+                              {step.provider === 'openrouter' || step.provider === 'gemini'
+                                ? formatProviderModelBadge(step.provider, step.model)
+                                : step.model}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-on-surface-muted shrink-0">
+                          {typeof step.iteration === 'number' && <span>iter #{step.iteration}</span>}
+                          {typeof step.rubricScore === 'number' && (
+                            <span className="text-secondary">score {step.rubricScore}</span>
+                          )}
+                          {typeof step.durationMs === 'number' && <span>{step.durationMs}ms</span>}
+                          {step.tokenUsage && (
+                            <span className="text-on-primary-soft">
+                              {step.tokenUsage.totalTokens.toLocaleString()} tok
+                            </span>
+                          )}
+                          <span>{step.timestamp}</span>
+                        </div>
+                      </div>
+
+                      <div className="text-on-surface-muted leading-snug">{step.summary}</div>
+
+                      {step.status === 'running' && step.streamPreview && (
+                        <pre className="p-2 rounded bg-background border border-outline/80 text-[10px] text-secondary whitespace-pre-wrap break-all max-h-24 overflow-y-auto">
+                          {step.streamPreview}
+                        </pre>
+                      )}
+
+                      {step.status === 'failed' && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-outline/60">
+                          <span className="text-[10px] text-error break-all">
+                            {step.errorMessage || 'Provider request failed'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isAiRunning}
+                            onClick={() =>
+                              void (step.stage === 'inventor' && step.agentName === 'Inventor'
+                                ? inventProduct()
+                                : generateDesign())
+                            }
+                            className="px-2 py-0.5 rounded bg-surface-elevated border border-outline-strong text-[10px] text-on-surface hover:border-primary disabled:opacity-45 shrink-0"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Preview Body: AI Stitch Design Iframe OR WebContainer Live Iframe */}
+      {/* Preview Body: AI Stitch Design Iframe (or Version Diff) OR WebContainer Live Iframe */}
       <div className="flex-1 p-3 overflow-hidden flex flex-col gap-2.5 min-h-[420px]">
         {previewMode === 'stitch' ? (
           <div
             className={`${deviceWidthClass} flex-1 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
           >
-            {(isGeneratingDesign || isSynthesizing) && (
-              <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 text-center p-4">
+            {isAiRunning && (
+              <div className="absolute inset-0 z-10 bg-background/85 backdrop-blur-sm flex flex-col items-center justify-center gap-3 text-center p-4">
                 <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
                   progress_activity
                 </span>
-                <span className="font-mono text-mono-sm text-on-surface">
-                  {isSynthesizing
-                    ? 'Running bounded blueprint synthesis & audit...'
-                    : `Running bounded ${surfaceMode} refinement & rubric audit...`}
-                </span>
-                <button
-                  type="button"
-                  onClick={cancelActiveAiRun}
-                  className="px-3 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
-                >
-                  Cancel Run
-                </button>
+                <div className="space-y-1 max-w-md">
+                  <div className="font-mono text-mono-sm text-on-surface">
+                    {runningStep
+                      ? `${runningStep.agentName} · ${runningStep.summary}`
+                      : isSynthesizing
+                        ? 'Synthesizing product blueprint...'
+                        : `Synthesizing bespoke ${surfaceMode} UI...`}
+                  </div>
+                  {liveStreamPreview && (
+                    <pre className="mt-2 p-2 rounded bg-surface border border-outline text-left font-mono text-[10px] text-secondary whitespace-pre-wrap break-all max-h-28 overflow-hidden">
+                      {liveStreamPreview}
+                    </pre>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={cancelActiveRun}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-error/15 border border-error/60 font-label text-label-md text-error hover:bg-error/25 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      stop_circle
+                    </span>
+                    <span>Stop Run</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTraceOpen(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface-muted hover:text-on-surface"
+                  >
+                    <span>Inspect Trace</span>
+                  </button>
+                </div>
               </div>
             )}
 
-            <iframe
-              key={`${surfaceMode}-${activeVersion?.id}-${designPresetId}-${previewRefreshKey}`}
-              srcDoc={activeHtml}
-              title={`AI Stitch Design — ${surfaceMode}`}
-              sandbox="allow-scripts allow-forms allow-modals"
-              className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
-            />
-
-            {/* Real Swarm Iteration Telemetry Replay Inspector */}
-            {swarmReplayActive && (
+            {showDiffView && activeDiff && previousVersion && activeVersion ? (
               <div
-                aria-label="Swarm Build Replay Overlay"
-                className="absolute inset-x-3 bottom-3 z-20 pointer-events-auto rounded-lg bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.65)] p-3 space-y-2"
+                aria-label={`HTML Diff between ${previousVersion.versionLabel} and ${activeVersion.versionLabel}`}
+                className="flex-1 flex flex-col min-h-[380px] bg-background overflow-hidden"
               >
-                {currentReplayStep ? (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                        <span className="w-2 h-2 rounded-full bg-secondary shrink-0" aria-hidden="true" />
-                        <span className="text-on-surface font-semibold">
-                          Step {clampedReplayIndex + 1}/{activeSwarmLog.length}
-                        </span>
-                        <span className="text-secondary">[{currentReplayStep.agentName}]</span>
-                        {typeof currentReplayStep.iteration === 'number' &&
-                          typeof currentReplayStep.maxIterations === 'number' && (
-                            <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-[10px] text-on-surface">
-                              Pass {currentReplayStep.iteration}/{currentReplayStep.maxIterations}
-                            </span>
-                          )}
-                        {typeof currentReplayStep.defectScore === 'number' && (
-                          <span className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-[10px] text-on-surface-muted">
-                            Score {currentReplayStep.defectScore} (
-                            {currentReplayStep.blockingDefects ?? 0} blocking)
-                          </span>
-                        )}
-                        {currentReplayStep.stopReason && (
-                          <span className="px-1.5 py-0.5 rounded bg-primary-soft border border-primary/40 text-[10px] text-on-primary-soft">
-                            {currentReplayStep.stopReason}
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-mono text-[10px] text-on-surface-muted shrink-0">
-                        {currentReplayStep.timestamp}
+                <div className="px-3 py-2 border-b border-outline bg-surface flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                      <span className="text-on-background font-semibold">
+                        {previousVersion.versionLabel} → {activeVersion.versionLabel}
+                      </span>
+                      <span className="px-1.5 py-0.2 rounded bg-success/15 border border-success/40 text-success text-[10px]">
+                        +{activeDiff.addedCount} added
+                      </span>
+                      <span className="px-1.5 py-0.2 rounded bg-error/15 border border-error/40 text-error text-[10px]">
+                        -{activeDiff.removedCount} removed
+                      </span>
+                      <span className="text-on-surface-muted text-[10px]">
+                        {formatProviderModelBadge(activeVersion.source, activeVersion.modelId)}
                       </span>
                     </div>
-
-                    <p className="font-mono text-[11px] text-on-surface-muted">
-                      {currentReplayStep.summary}
-                    </p>
-
-                    {currentReplayStep.findings && currentReplayStep.findings.length > 0 && (
-                      <div className="rounded bg-surface-muted border border-outline p-2 space-y-0.5 font-mono text-[10px] text-warning/90 max-h-24 overflow-y-auto">
-                        {currentReplayStep.findings.map((finding, idx) => (
-                          <div key={idx}>• {finding}</div>
-                        ))}
+                    <div className="font-mono text-[10px] text-on-surface-muted truncate">
+                      Prompt: {activeVersion.prompt}
+                    </div>
+                    {activeVersion.retakeNotes && activeVersion.retakeNotes.length > 0 && (
+                      <div className="font-mono text-[10px] text-warning truncate">
+                        Retakes: {activeVersion.retakeNotes.join(' · ')}
                       </div>
                     )}
-
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={clampedReplayIndex <= 0}
-                          onClick={() => setReplayStep((s) => Math.max(0, s - 1))}
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
-                        >
-                          ← Prev
-                        </button>
-                        <button
-                          type="button"
-                          disabled={clampedReplayIndex >= activeSwarmLog.length - 1}
-                          onClick={() =>
-                            setReplayStep((s) => Math.min(activeSwarmLog.length - 1, s + 1))
-                          }
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
-                        >
-                          Next →
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSwarmReplayActive(false);
-                          setReplayStep(0);
-                        }}
-                        className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
-                      >
-                        Close Replay
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-on-surface-muted">
-                    <span>No swarm iterations recorded yet. Run Invent, Generate Design, or Refine to capture real telemetry.</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setSwarmReplayActive(false)}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline text-[10px] text-on-surface shrink-0"
+                      onClick={() => setDiffChangesOnly((v) => !v)}
+                      className="px-2 py-1 rounded bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-outline-strong"
                     >
-                      Close
+                      {diffChangesOnly ? 'Full File' : 'Changes Only'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsDiffOpen(false)}
+                      className="px-2 py-1 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary"
+                    >
+                      Back to Preview
                     </button>
                   </div>
-                )}
+                </div>
+
+                <div className="flex-1 overflow-auto font-mono text-[11px] leading-5">
+                  {visibleDiffRows.length === 0 ? (
+                    <div className="p-4 text-center text-on-surface-muted">
+                      No line differences between {previousVersion.versionLabel} and {activeVersion.versionLabel}.
+                    </div>
+                  ) : (
+                    visibleDiffRows.map((row) =>
+                      row.type === 'gap' ? (
+                        <div
+                          key={row.key}
+                          className="px-3 py-0.5 bg-surface-muted/70 border-y border-outline/40 text-[10px] text-on-surface-muted select-none"
+                        >
+                          ··· {row.skipped} unchanged {row.skipped === 1 ? 'line' : 'lines'} hidden ···
+                        </div>
+                      ) : (
+                        <div
+                          key={row.key}
+                          className={`flex items-start px-2 border-b border-outline/20 ${
+                            row.line.kind === 'added'
+                              ? 'bg-success/10 text-success'
+                              : row.line.kind === 'removed'
+                                ? 'bg-error/10 text-error'
+                                : 'text-on-surface-muted'
+                          }`}
+                        >
+                          <span className="w-10 shrink-0 text-right pr-2 select-none opacity-60">
+                            {row.line.oldLineNumber ?? ''}
+                          </span>
+                          <span className="w-10 shrink-0 text-right pr-2 select-none opacity-60">
+                            {row.line.newLineNumber ?? ''}
+                          </span>
+                          <span className="w-4 shrink-0 select-none font-semibold">
+                            {row.line.kind === 'added' ? '+' : row.line.kind === 'removed' ? '-' : ' '}
+                          </span>
+                          <span className="flex-1 whitespace-pre-wrap break-all">{row.line.text}</span>
+                        </div>
+                      )
+                    )
+                  )}
+                </div>
               </div>
+            ) : (
+              <iframe
+                key={`${surfaceMode}-${activeVersion?.id}-${designPresetId}-${previewRefreshKey}`}
+                srcDoc={activeHtml}
+                title={`AI Stitch Design — ${surfaceMode}`}
+                sandbox="allow-scripts allow-forms allow-modals"
+                className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
+              />
             )}
           </div>
         ) : (
@@ -1438,15 +1694,32 @@ export function LivePreviewPane() {
 }
 
 export function PreviewConsoleDrawer() {
-  const { consoleLogs, isConsoleOpen, toggleConsole, webContainerPhase } = useStitchStore(
+  const {
+    consoleLogs,
+    isConsoleOpen,
+    toggleConsole,
+    webContainerPhase,
+    isSynthesizing,
+    isGeneratingDesign,
+    swarmSteps,
+  } = useStitchStore(
     useShallow((s) => ({
       consoleLogs: s.consoleLogs,
       isConsoleOpen: s.isConsoleOpen,
       toggleConsole: s.toggleConsole,
       webContainerPhase: s.webContainerPhase,
+      isSynthesizing: s.isSynthesizing,
+      isGeneratingDesign: s.isGeneratingDesign,
+      swarmSteps: s.swarmSteps,
     }))
   );
   const logsEndRef = useRef<HTMLDivElement>(null);
+  const isAiBusy = isSynthesizing || isGeneratingDesign;
+  const isWebContainerBusy =
+    webContainerPhase === 'installing' ||
+    webContainerPhase === 'booting' ||
+    webContainerPhase === 'stitching';
+  const hasFailedAiStep = swarmSteps.some((step) => step.status === 'failed');
 
   useEffect(() => {
     if (isConsoleOpen) {
@@ -1466,11 +1739,9 @@ export function PreviewConsoleDrawer() {
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
-              webContainerPhase === 'error'
+              webContainerPhase === 'error' || hasFailedAiStep
                 ? 'bg-error'
-                : webContainerPhase === 'installing' ||
-                    webContainerPhase === 'booting' ||
-                    webContainerPhase === 'stitching'
+                : isAiBusy || isWebContainerBusy
                   ? 'bg-warning animate-pulse'
                   : 'bg-success'
             }`}
@@ -1479,6 +1750,11 @@ export function PreviewConsoleDrawer() {
           <span className="font-mono text-mono-sm text-on-surface shrink-0">
             Console ({consoleLogs.length})
           </span>
+          {isAiBusy && (
+            <span className="px-1.5 py-0.2 rounded bg-warning/15 border border-warning/40 font-mono text-[10px] text-warning shrink-0">
+              AI Active
+            </span>
+          )}
           {!isConsoleOpen && consoleLogs[consoleLogs.length - 1] && (
             <span className="font-mono text-[11px] text-on-surface-muted truncate">
               {consoleLogs[consoleLogs.length - 1].message}
