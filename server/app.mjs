@@ -13,6 +13,11 @@ import {
   uid,
   verifyPasswordScrypt,
 } from './db.mjs';
+import {
+  TELEMETRY_MAX_BODY_BYTES,
+  createTelemetryRateLimiter,
+  validateTelemetryPayload,
+} from './telemetry.mjs';
 
 const startedAt = Date.now();
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
@@ -174,6 +179,19 @@ function parseAllowedOrigins(raw) {
 }
 
 const verifiedApiKeyCache = new WeakMap();
+const telemetryRateLimiters = new WeakMap();
+
+function getTelemetryRateLimiter(db, options) {
+  if (options?.telemetryRateLimiter) {
+    return options.telemetryRateLimiter;
+  }
+  let limiter = telemetryRateLimiters.get(db);
+  if (!limiter) {
+    limiter = createTelemetryRateLimiter();
+    telemetryRateLimiters.set(db, limiter);
+  }
+  return limiter;
+}
 
 function getVerifiedApiKeyCache(db) {
   let cache = verifiedApiKeyCache.get(db);
@@ -630,6 +648,48 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   const pathname = parsedUrl.pathname.replace(/^\/api(?=\/v1)/, '');
   const upperMethod = String(method || 'GET').toUpperCase();
 
+  if (upperMethod === 'POST' && pathname === '/v1/telemetry') {
+    const rawLength =
+      typeof body === 'string'
+        ? Buffer.byteLength(body, 'utf8')
+        : body && typeof body === 'object'
+          ? Buffer.byteLength(JSON.stringify(body), 'utf8')
+          : 0;
+    const telemetryMaxBytes =
+      Number.isFinite(context?.telemetryMaxBodyBytes) && context.telemetryMaxBodyBytes > 0
+        ? Math.floor(context.telemetryMaxBodyBytes)
+        : TELEMETRY_MAX_BODY_BYTES;
+    if (rawLength > telemetryMaxBytes) {
+      return apiError(
+        413,
+        'payload_too_large',
+        `Telemetry payload exceeds the ${telemetryMaxBytes}-byte limit.`
+      );
+    }
+
+    const limiter = getTelemetryRateLimiter(db, context);
+    const forwarded = String(headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+    const clientIp = context?.clientIp || forwarded || 'local';
+    const nowMs = Number.isFinite(context?.nowMs) ? context.nowMs : Date.now();
+    const rate = limiter(clientIp, nowMs);
+    if (!rate.allowed) {
+      return {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Retry-After': String(rate.retryAfterSeconds),
+        },
+        body: JSON.stringify({
+          error: {
+            code: 'rate_limited',
+            message: 'Too many telemetry requests. Please retry later.',
+            request_id: uid('req'),
+          },
+        }),
+      };
+    }
+  }
+
   let jsonBody = {};
   if (body && typeof body === 'string') {
     try {
@@ -676,6 +736,17 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   // Public templates
   if (upperMethod === 'GET' && pathname === '/v1/templates') {
     return apiJson(200, { data: TEMPLATE_LIST });
+  }
+
+  // Public telemetry ingestion (privacy-safe, schema-validated, bounded)
+  if (upperMethod === 'POST' && pathname === '/v1/telemetry') {
+    const nowMs = Number.isFinite(context?.nowMs) ? context.nowMs : Date.now();
+    const validation = validateTelemetryPayload(jsonBody, nowMs);
+    if (!validation.ok) {
+      return apiError(validation.status, validation.code, validation.message);
+    }
+    const result = db.recordTelemetryEvents(validation.events, nowMs);
+    return apiJson(202, result);
   }
 
   // Public contact endpoint
@@ -1153,6 +1224,19 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     return apiJson(200, { data: items });
   }
 
+  // Read-only telemetry summary
+  if (upperMethod === 'GET' && pathname === '/v1/telemetry/summary') {
+    const denied = requireScope(auth, 'audit:read');
+    if (denied) return denied;
+    const daysParam = parsedUrl.searchParams.get('days');
+    const days = daysParam !== null ? Number(daysParam) : 7;
+    if (!Number.isFinite(days) || days < 1 || days > 30) {
+      return apiError(400, 'validation_error', 'Query parameter "days" must be between 1 and 30.');
+    }
+    const nowMs = Number.isFinite(context?.nowMs) ? context.nowMs : Date.now();
+    return apiJson(200, { data: db.getTelemetrySummary({ days, nowMs }) });
+  }
+
   // Webhooks
   if (upperMethod === 'GET' && pathname === '/v1/webhooks') {
     const denied = requireScope(auth, 'org:read');
@@ -1236,12 +1320,17 @@ export function createRequestListener(options = {}) {
       }
 
       if (reqUrl.startsWith('/api/v1') || reqUrl.startsWith('/v1/')) {
-        const { tooLarge, body: rawBody } = await readRequestBody(req, maxBodyBytes);
+        const isTelemetryPost =
+          req.method === 'POST' && /^\/(?:api\/)?v1\/telemetry(?:[/?#]|$)/.test(reqUrl);
+        const effectiveMaxBodyBytes = isTelemetryPost
+          ? Math.min(maxBodyBytes, options.telemetryMaxBodyBytes ?? TELEMETRY_MAX_BODY_BYTES)
+          : maxBodyBytes;
+        const { tooLarge, body: rawBody } = await readRequestBody(req, effectiveMaxBodyBytes);
         if (tooLarge) {
           const payloadTooLarge = apiError(
             413,
             'payload_too_large',
-            `Request body exceeds the ${maxBodyBytes}-byte limit.`
+            `Request body exceeds the ${effectiveMaxBodyBytes}-byte limit.`
           );
           res.writeHead(payloadTooLarge.status, {
             ...payloadTooLarge.headers,
@@ -1255,7 +1344,12 @@ export function createRequestListener(options = {}) {
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
           db,
-          { isDraining }
+          {
+            isDraining,
+            clientIp: req.socket?.remoteAddress || 'local',
+            telemetryMaxBodyBytes: options.telemetryMaxBodyBytes,
+            telemetryRateLimiter: options.telemetryRateLimiter,
+          }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);

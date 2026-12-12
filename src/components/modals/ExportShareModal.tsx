@@ -25,6 +25,7 @@ import {
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
 import { loadWebContainerModule } from '../../services/webcontainerLoader';
+import { trackFunnelEvent } from '../../services/telemetry';
 
 const importJSZip = () => import('jszip');
 let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
@@ -171,6 +172,13 @@ export function ExportShareModal() {
     }
     return Array.from(map.values());
   }, [workspaceRepos, userRepos]);
+
+  useEffect(() => {
+    if (isExportModalOpen) {
+      trackFunnelEvent('export_modal_open', { repoCount: workspaceRepos.length }, '/workspace');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isExportModalOpen]);
 
   useEffect(() => {
     if (isExportModalOpen) {
@@ -407,6 +415,7 @@ export function ExportShareModal() {
       // Fallback silent if clipboard blocked
     }
     setCopiedLink(true);
+    trackFunnelEvent('export_copy_link', { outcome: 'success' }, '/workspace');
     setFeedbackMessage(
       liveDeployUrl
         ? `Live deployment URL (${liveDeployUrl}) copied to clipboard`
@@ -440,6 +449,7 @@ export function ExportShareModal() {
     setFeedbackMessage(
       `Downloaded ${slugifiedTitle}.zip (Landing + Dashboard + Mobile prototype)`
     );
+    trackFunnelEvent('export_download_zip', { outcome: 'success', repoCount: workspaceRepos.length }, '/workspace');
     appendLog('success', `✓ Exported 3-surface archive ${slugifiedTitle}.zip`);
   };
 
@@ -456,6 +466,7 @@ export function ExportShareModal() {
       // ignore
     }
     setFeedbackMessage('Iframe embed snippet copied');
+    trackFunnelEvent('export_copy_iframe', { outcome: 'success' }, '/workspace');
   };
 
   const handleConfirmGitHubPush = async () => {
@@ -478,10 +489,12 @@ export function ExportShareModal() {
       setPushedRepoUrl(result.htmlUrl);
       setHandoffRepoUrlInput(result.htmlUrl);
       setFeedbackMessage(`Pushed ${files.length} files to ${result.fullName}`);
+      trackFunnelEvent('export_github_push', { provider: 'github', outcome: 'success' }, '/workspace');
       appendLog('success', `✓ Pushed stitched project to https://github.com/${result.fullName}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to push repository to GitHub.';
       setPushError(msg);
+      trackFunnelEvent('export_github_push', { provider: 'github', outcome: 'error' }, '/workspace');
       appendLog('error', `✗ GitHub push failed: ${msg}`);
     } finally {
       setPushingGitHub(false);
@@ -544,10 +557,12 @@ export function ExportShareModal() {
       setFeedbackMessage(
         `Opened PR #${result.prNumber} on ${result.fullName} (${result.branchName})`
       );
+      trackFunnelEvent('export_github_pr', { provider: 'github', outcome: 'success' }, '/workspace');
       appendLog('success', `✓ Opened GitHub PR #${result.prNumber}: ${result.prUrl}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create pull request on GitHub.';
       setPrError(msg);
+      trackFunnelEvent('export_github_pr', { provider: 'github', outcome: 'error' }, '/workspace');
       appendLog('error', `✗ GitHub PR creation failed: ${msg}`);
     } finally {
       setCreatingPr(false);
@@ -596,6 +611,7 @@ export function ExportShareModal() {
         `Deployed to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} (${result.readyState})`
       );
       setFeedbackMessage(`Live at ${result.url} — share bar and Post to X updated`);
+      trackFunnelEvent('export_cloud_deploy', { provider: deployProvider, outcome: 'success' }, '/workspace');
       appendLog(
         'success',
         `✓ Deployed stitched app to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}: ${result.url}`
@@ -607,6 +623,7 @@ export function ExportShareModal() {
           : `Failed to deploy to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}.`;
       setDeployError(msg);
       setDeployStatusMessage(null);
+      trackFunnelEvent('export_cloud_deploy', { provider: deployProvider, outcome: 'error' }, '/workspace');
       appendLog('error', `✗ Cloud deploy failed: ${msg}`);
     } finally {
       setDeploying(false);
@@ -638,6 +655,7 @@ export function ExportShareModal() {
       setFeedbackMessage(
         `Opened ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git deploy handoff`
       );
+      trackFunnelEvent('export_git_handoff', { provider: deployProvider, outcome: 'success' }, '/workspace');
       appendLog(
         'info',
         `↗ Launched ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git handoff for ${repoUrl}`

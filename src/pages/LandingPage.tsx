@@ -13,6 +13,7 @@ import {
   parseGitHubRepoUrl,
   PRESET_REPOS,
 } from '../services/github';
+import { trackFunnelEvent } from '../services/telemetry';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
@@ -263,6 +264,10 @@ export function LandingPage() {
   const [previewSurface, setPreviewSurface] = useState<SurfaceMode>('landing');
 
   useEffect(() => {
+    trackFunnelEvent('landing_view', undefined, '/');
+  }, []);
+
+  useEffect(() => {
     void hydrateGitHubSession();
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#s=')) {
       void restoreFromShareHashOrStorage().then((restored) => {
@@ -298,6 +303,11 @@ export function LandingPage() {
   const handleLaunchWorkspace = (autoBuild: boolean) => {
     const finalRepos = resolveFinalRepos();
     if (inputValue.trim()) setInputValue('');
+    trackFunnelEvent(
+      'landing_launch_workspace',
+      { autoBuild, presetId: selectedPreset, repoCount: finalRepos.length },
+      '/'
+    );
     void launchWorkspaceWithRepos(finalRepos, [], {
       prompt: promptInput.trim() || undefined,
       presetId: selectedPreset,
@@ -307,6 +317,11 @@ export function LandingPage() {
   };
 
   const handleLoadTemplate = (tpl: TemplateItem) => {
+    trackFunnelEvent(
+      'landing_template_select',
+      { presetId: tpl.presetId, repoCount: tpl.repos.length },
+      '/'
+    );
     setLandingRepos(tpl.repos);
     setSelectedPreset(tpl.presetId);
     setPromptInput(tpl.prompt);
