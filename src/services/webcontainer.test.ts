@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  backupWebContainerStitchFiles,
   ensureBaseAndServerWithInstance,
+  restoreWebContainerStitchFiles,
   type SpawnedWebContainerProcess,
+  type WebContainerFsLike,
   type WebContainerLike,
 } from './webcontainer';
 
@@ -133,5 +136,61 @@ describe('webcontainer timeout and cleanup guards', () => {
     });
     expect(res.url).toBe('https://recovered.local');
     expect(devCalls).toBe(2);
+  });
+
+  it('backs up src/stitched, src/mocks/stubs, and src/App.tsx before overwrite and restores them on rollback', async () => {
+    const files = new Map<string, string>([
+      ['src/stitched/CompA.tsx', 'export default function CompA() { return "oldA"; }'],
+      ['src/mocks/stubs/stubA.ts', 'export const mockA = 1;'],
+      ['src/App.tsx', 'export default function App() { return "original-app"; }'],
+    ]);
+
+    const fakeFs: WebContainerFsLike = {
+      readdir: vi.fn(async (dir: string) => {
+        const prefix = `${dir}/`;
+        return [...files.keys()]
+          .filter((k) => k.startsWith(prefix))
+          .map((k) => k.slice(prefix.length));
+      }),
+      readFile: vi.fn(async (p: string) => {
+        const val = files.get(p);
+        if (val === undefined) throw new Error(`ENOENT: ${p}`);
+        return val;
+      }),
+      writeFile: vi.fn(async (p: string, contents: string) => {
+        files.set(p, contents);
+      }),
+      rm: vi.fn(async (p: string) => {
+        files.delete(p);
+      }),
+      mkdir: vi.fn(async () => {}),
+    };
+
+    const snapshot = await backupWebContainerStitchFiles(fakeFs);
+    expect(snapshot.stitched).toEqual({
+      'CompA.tsx': 'export default function CompA() { return "oldA"; }',
+    });
+    expect(snapshot.stubs).toEqual({
+      'stubA.ts': 'export const mockA = 1;',
+    });
+    expect(snapshot.appTsx).toBe('export default function App() { return "original-app"; }');
+
+    // Simulate destructive overwrite
+    await fakeFs.rm('src/stitched/CompA.tsx', { force: true });
+    await fakeFs.rm('src/mocks/stubs/stubA.ts', { force: true });
+    await fakeFs.writeFile('src/stitched/Broken.tsx', 'broken');
+    await fakeFs.writeFile('src/App.tsx', 'broken-app');
+
+    // Restore snapshot
+    const restored = await restoreWebContainerStitchFiles(fakeFs, snapshot);
+    expect(restored).toBe(true);
+    expect(files.get('src/stitched/CompA.tsx')).toBe(
+      'export default function CompA() { return "oldA"; }'
+    );
+    expect(files.has('src/stitched/Broken.tsx')).toBe(false);
+    expect(files.get('src/mocks/stubs/stubA.ts')).toBe('export const mockA = 1;');
+    expect(files.get('src/App.tsx')).toBe(
+      'export default function App() { return "original-app"; }'
+    );
   });
 });

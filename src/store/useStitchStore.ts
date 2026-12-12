@@ -213,6 +213,8 @@ interface StitchState {
   allowRemix: boolean;
   previewRefreshKey: number;
   hmrLatencyMs: number;
+  pendingOverwriteConfirmation: PendingOverwriteConfirmation | null;
+  lastStitchSnapshot: StitchWorkspaceSnapshot | null;
 
   // Actions
   setProjectTitle: (title: string) => void;
@@ -248,8 +250,10 @@ interface StitchState {
   connectRepoToMaster: (sourceRepoId: string) => void;
   removeConnection: (connectionId: string) => void;
   autoLayout: () => void;
-  runStitch: () => void;
-  autoStitch: () => Promise<void>;
+  runStitch: (options?: StitchGuardOptions) => StitchGuardResult;
+  autoStitch: (options?: StitchGuardOptions) => Promise<StitchGuardResult>;
+  restoreLastStitchSnapshot: () => Promise<boolean>;
+  dismissOverwriteConfirmation: () => void;
   inventProduct: () => Promise<void>;
   generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
   generateAllSelectedScreens: () => Promise<void>;
@@ -676,6 +680,87 @@ function persistWorkspaceState(get: () => StitchState) {
   saveLocalWorkspaceSnapshot(buildWorkspaceSnapshot(get()));
 }
 
+export interface StitchGuardOptions {
+  confirmed?: boolean;
+  approvalToken?: string;
+}
+
+export interface StitchGuardResult {
+  ok: boolean;
+  requiresConfirmation?: boolean;
+  approvalToken?: string;
+  error?: string;
+}
+
+export interface PendingOverwriteConfirmation {
+  action: 'autoStitch' | 'runStitch';
+  reason: string;
+  approvalToken: string;
+  requestedAt: string;
+}
+
+export interface StitchWorkspaceSnapshot {
+  action: 'autoStitch' | 'runStitch';
+  capturedAt: string;
+  connections: CanvasConnection[];
+  workspaceRepos: RepoItem[];
+  htmlVersions: Record<SurfaceMode, StitchHtmlVersion[]>;
+  activeHtmlVersionIndex: Record<SurfaceMode, number>;
+  productBlueprint: ProductBlueprint;
+  previewMode: PreviewMode;
+  webContainerUrl: string | null;
+}
+
+function createOverwriteApprovalToken(action: 'autoStitch' | 'runStitch'): string {
+  return `confirm_${action}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function isStitchGuardOptions(value: unknown): value is StitchGuardOptions {
+  if (!value || typeof value !== 'object') return false;
+  return 'confirmed' in value || 'approvalToken' in value;
+}
+
+function captureWorkspaceSnapshot(
+  state: StitchState,
+  action: 'autoStitch' | 'runStitch'
+): StitchWorkspaceSnapshot {
+  return {
+    action,
+    capturedAt: new Date().toISOString(),
+    connections: state.connections.map((c) => ({ ...c })),
+    workspaceRepos: state.workspaceRepos.map((repo) => ({
+      ...repo,
+      components: repo.components.map((comp) => ({ ...comp })),
+    })),
+    htmlVersions: {
+      landing: [...(state.htmlVersions.landing ?? [])],
+      dashboard: [...(state.htmlVersions.dashboard ?? [])],
+      mobile: [...(state.htmlVersions.mobile ?? [])],
+      onboarding: [...(state.htmlVersions.onboarding ?? [])],
+      pricing: [...(state.htmlVersions.pricing ?? [])],
+    },
+    activeHtmlVersionIndex: { ...state.activeHtmlVersionIndex },
+    productBlueprint: { ...state.productBlueprint },
+    previewMode: state.previewMode,
+    webContainerUrl: state.webContainerUrl,
+  };
+}
+
+function hasAutoStitchOverwriteRisk(state: StitchState): boolean {
+  const hasConnections = state.connections.length > 0;
+  const hasHtmlVersions = Object.values(state.htmlVersions).some(
+    (versions) => Array.isArray(versions) && versions.length > 0
+  );
+  const hasSelectedComponents = state.workspaceRepos.some((repo) =>
+    repo.components.some((comp) => comp.selected)
+  );
+  return hasConnections || hasHtmlVersions || hasSelectedComponents;
+}
+
+function hasWebContainerOverwriteRisk(state: StitchState): boolean {
+  return state.webContainerPhase === 'ready' || Boolean(state.webContainerUrl);
+}
+
 export const useStitchStore = create<StitchState>((set, get) => ({
   projectTitle: 'My AI Workspace Stitch',
   landingRepos: ['shadcn/ui', 'open-webui', 'excalidraw'],
@@ -744,6 +829,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   allowRemix: true,
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
+  pendingOverwriteConfirmation: null,
+  lastStitchSnapshot: null,
 
   setProjectTitle: (title) => {
     set({ projectTitle: title });
@@ -1534,11 +1621,48 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     get().appendLog('info', '[canvas] Auto-layout aligned nodes and Bezier wires');
   },
 
-  runStitch: () => {
+  runStitch: (rawOptions) => {
+    const options = isStitchGuardOptions(rawOptions) ? rawOptions : undefined;
     const state = get();
+
+    const isApproved =
+      options?.confirmed === true ||
+      Boolean(
+        options?.approvalToken &&
+          state.pendingOverwriteConfirmation?.action === 'runStitch' &&
+          state.pendingOverwriteConfirmation.approvalToken === options.approvalToken
+      );
+
+    if (hasWebContainerOverwriteRisk(state) && !isApproved) {
+      const approvalToken = createOverwriteApprovalToken('runStitch');
+      const reason =
+        'Running Stitch will wipe src/stitched and src/mocks/stubs and overwrite src/App.tsx in the active WebContainer sandbox.';
+      set({
+        pendingOverwriteConfirmation: {
+          action: 'runStitch',
+          reason,
+          approvalToken,
+          requestedAt: new Date().toISOString(),
+        },
+      });
+      get().appendLog(
+        'warning',
+        '[guardrail] Blocked unconfirmed WebContainer overwrite — confirm or pass approvalToken to proceed.'
+      );
+      return {
+        ok: false,
+        requiresConfirmation: true,
+        approvalToken,
+        error: reason,
+      };
+    }
+
+    const snapshot = captureWorkspaceSnapshot(state, 'runStitch');
     const reposToStitch = getActiveWorkspaceRepos(state);
 
     set({
+      lastStitchSnapshot: snapshot,
+      pendingOverwriteConfirmation: null,
       isConsoleOpen: true,
       previewMode: 'webcontainer',
       webContainerError: null,
@@ -1577,6 +1701,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         });
         get().appendLog('error', `✗ ${msg}`);
       });
+
+    return { ok: true };
   },
 
   inventProduct: async () => {
@@ -2117,25 +2243,112 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       };
     }),
 
-  autoStitch: async () => {
-    const repos = get().workspaceRepos;
-    set((state) => ({
+  autoStitch: async (rawOptions) => {
+    const options = isStitchGuardOptions(rawOptions) ? rawOptions : undefined;
+    const state = get();
+
+    const isApproved =
+      options?.confirmed === true ||
+      Boolean(
+        options?.approvalToken &&
+          state.pendingOverwriteConfirmation?.action === 'autoStitch' &&
+          state.pendingOverwriteConfirmation.approvalToken === options.approvalToken
+      );
+
+    if (hasAutoStitchOverwriteRisk(state) && !isApproved) {
+      const approvalToken = createOverwriteApprovalToken('autoStitch');
+      const reason =
+        'Auto-Stitch will overwrite existing canvas connections, component selections, and generated HTML versions.';
+      set({
+        pendingOverwriteConfirmation: {
+          action: 'autoStitch',
+          reason,
+          approvalToken,
+          requestedAt: new Date().toISOString(),
+        },
+      });
+      get().appendLog(
+        'warning',
+        '[guardrail] Blocked unconfirmed Auto-Stitch overwrite — confirm or pass approvalToken to proceed.'
+      );
+      return {
+        ok: false,
+        requiresConfirmation: true,
+        approvalToken,
+        error: reason,
+      };
+    }
+
+    const snapshot = captureWorkspaceSnapshot(state, 'autoStitch');
+    const repos = state.workspaceRepos;
+    set((prev) => ({
+      lastStitchSnapshot: snapshot,
+      pendingOverwriteConfirmation: null,
       connections: repos.map((repo) => ({
         id: `edge-${repo.id}-to-master`,
         source: repo.id,
         target: 'stitched-frontend',
         accent: repo.accent,
       })),
-      workspaceRepos: state.workspaceRepos.map((repo) => ({
+      workspaceRepos: prev.workspaceRepos.map((repo) => ({
         ...repo,
         components: repo.components.map((comp, idx) =>
           idx === 0 ? { ...comp, selected: true } : comp
         ),
       })),
     }));
-    await get().inventProduct();
-    await get().generateDesign();
+
+    try {
+      await get().inventProduct();
+      await get().generateDesign();
+      return { ok: true };
+    } catch (err) {
+      await get().restoreLastStitchSnapshot();
+      const msg = err instanceof Error ? err.message : 'Auto-Stitch failed';
+      get().appendLog('warning', `[snapshot] Restored pre-stitch snapshot after error: ${msg}`);
+      return { ok: false, error: msg };
+    }
   },
+
+  restoreLastStitchSnapshot: async () => {
+    const snapshot = get().lastStitchSnapshot;
+    if (!snapshot) return false;
+    set({
+      connections: snapshot.connections.map((c) => ({ ...c })),
+      workspaceRepos: snapshot.workspaceRepos.map((repo) => ({
+        ...repo,
+        components: repo.components.map((comp) => ({ ...comp })),
+      })),
+      htmlVersions: {
+        landing: [...(snapshot.htmlVersions.landing ?? [])],
+        dashboard: [...(snapshot.htmlVersions.dashboard ?? [])],
+        mobile: [...(snapshot.htmlVersions.mobile ?? [])],
+        onboarding: [...(snapshot.htmlVersions.onboarding ?? [])],
+        pricing: [...(snapshot.htmlVersions.pricing ?? [])],
+      },
+      activeHtmlVersionIndex: { ...snapshot.activeHtmlVersionIndex },
+      productBlueprint: { ...snapshot.productBlueprint },
+      previewMode: snapshot.previewMode,
+      webContainerUrl: snapshot.webContainerUrl,
+      pendingOverwriteConfirmation: null,
+    });
+    if (snapshot.action === 'runStitch') {
+      try {
+        const wcMod = await loadWebContainerModule();
+        if (typeof wcMod.restoreLastWebContainerSnapshot === 'function') {
+          await wcMod.restoreLastWebContainerSnapshot((level, message) =>
+            get().appendLog(level, message)
+          );
+        }
+      } catch {
+        // Ignore if WebContainer module is unavailable in unit tests
+      }
+    }
+    get().appendLog('info', `[snapshot] Restored workspace state from ${snapshot.action} snapshot`);
+    return true;
+  },
+
+  dismissOverwriteConfirmation: () => set({ pendingOverwriteConfirmation: null }),
 
   addExternalContextUrls: (urls) =>
     set((state) => {

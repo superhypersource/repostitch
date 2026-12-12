@@ -208,7 +208,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         method: 'POST',
         url: `/api/v1/projects/${projectId}/stitch`,
         headers: authHeaders,
-        body: JSON.stringify({}),
+        body: JSON.stringify({ approved: true }),
       },
       db
     );
@@ -1777,5 +1777,168 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     process.env.REPOSTITCH_KEY_FLUSH_MS = '0';
     const { db: badEnvDb } = createFileBackedDb();
     expect(badEnvDb.flushIntervalMs).toBe(60_000);
+  });
+});
+
+describe('Stitch approval gate and complete PATCH audit logging', () => {
+  it('returns pending_approval without mutating project or firing webhooks when approval is absent, and publishes live when approved: true', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/webhooks',
+        headers: authHeaders,
+        body: JSON.stringify({
+          url: 'https://hooks.example.com/repostitch',
+          events: ['build.ready'],
+          dryRun: true,
+        }),
+      },
+      db
+    );
+
+    const created = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Guarded App',
+          repos: ['shadcn/ui'],
+          preset: 'framer',
+          status: 'draft',
+        }),
+      },
+      db
+    );
+    expect(created.status).toBe(201);
+    const projectId = JSON.parse(created.body as string).data.id;
+
+    // Unapproved stitch must return pending_approval, keep project draft, and fire no webhook
+    const unapproved = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({
+          repos: ['evil/overwrite'],
+          preset: 'obsidian',
+        }),
+      },
+      db
+    );
+    expect(unapproved.status).toBe(201);
+    const pendingBuild = JSON.parse(unapproved.body as string);
+    expect(pendingBuild.status).toBe('pending_approval');
+    expect(pendingBuild.approval_required).toBe(true);
+
+    const projectAfterPending = db.data.projects.find((p: { id: string }) => p.id === projectId);
+    expect(projectAfterPending.status).toBe('draft');
+    expect(projectAfterPending.repoSlugs).toEqual(['shadcn/ui']);
+    expect(projectAfterPending.presetId).toBe('framer');
+    expect(db.data.webhooks[0].lastSignature).toBeNull();
+    expect(db.data.audit[0].action).toBe('stitch.pending_approval');
+    expect(db.data.audit[0].actor).toBe('demo@repostitch.dev');
+
+    // Approved stitch publishes live, updates project fields, and emits build.ready webhook
+    const approved = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({
+          approved: true,
+          repos: ['shadcn/ui', 'open-webui'],
+          preset: 'obsidian',
+        }),
+      },
+      db
+    );
+    expect(approved.status).toBe(201);
+    const liveBuild = JSON.parse(approved.body as string);
+    expect(liveBuild.status).toBe('ready');
+
+    const projectAfterApproved = db.data.projects.find((p: { id: string }) => p.id === projectId);
+    expect(projectAfterApproved.status).toBe('live');
+    expect(projectAfterApproved.repoSlugs).toEqual(['shadcn/ui', 'open-webui']);
+    expect(projectAfterApproved.presetId).toBe('obsidian');
+    expect(db.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
+  });
+
+  it('writes audit entries with auth.actor on PATCH /v1/projects/:id and PATCH /v1/org/members/:id', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    const patchProject = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/projects/proj_1',
+        headers: authHeaders,
+        body: JSON.stringify({ description: 'Audited project update' }),
+      },
+      db
+    );
+    expect(patchProject.status).toBe(200);
+    expect(db.data.audit[0]).toMatchObject({
+      actor: 'demo@repostitch.dev',
+      action: 'project.updated',
+      target: 'ai-agent-studio',
+      severity: 'info',
+    });
+
+    // Role escalation to admin logs warning with auth.actor
+    const escalateMember = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org/members/mem_3',
+        headers: authHeaders,
+        body: JSON.stringify({ role: 'admin' }),
+      },
+      db
+    );
+    expect(escalateMember.status).toBe(200);
+    expect(db.data.audit[0]).toMatchObject({
+      actor: 'demo@repostitch.dev',
+      action: 'member.role_changed',
+      severity: 'warning',
+    });
+
+    // Suspending a member logs critical with auth.actor
+    const suspendMember = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org/members/mem_3',
+        headers: authHeaders,
+        body: JSON.stringify({ status: 'suspended' }),
+      },
+      db
+    );
+    expect(suspendMember.status).toBe(200);
+    expect(db.data.audit[0]).toMatchObject({
+      actor: 'demo@repostitch.dev',
+      action: 'member.suspended',
+      target: 'sofia@acme.dev',
+      severity: 'critical',
+    });
   });
 });
