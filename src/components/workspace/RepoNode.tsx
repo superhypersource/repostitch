@@ -54,7 +54,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             onClick={() => openInspector(repo.id)}
             aria-label={`Inspect ${repo.slug} components`}
             title={`Inspect ${repo.slug} components`}
-            className={`nodrag nopan w-full flex items-center gap-1.5 min-w-0 rounded-sm px-1 -mx-1 py-0.5 text-left transition-colors duration-state-change ease-state-change hover:bg-surface-elevated hover:text-on-background ${cardFocusRingStyles}`}
+            className={`nodrag nopan w-full min-h-6 flex items-center gap-1.5 min-w-0 rounded-sm px-1 -mx-1 py-0.5 text-left transition-colors duration-state-change ease-state-change hover:bg-surface-elevated hover:text-on-background ${cardFocusRingStyles}`}
           >
             <span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />
             <span className="truncate">{repo.slug}</span>
