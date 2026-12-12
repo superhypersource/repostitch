@@ -675,7 +675,17 @@ export function evaluateHtmlRubric(params: {
     });
   }
 
-  // 7. Surface-specific contract checks (non-blocking warnings to guide polish)
+  // 7. Token compliance checks: disallow legacy --rs-* variables in favor of canonical --shs-* tokens
+  if (/--rs-[a-z0-9-]+/i.test(trimmed)) {
+    findings.push({
+      id: 'html-legacy-rs-tokens',
+      severity: 'blocking',
+      category: 'contract',
+      message: 'Legacy --rs-* custom properties detected; use canonical --shs-* tokens from @superhypersource/tokens.',
+    });
+  }
+
+  // 8. Surface-specific contract checks (non-blocking warnings to guide polish)
   if (surface === 'mobile') {
     const buttonCount = (trimmed.match(/<button\b/gi) || []).length;
     if (buttonCount < 4) {

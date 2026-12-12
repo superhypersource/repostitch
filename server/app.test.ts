@@ -1619,6 +1619,87 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
     expect(unicodeApp).not.toContain('&quot;');
     expect(unicodeApp).not.toContain('&#39;');
   });
+
+  it('synthesizes headless screens with real duration_ms and packages token-compliant ZIP exports', async () => {
+    const { auditProjectFilesForTokens } = await import('../shared/tokenAudit.mjs');
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    const created = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Canonical Token App',
+          preset: 'framer',
+          repos: ['shadcn/ui', 'vercel/ai-chatbot'],
+        }),
+      },
+      db
+    );
+    expect(created.status).toBe(201);
+    const projectId = JSON.parse(created.body as string).data.id;
+
+    const stitchedRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/stitch`,
+        headers: authHeaders,
+        body: JSON.stringify({ preset: 'framer' }),
+      },
+      db
+    );
+    expect(stitchedRes.status).toBe(201);
+    const stitched = JSON.parse(stitchedRes.body as string);
+    expect(stitched.status).toBe('ready');
+    expect(typeof stitched.duration_ms).toBe('number');
+    expect(stitched.duration_ms).toBeGreaterThanOrEqual(0);
+    expect(stitched.surfaces).toEqual(['landing', 'dashboard', 'mobile', 'onboarding', 'pricing']);
+    expect(Object.keys(stitched.screens)).toEqual(['landing', 'dashboard', 'mobile', 'onboarding', 'pricing']);
+
+    const exportRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: `/api/v1/builds/${stitched.id}/export`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(exportRes.status).toBe(200);
+    const zip = await JSZip.loadAsync(exportRes.body as Buffer);
+    const paths = Object.keys(zip.files).filter((p) => !zip.files[p].dir);
+
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        'design/tokens/tokens.css',
+        'design/tokens/tailwind.preset.js',
+        'tailwind.config.js',
+        'src/index.css',
+        'src/App.tsx',
+        'index.html',
+        'screens/landing.html',
+        'screens/dashboard.html',
+        'screens/mobile.html',
+        'screens/onboarding.html',
+        'screens/pricing.html',
+      ])
+    );
+
+    const exportedFiles = await Promise.all(
+      paths.map(async (filePath) => ({
+        path: filePath,
+        content: await zip.files[filePath].async('string'),
+      }))
+    );
+
+    const tailwindConfig = exportedFiles.find((f) => f.path === 'tailwind.config.js')!.content;
+    expect(tailwindConfig).toContain('./design/tokens/tailwind.preset.js');
+
+    const audit = auditProjectFilesForTokens(exportedFiles);
+    expect(audit.passed).toBe(true);
+    expect(audit.violations).toEqual([]);
+  });
 });
 
 describe('Deferred API key lastUsedAt disk persistence', () => {

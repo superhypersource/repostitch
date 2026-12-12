@@ -25,6 +25,9 @@ import {
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
 import { loadWebContainerModule } from '../../services/webcontainerLoader';
+import canonicalTokensCss from '../../../design/tokens/tokens.css?raw';
+import shsTailwindPresetJs from '../../../design/tokens/tailwind.preset.js?raw';
+import { auditProjectFilesForTokens } from '../../../shared/tokenAudit.mjs';
 
 const importJSZip = () => import('jszip');
 let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
@@ -60,7 +63,30 @@ export function escapeHtml(value: unknown): string {
 }
 
 export function buildExportIndexHtml(productName: unknown): string {
-  return `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(productName)}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`;
+  return `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(productName)}</title></head><body class="bg-background text-on-background antialiased"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`;
+}
+
+export function buildExportTailwindConfig(): string {
+  return [
+    "import shsTokensPreset from './design/tokens/tailwind.preset.js';",
+    '',
+    "/** @type {import('tailwindcss').Config} */",
+    'export default {',
+    '  presets: [shsTokensPreset],',
+    "  darkMode: 'class',",
+    "  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],",
+    '  plugins: [],',
+    '};',
+    '',
+  ].join('\n');
+}
+
+export function buildExportIndexCss(): string {
+  return "@import '../design/tokens/tokens.css';\n@tailwind base;\n@tailwind components;\n@tailwind utilities;\n";
+}
+
+export function auditExportedProjectFiles(files: Array<{ path: string; content: string }>) {
+  return auditProjectFilesForTokens(files);
 }
 
 export function ExportShareModal() {
@@ -326,8 +352,15 @@ export function ExportShareModal() {
       },
       {
         path: 'tailwind.config.js',
-        content:
-          "export default { darkMode: 'class', content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'], theme: { extend: {} }, plugins: [] };\n",
+        content: buildExportTailwindConfig(),
+      },
+      {
+        path: 'design/tokens/tokens.css',
+        content: canonicalTokensCss,
+      },
+      {
+        path: 'design/tokens/tailwind.preset.js',
+        content: shsTailwindPresetJs,
       },
       {
         path: 'postcss.config.js',
@@ -337,7 +370,7 @@ export function ExportShareModal() {
         path: 'index.html',
         content: buildExportIndexHtml(productBlueprint.productName),
       },
-      { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
+      { path: 'src/index.css', content: buildExportIndexCss() },
       {
         path: 'src/main.tsx',
         content:
@@ -514,6 +547,12 @@ export function ExportShareModal() {
     setCreatingPr(true);
     try {
       const files = await buildProjectFiles();
+      const tokenAudit = auditExportedProjectFiles(files);
+      if (!tokenAudit.passed) {
+        setPrError(`Blocked PR creation: ${tokenAudit.summary}`);
+        appendLog('error', `✗ Token audit failed before PR creation: ${tokenAudit.summary}`);
+        return;
+      }
       const result = await pushProjectAsPullRequest({
         token: githubToken,
         owner: parsed.owner,
