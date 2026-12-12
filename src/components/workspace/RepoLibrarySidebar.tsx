@@ -58,6 +58,7 @@ export function RepoLibrarySidebar() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const filteredRepos = useMemo(() => {
     const sourceList =
@@ -300,18 +301,42 @@ export function RepoLibrarySidebar() {
           </button>
         )}
 
-        <button
-          type="button"
-          disabled={workspaceRepos.length === 0}
-          onClick={clearCanvasRepos}
-          title="Clear all repository nodes from canvas"
-          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40 whitespace-nowrap"
-        >
-          <span className="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">
-            delete_sweep
-          </span>
-          <span>Clear All</span>
-        </button>
+        {confirmClearAll && workspaceRepos.length > 0 ? (
+          <div className="w-full inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                clearCanvasRepos();
+                setConfirmClearAll(false);
+              }}
+              title="Confirm clearing all repository nodes from canvas"
+              className="flex-1 inline-flex items-center justify-center px-2 py-1.5 rounded bg-error/15 text-error border border-error/60 font-mono text-[11px] hover:bg-error/25 transition-colors whitespace-nowrap"
+            >
+              Confirm
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmClearAll(false)}
+              title="Cancel clear all"
+              className="inline-flex items-center justify-center px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-on-surface transition-colors whitespace-nowrap"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={workspaceRepos.length === 0}
+            onClick={() => setConfirmClearAll(true)}
+            title="Clear all repository nodes from canvas"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40 whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">
+              delete_sweep
+            </span>
+            <span>Clear All</span>
+          </button>
+        )}
 
         <button
           type="button"

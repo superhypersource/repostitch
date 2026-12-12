@@ -882,6 +882,18 @@ export function LivePreviewPane() {
               >
                 {activeVersion?.versionLabel || 'v1'}
               </button>
+              <button
+                type="button"
+                disabled={activeIdx >= currentVersions.length - 1}
+                onClick={() => selectHtmlVersion(activeIdx + 1)}
+                title="Redo to next version"
+                aria-label="Redo to next version"
+                className="p-0.5 rounded-full text-on-surface-muted hover:text-on-surface disabled:opacity-30 shrink-0"
+              >
+                <span className="material-symbols-outlined text-[12px] block" aria-hidden="true">
+                  redo
+                </span>
+              </button>
             </div>
 
             <button
