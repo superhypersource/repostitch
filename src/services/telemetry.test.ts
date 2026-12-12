@@ -139,7 +139,7 @@ describe('first-party client telemetry SDK', () => {
       cta: 'stitch_and_preview',
       email: 'ada@acme.dev',
       password: 'supersecretpassword',
-      token: 'rs_sess_1234567890abcdef',
+      token: 'rs_sess_demo_placeholder',
       message: 'Private inquiry text',
       note: 'Contact ada@acme.dev with token rsk_live_abcdef123456',
       repoCount: 3,
