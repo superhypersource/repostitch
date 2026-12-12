@@ -1,7 +1,7 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import type { RepoItem } from '../../types/repostitch';
 import { useStitchStore } from '../../store/useStitchStore';
-import { Badge, Button, Icon, IconButton } from '../../design-system';
+import { Badge, Button, cardFocusRingStyles, Icon, IconButton } from '../../design-system';
 
 export type RepoNodeData = {
   repo: RepoItem;
@@ -45,15 +45,23 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
 
   return (
     <article
-      onClick={() => openInspector(repo.id)}
-      className={`min-w-[248px] max-w-[272px] p-3 rounded-md bg-surface/95 border ${borderClass} ${glowShadow} flex flex-col gap-2 relative transition-colors duration-state-change ease-state-change cursor-pointer`}
-      title={`Click to inspect ${repo.slug} components`}
+      className={`min-w-[248px] max-w-[272px] p-3 rounded-md bg-surface/95 border ${borderClass} ${glowShadow} flex flex-col gap-2 relative transition-colors duration-state-change ease-state-change cursor-grab active:cursor-grabbing`}
     >
       <header className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />
-          <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
-        </div>
+        <h3 className="min-w-0 flex-1 font-mono text-mono-md text-on-surface">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => openInspector(repo.id)}
+            aria-label={`Inspect ${repo.slug} components`}
+            title={`Inspect ${repo.slug} components`}
+            startIcon={<span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />}
+            className={`nodrag nopan w-full justify-start gap-1.5 min-w-0 rounded-sm px-1 -mx-1 py-0.5 font-mono text-mono-md text-on-surface text-left hover:bg-surface-elevated hover:text-on-background ${cardFocusRingStyles}`}
+          >
+            {repo.slug}
+          </Button>
+        </h3>
         <div className="flex items-center gap-1 shrink-0">
           {repo.fetchStatus === 'loading' && (
             <span className="font-mono text-mono-sm text-secondary animate-pulse">sync</span>
@@ -65,11 +73,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             size="sm"
             aria-label={`Remove ${repo.slug} from canvas`}
             title={`Remove ${repo.slug}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              removeRepoFromCanvas(repo.id);
-            }}
-            className="nodrag nopan w-5 h-5 rounded-sm text-on-surface-muted hover:text-error"
+            onClick={() => removeRepoFromCanvas(repo.id)}
+            className={`nodrag nopan w-5 h-5 rounded-sm text-on-surface-muted hover:text-error ${cardFocusRingStyles}`}
           >
             <Icon name="x" className="w-3.5 h-3.5" />
           </IconButton>
@@ -116,11 +121,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
               variant="outline"
               size="sm"
               startIcon={<Icon name="key" className="w-3 h-3" />}
-              onClick={(e) => {
-                e.stopPropagation();
-                openGitHubModal();
-              }}
-              className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-warning/50 font-mono text-mono-sm text-warning hover:border-warning"
+              onClick={openGitHubModal}
+              className={`nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-warning/50 font-mono text-mono-sm text-warning hover:border-warning ${cardFocusRingStyles}`}
             >
               Rate limited — Connect GitHub
             </Button>
@@ -129,11 +131,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
               variant="outline"
               size="sm"
               startIcon={<Icon name="refresh" className="w-3 h-3" />}
-              onClick={(e) => {
-                e.stopPropagation();
-                void retryRepoFetch(repo.id);
-              }}
-              className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-elevated border-outline font-mono text-mono-sm text-on-surface hover:border-outline-strong"
+              onClick={() => void retryRepoFetch(repo.id)}
+              className={`nodrag nopan px-2 py-0.5 rounded-sm bg-surface-elevated border-outline font-mono text-mono-sm text-on-surface hover:border-outline-strong ${cardFocusRingStyles}`}
             >
               Retry
             </Button>
@@ -155,11 +154,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                 variant="outline"
                 size="sm"
                 startIcon={<Icon name="refresh" className="w-3 h-3" />}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void retryRepoFetch(repo.id);
-                }}
-                className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-elevated border-error/50 font-mono text-mono-sm text-on-surface hover:border-error"
+                onClick={() => void retryRepoFetch(repo.id)}
+                className={`nodrag nopan px-2 py-0.5 rounded-sm bg-surface-elevated border-error/50 font-mono text-mono-sm text-on-surface hover:border-error ${cardFocusRingStyles}`}
               >
                 Retry
               </Button>
@@ -169,11 +165,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                   variant="outline"
                   size="sm"
                   startIcon={<Icon name="key" className="w-3 h-3" />}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openGitHubModal();
-                  }}
-                  className="nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-outline font-mono text-mono-sm text-secondary hover:border-secondary/60"
+                  onClick={openGitHubModal}
+                  className={`nodrag nopan px-2 py-0.5 rounded-sm bg-surface-muted border-outline font-mono text-mono-sm text-secondary hover:border-secondary/60 ${cardFocusRingStyles}`}
                 >
                   Connect GitHub
                 </Button>
@@ -199,11 +192,8 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                     className="w-3 h-3"
                   />
                 }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleComponentSelection(repo.id, comp.id);
-                }}
-                className={`nodrag nopan px-2 py-0.5 rounded-sm font-mono text-mono-sm max-w-[140px] ${
+                onClick={() => toggleComponentSelection(repo.id, comp.id)}
+                className={`nodrag nopan px-2 py-0.5 rounded-sm font-mono text-mono-sm max-w-[140px] ${cardFocusRingStyles} ${
                   comp.selected
                     ? pillActiveClass
                     : 'bg-surface-muted border-outline text-on-surface-muted hover:text-on-surface'

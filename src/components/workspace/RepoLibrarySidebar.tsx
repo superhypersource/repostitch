@@ -9,6 +9,7 @@ import {
   Card,
   Icon,
   Input,
+  InteractiveCard,
   Tabs,
   type BadgeTone,
 } from '../../design-system';
@@ -112,7 +113,7 @@ export function RepoLibrarySidebar() {
     }
   };
 
-  const handleDragStart = (e: DragEvent<HTMLDivElement>, slug: string) => {
+  const handleDragStart = (e: DragEvent<HTMLElement>, slug: string) => {
     e.dataTransfer.setData('application/repostitch-repo', slug);
     e.dataTransfer.effectAllowed = 'copy';
   };
@@ -195,7 +196,7 @@ export function RepoLibrarySidebar() {
         )}
 
         {/* Draggable Repository Cards */}
-        <div className="flex flex-col gap-2 flex-1 min-h-0 max-h-[360px] lg:max-h-none overflow-y-auto pr-0.5">
+        <div className="flex flex-col gap-2 flex-1 min-h-0 max-h-[360px] lg:max-h-none overflow-y-auto p-1 -m-1">
           {filteredRepos.map((repo) => {
             const isLinked = workspaceRepos.some((wr) => wr.id === repo.id);
             const dotClass =
@@ -204,29 +205,34 @@ export function RepoLibrarySidebar() {
                 : repo.accent === 'secondary'
                   ? 'bg-secondary'
                   : 'bg-primary';
+            const actionLabel = isLinked
+              ? `Inspect ${repo.slug} (${repo.framework}, linked on canvas)`
+              : `Add ${repo.slug} (${repo.framework}) to canvas`;
 
             return (
-              <div
+              <InteractiveCard
                 key={repo.id}
                 draggable
                 onDragStart={(e) => handleDragStart(e, repo.slug)}
-                onClick={() => {
+                onActivate={() => {
                   if (isLinked) openInspector(repo.id);
                   else void addRepoToCanvas(repo.slug);
                 }}
-                title={
+                ariaLabel={actionLabel}
+                triggerTitle={
                   isLinked
                     ? 'Click to inspect linked components'
                     : 'Drag onto canvas or click to add'
                 }
-                className={`p-2.5 rounded bg-surface border transition-colors duration-state-change ease-state-change flex items-start justify-between gap-2 cursor-grab active:cursor-grabbing ${
+                className={`flex cursor-grab active:cursor-grabbing ${
                   isLinked
                     ? 'border-outline-strong bg-surface-elevated/50'
-                    : 'border-outline hover:border-outline-strong'
+                    : 'bg-surface border-outline hover:border-outline-strong'
                 }`}
+                triggerClassName="w-full p-2.5 flex items-start justify-between gap-2 cursor-grab active:cursor-grabbing"
               >
-                <div className="flex flex-col gap-1.5 min-w-0">
-                  <div className="flex items-center gap-1.5">
+                <span className="flex flex-col gap-1.5 min-w-0">
+                  <span className="flex items-center gap-1.5">
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${dotClass} shrink-0`}
                       aria-hidden="true"
@@ -234,8 +240,8 @@ export function RepoLibrarySidebar() {
                     <span className="font-mono text-mono-sm text-on-surface truncate">
                       {repo.slug}
                     </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                  </span>
+                  <span className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
                       ★ {repo.starsFormatted}
                     </span>
@@ -249,13 +255,13 @@ export function RepoLibrarySidebar() {
                     <span className="font-mono text-[10px] text-on-surface-muted truncate">
                       {repo.architectureLayer}
                     </span>
-                  </div>
-                </div>
+                  </span>
+                </span>
                 <Icon
                   name={isLinked ? 'checkCircle' : 'gripVertical'}
-                  className="w-4 h-4 text-on-surface-muted mt-0.5"
+                  className="w-4 h-4 text-on-surface-muted shrink-0 mt-0.5"
                 />
-              </div>
+              </InteractiveCard>
             );
           })}
 

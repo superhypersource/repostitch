@@ -480,7 +480,7 @@ export function LivePreviewPane() {
         />
 
         {/* Design System Preset Selector */}
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Select
             aria-label="Select Design System Preset"
             controlSize="sm"
