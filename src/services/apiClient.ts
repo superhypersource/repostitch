@@ -104,6 +104,11 @@ export async function fetchBackendProjects<T>(): Promise<T[] | null> {
   return res?.data ?? null;
 }
 
+export async function fetchBackendProject<T>(id: string): Promise<T | null> {
+  const res = await apiFetch<{ data: T }>(`/projects/${encodeURIComponent(id)}`);
+  return res?.data ?? null;
+}
+
 export async function createBackendProject<T>(input: {
   name: string;
   description: string;
@@ -114,6 +119,23 @@ export async function createBackendProject<T>(input: {
   const res = await apiFetch<{ data: T }>('/projects', {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+  return res?.data ?? null;
+}
+
+export async function updateBackendProject<T>(
+  id: string,
+  updates: {
+    name?: string;
+    description?: string;
+    repoSlugs?: string[];
+    presetId?: string;
+    status?: string;
+  }
+): Promise<T | null> {
+  const res = await apiFetch<{ data: T }>(`/projects/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
   });
   return res?.data ?? null;
 }
