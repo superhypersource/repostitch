@@ -65,17 +65,19 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           // Stable vendor chunks improve long-term caching across deploys.
-          const normalized = id.replace(/\\/g, '/');
+          const normalizedId = id.replace(/\\/g, '/');
           if (
-            normalized.includes('/node_modules/react/') ||
-            normalized.includes('/node_modules/react-dom/') ||
-            normalized.includes('/node_modules/react-router/')
+            normalizedId.includes('/node_modules/react/') ||
+            normalizedId.includes('/node_modules/react-dom/') ||
+            normalizedId.includes('/node_modules/react-router/') ||
+            normalizedId.includes('/node_modules/scheduler/')
           ) {
             return 'react-vendor';
           }
-          if (normalized.includes('/node_modules/zustand/')) {
+          if (normalizedId.includes('/node_modules/zustand/')) {
             return 'state-vendor';
           }
+          return undefined;
         },
       },
     },
