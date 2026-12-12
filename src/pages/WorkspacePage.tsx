@@ -14,6 +14,7 @@ import { ProductBriefModal } from '../components/modals/ProductBriefModal';
 import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
 import { useShallow } from 'zustand/react/shallow';
+import { Button, IconButton, Input } from '../design-system';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
@@ -222,12 +223,14 @@ export function WorkspacePage() {
               <RepoStitchLogo size={16} />
             </Link>
 
-            <input
+            <Input
               type="text"
+              controlSize="sm"
               value={projectTitle}
               onChange={(e) => setProjectTitle(e.target.value)}
               aria-label="Project title"
-              className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:outline-none focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48 truncate"
+              wrapperClassName="flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48"
+              className="bg-transparent border-transparent hover:border-outline focus-within:border-primary focus-within:bg-surface px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background"
             />
 
             <span
@@ -261,82 +264,102 @@ export function WorkspacePage() {
 
           {/* Right: Primary Auto-Stitch CTA, Desktop Secondary Actions, Mobile More Overflow Menu */}
           <div className="flex items-center gap-1.5 lg:gap-gutter-sm shrink-0 lg:order-3">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={openGeminiModal}
               title="Configure Gemini or OpenRouter (Nemotron) API Key"
-              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
+              startIcon={
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
+                  aria-hidden="true"
+                />
+              }
+              className="hidden lg:inline-flex px-2.5 py-1.5 bg-surface border-outline font-mono text-mono-sm hover:border-primary hover:bg-surface-elevated"
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
-                aria-hidden="true"
-              />
-              <span>{llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}</span>
-            </button>
+              {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               onClick={openBriefModal}
               title="Define Product Goal, Screens & Model Brief"
-              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+              startIcon={
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  tune
+                </span>
+              }
+              className="hidden lg:inline-flex px-2.5 py-1.5 bg-surface text-secondary border-outline font-mono text-mono-sm hover:border-secondary hover:bg-surface-elevated"
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                tune
-              </span>
-              <span>Brief</span>
-            </button>
+              Brief
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="primary"
+              size="sm"
               disabled={isSynthesizing || isGeneratingDesign}
               onClick={() => void autoStitch()}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
+              startIcon={
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  auto_awesome
+                </span>
+              }
+              className="min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 text-[12px] lg:text-label-md whitespace-nowrap shadow-[0_0_18px_rgba(139,92,246,0.4)]"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                auto_awesome
-              </span>
-              <span>
-                {isSynthesizing || isGeneratingDesign ? (
-                  'Designing...'
-                ) : (
-                  <>
-                    Auto-Stitch<span className="sr-only sm:not-sr-only"> UI</span>
-                  </>
-                )}
-              </span>
-            </button>
+              {isSynthesizing || isGeneratingDesign ? (
+                'Designing...'
+              ) : (
+                <>
+                  Auto-Stitch<span className="sr-only sm:not-sr-only"> UI</span>
+                </>
+              )}
+            </Button>
 
             {user && (
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={handleSaveToDashboard}
                 title="Save stitch to your Dashboard projects"
-                className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+                startIcon={
+                  <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
+                    {savedNotice ? 'check' : 'bookmark_add'}
+                  </span>
+                }
+                className="hidden lg:inline-flex px-2.5 py-1.5 bg-surface border-outline hover:border-secondary hover:bg-surface-elevated"
               >
-                <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
-                  {savedNotice ? 'check' : 'bookmark_add'}
-                </span>
-                <span>{savedNotice ? 'Saved' : 'Save'}</span>
-              </button>
+                {savedNotice ? 'Saved' : 'Save'}
+              </Button>
             )}
 
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={openExportModal}
-              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              startIcon={
+                <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
+                  ios_share
+                </span>
+              }
+              className="hidden lg:inline-flex px-3 py-1.5 bg-surface border-outline hover:border-outline-strong hover:bg-surface-elevated"
             >
-              <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
-                ios_share
-              </span>
-              <span>Share / Export</span>
-            </button>
+              Share / Export
+            </Button>
 
-            <button
+            <IconButton
               type="button"
+              variant="outline"
+              size="sm"
               onClick={openGitHubModal}
               aria-label={githubUser ? `GitHub: @${githubUser.login}` : 'Connect GitHub'}
               title={githubUser ? `Connected as @${githubUser.login}` : 'Connect GitHub PAT'}
-              className="hidden lg:flex w-7 h-7 rounded-full bg-surface-elevated border border-outline-strong items-center justify-center font-mono text-mono-sm text-on-surface hover:border-primary transition-colors duration-state-change ease-state-change overflow-hidden"
+              className="hidden lg:flex w-7 h-7 rounded-full bg-surface-elevated border-outline-strong font-mono text-mono-sm text-on-surface hover:border-primary overflow-hidden"
             >
               {githubUser ? (
                 <img
@@ -347,27 +370,29 @@ export function WorkspacePage() {
               ) : (
                 'AK'
               )}
-            </button>
+            </IconButton>
 
             {/* Mobile/Tablet Overflow Menu */}
             <div className="relative lg:hidden" ref={moreMenuRef}>
-              <button
+              <IconButton
                 ref={moreButtonRef}
                 type="button"
+                variant="outline"
+                size="md"
                 onClick={() => setMoreMenuOpen((open) => !open)}
                 aria-label="More workspace actions"
                 aria-haspopup="menu"
                 aria-expanded={moreMenuOpen}
                 aria-controls="workspace-more-menu"
                 title="More workspace actions"
-                className="w-9 h-9 shrink-0 rounded bg-surface-muted hover:bg-surface-elevated border border-outline-strong flex items-center justify-center text-on-surface-muted hover:text-on-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="w-9 h-9 shrink-0 rounded bg-surface-muted hover:bg-surface-elevated border-outline-strong text-on-surface-muted hover:text-on-surface"
               >
                 <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="5" r="1.75" />
                   <circle cx="12" cy="12" r="1.75" />
                   <circle cx="12" cy="19" r="1.75" />
                 </svg>
-              </button>
+              </IconButton>
 
               {moreMenuOpen && (
                 <div
@@ -378,85 +403,101 @@ export function WorkspacePage() {
                   onKeyDown={handleMoreMenuKeyDown}
                   className="absolute right-0 mt-2 w-60 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-1.5 z-50 flex flex-col gap-0.5"
                 >
-                  <button
+                  <Button
                     type="button"
                     role="menuitem"
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
                     onClick={() => runMoreAction(openGeminiModal)}
-                    className="w-full min-h-[36px] flex items-center justify-between gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
+                    startIcon={
                       <span
                         className={`w-2 h-2 rounded-full shrink-0 ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
                         aria-hidden="true"
                       />
-                      <span className="truncate">
-                        {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
-                      </span>
-                    </span>
-                    <span className="font-mono text-[11px] text-on-surface-muted shrink-0">
-                      {hasActiveAiKey ? 'Active' : 'API Key'}
-                    </span>
-                  </button>
+                    }
+                    className="min-h-[36px] justify-start gap-2.5 px-2.5 py-2 text-left text-on-surface hover:bg-surface-elevated"
+                  >
+                    {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'} ({hasActiveAiKey ? 'Active' : 'API Key'})
+                  </Button>
 
-                  <button
+                  <Button
                     type="button"
                     role="menuitem"
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
                     onClick={() => runMoreAction(openBriefModal)}
-                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                    startIcon={
+                      <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+                        tune
+                      </span>
+                    }
+                    className="min-h-[36px] justify-start gap-2.5 px-2.5 py-2 text-left text-on-surface hover:bg-surface-elevated"
                   >
-                    <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                      tune
-                    </span>
-                    <span>Brief</span>
-                  </button>
+                    Brief
+                  </Button>
 
                   {user && (
-                    <button
+                    <Button
                       type="button"
                       role="menuitem"
+                      variant="ghost"
+                      size="sm"
+                      fullWidth
                       onClick={() => runMoreAction(handleSaveToDashboard)}
-                      className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                      startIcon={
+                        <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+                          {savedNotice ? 'check' : 'bookmark_add'}
+                        </span>
+                      }
+                      className="min-h-[36px] justify-start gap-2.5 px-2.5 py-2 text-left text-on-surface hover:bg-surface-elevated"
                     >
-                      <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                        {savedNotice ? 'check' : 'bookmark_add'}
-                      </span>
-                      <span>{savedNotice ? 'Saved' : 'Save'}</span>
-                    </button>
+                      {savedNotice ? 'Saved' : 'Save'}
+                    </Button>
                   )}
 
-                  <button
+                  <Button
                     type="button"
                     role="menuitem"
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
                     onClick={() => runMoreAction(openExportModal)}
-                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                    startIcon={
+                      <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
+                        ios_share
+                      </span>
+                    }
+                    className="min-h-[36px] justify-start gap-2.5 px-2.5 py-2 text-left text-on-surface hover:bg-surface-elevated"
                   >
-                    <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
-                      ios_share
-                    </span>
-                    <span>Share / Export</span>
-                  </button>
+                    Share / Export
+                  </Button>
 
                   <div className="my-1 border-t border-outline" role="separator" />
 
-                  <button
+                  <Button
                     type="button"
                     role="menuitem"
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
                     onClick={() => runMoreAction(openGitHubModal)}
-                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                    startIcon={
+                      githubUser ? (
+                        <img
+                          src={githubUser.avatarUrl}
+                          alt=""
+                          className="w-4 h-4 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <GitHubIcon className="w-4 h-4 text-on-surface-muted shrink-0" />
+                      )
+                    }
+                    className="min-h-[36px] justify-start gap-2.5 px-2.5 py-2 text-left text-on-surface hover:bg-surface-elevated"
                   >
-                    {githubUser ? (
-                      <img
-                        src={githubUser.avatarUrl}
-                        alt=""
-                        className="w-4 h-4 rounded-full object-cover shrink-0"
-                      />
-                    ) : (
-                      <GitHubIcon className="w-4 h-4 text-on-surface-muted shrink-0" />
-                    )}
-                    <span className="truncate">
-                      {githubUser ? `GitHub (@${githubUser.login})` : 'Connect GitHub'}
-                    </span>
-                  </button>
+                    {githubUser ? `GitHub (@${githubUser.login})` : 'Connect GitHub'}
+                  </Button>
                 </div>
               )}
             </div>
@@ -472,20 +513,22 @@ export function WorkspacePage() {
           {viewTabs.map((tab) => {
             const active = viewMode === tab.key;
             return (
-              <button
+              <Button
                 key={tab.key}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                variant="ghost"
+                size="sm"
                 onClick={() => setViewMode(tab.key)}
-                className={`min-h-[36px] lg:min-h-0 px-2.5 py-1.5 lg:py-1 rounded-sm font-label text-[12px] lg:text-label-md text-center transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                className={`min-h-[36px] lg:min-h-0 px-2.5 py-1.5 lg:py-1 rounded-sm text-[12px] lg:text-label-md text-center ${
                   active
                     ? 'bg-surface-elevated text-on-surface border border-outline-strong shadow-sm'
                     : 'text-on-surface-muted hover:text-on-surface border border-transparent'
                 }`}
               >
                 {tab.label}
-              </button>
+              </Button>
             );
           })}
         </div>

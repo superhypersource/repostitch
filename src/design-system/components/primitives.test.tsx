@@ -107,6 +107,114 @@ describe('Design system primitives', () => {
       expect(html).not.toContain('aria-labelledby');
       expect(html).not.toContain('aria-describedby');
     });
+
+    it('applies size presets and custom maxWidth overrides (Tailwind class or CSS length)', () => {
+      const expectedSizes: Array<[NonNullable<Parameters<typeof Dialog>[0]['size']>, string]> = [
+        ['sm', 'max-w-sm'],
+        ['md', 'max-w-lg'],
+        ['lg', 'max-w-2xl'],
+        ['xl', 'max-w-4xl'],
+        ['2xl', 'max-w-5xl'],
+        ['full', 'max-w-full'],
+      ];
+
+      for (const [size, expectedClass] of expectedSizes) {
+        const html = renderToStaticMarkup(
+          <Dialog open onClose={() => {}} title="Sized" size={size}>
+            Body
+          </Dialog>
+        );
+        expect(html).toContain(expectedClass);
+        expect(html).toContain('z-50');
+      }
+
+      const tailwindMaxWidthHtml = renderToStaticMarkup(
+        <Dialog open onClose={() => {}} title="Custom TW" maxWidth="max-w-3xl">
+          Body
+        </Dialog>
+      );
+      expect(tailwindMaxWidthHtml).toContain('max-w-3xl');
+      expect(tailwindMaxWidthHtml).not.toContain('max-w-lg');
+      expect(tailwindMaxWidthHtml).not.toContain('style=');
+
+      const cssMaxWidthHtml = renderToStaticMarkup(
+        <Dialog open onClose={() => {}} title="Custom CSS" maxWidth="760px">
+          Body
+        </Dialog>
+      );
+      expect(cssMaxWidthHtml).toContain('style="max-width:760px"');
+      expect(cssMaxWidthHtml).not.toContain('max-w-lg');
+    });
+
+    it('supports modal, fullscreen, and drawer presentation modes', () => {
+      const modalHtml = renderToStaticMarkup(
+        <Dialog open onClose={() => {}} title="Modal" presentation="modal">
+          Body
+        </Dialog>
+      );
+      expect(modalHtml).toContain('data-presentation="modal"');
+      expect(modalHtml).toContain('items-center justify-center');
+
+      const fullscreenHtml = renderToStaticMarkup(
+        <Dialog open onClose={() => {}} title="Fullscreen" presentation="fullscreen" maxWidth="760px">
+          Body
+        </Dialog>
+      );
+      expect(fullscreenHtml).toContain('data-presentation="fullscreen"');
+      expect(fullscreenHtml).toContain('w-screen h-screen max-h-screen max-w-none rounded-none');
+      expect(fullscreenHtml).not.toContain('max-width:760px');
+
+      const drawerHtml = renderToStaticMarkup(
+        <Dialog open onClose={() => {}} title="Drawer" presentation="drawer" size="lg">
+          Body
+        </Dialog>
+      );
+      expect(drawerHtml).toContain('data-presentation="drawer"');
+      expect(drawerHtml).toContain('items-stretch justify-end');
+      expect(drawerHtml).toContain('rounded-l-lg');
+      expect(drawerHtml).toContain('max-w-2xl');
+    });
+
+    it('renders headerLeading, headerSlot, footer, footerSlot, bodyClassName, and closeLabel', () => {
+      const slottedHtml = renderToStaticMarkup(
+        <Dialog
+          open
+          onClose={() => {}}
+          title="Inspector"
+          description="Inspect components"
+          headerLeading={<span data-testid="leading">ICON</span>}
+          headerSlot={<span data-testid="header-slot">BADGE</span>}
+          footer={<button type="button">Ignored Footer</button>}
+          footerSlot={<div data-testid="footer-slot">Sticky Footer</div>}
+          bodyClassName="p-0 custom-body"
+          closeLabel="Close inspector"
+        >
+          Body content
+        </Dialog>
+      );
+
+      expect(slottedHtml).toContain('data-testid="leading"');
+      expect(slottedHtml).toContain('data-testid="header-slot"');
+      expect(slottedHtml).toContain('data-testid="footer-slot"');
+      expect(slottedHtml).not.toContain('Ignored Footer');
+      expect(slottedHtml).toContain('custom-body');
+      expect(slottedHtml).toContain('aria-label="Close inspector"');
+
+      const standardFooterHtml = renderToStaticMarkup(
+        <Dialog
+          open
+          onClose={() => {}}
+          title="Standard"
+          footer={<button type="button">Confirm</button>}
+          showClose={false}
+        >
+          Body
+        </Dialog>
+      );
+
+      expect(standardFooterHtml).toContain('Confirm');
+      expect(standardFooterHtml).not.toContain('aria-label="Close dialog"');
+    });
   });
 
   describe('Chip', () => {

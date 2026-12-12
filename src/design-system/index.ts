@@ -92,6 +92,8 @@ export {
   DialogSection,
   type DialogProps,
   type DialogSectionProps,
+  type DialogSize,
+  type DialogPresentation,
 } from './components/Dialog';
 
 // Layout & typography

@@ -15,11 +15,12 @@
     "mcp": "node ./bin/repostitch-mcp.mjs",
     "build": "tsc -b && vite build && npm run verify:bundle",
     "verify:bundle": "node scripts/verify-entry-bundle.mjs",
+    "verify:dialogs": "node scripts/verify-dialog-usage.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run typecheck && npm run test && npm run build",
+    "check": "npm run typecheck && npm run verify:dialogs && npm run test && npm run build",
     "assets": "node scripts/generate-assets.mjs",
     "licenses": "node scripts/licenses.mjs"
   },
