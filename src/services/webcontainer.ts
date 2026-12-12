@@ -210,6 +210,39 @@ import './mocks/fetch-shim';
 import App from './App';
 import './index.css';
 
+function postWebContainerRuntimeError(message: string, stack?: string) {
+  try {
+    window.parent?.postMessage(
+      {
+        type: 'repostitch:runtime-error',
+        source: 'webcontainer',
+        message: String(message || 'WebContainer runtime error').slice(0, 400),
+        stack: stack ? String(stack).slice(0, 1200) : undefined,
+      },
+      '*'
+    );
+  } catch {
+    // ignore postMessage errors
+  }
+}
+
+window.addEventListener('error', (event) => {
+  if (event?.error || event?.message) {
+    postWebContainerRuntimeError(
+      event.error?.message || event.message || 'Unhandled WebContainer error',
+      event.error?.stack
+    );
+  }
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event?.reason;
+  postWebContainerRuntimeError(
+    reason?.message || String(reason || 'Unhandled promise rejection'),
+    reason?.stack
+  );
+});
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
@@ -266,6 +299,25 @@ export class ComponentErrorBoundary extends React.Component<Props, State> {
       hasError: true,
       errorMessage: typeof error?.message === 'string' ? error.message : 'Runtime render error',
     };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    try {
+      const stack = [error?.stack, info?.componentStack].filter(Boolean).join('\n');
+      window.parent?.postMessage(
+        {
+          type: 'repostitch:runtime-error',
+          source: 'webcontainer',
+          message: typeof error?.message === 'string' ? error.message : 'Runtime render error',
+          stack: stack ? stack.slice(0, 1200) : undefined,
+          componentTitle: this.props.title,
+          repoSlug: this.props.repoSlug,
+        },
+        '*'
+      );
+    } catch {
+      // ignore postMessage errors
+    }
   }
 
   render() {
