@@ -1413,20 +1413,26 @@ describe('Billing checkout, webhooks, receipts, and server-enforced plan limits'
     expect(session2.status).toBe(200);
     expect(JSON.parse(session2.body as string).data.sessionId).toBe(s1Data.sessionId);
 
+    const createdSession = db.data.checkoutSessions[0];
+    expect(createdSession).toBeDefined();
+    expect(s1Data.sessionId).toBe(createdSession.id);
+    expect(s1Data.amountCents).toBe(createdSession.amountCents);
+    expect(s1Data.spendLimitCents).toBe(createdSession.spendLimitCents);
+
     // Webhook with invalid signature is rejected
     const webhookBody = JSON.stringify({
       id: 'evt_checkout_001',
       type: 'checkout.session.completed',
       data: {
         object: {
-          id: s1Data.sessionId,
-          amount_total: s1Data.amountCents,
+          id: createdSession.id,
+          amount_total: createdSession.amountCents,
           currency: 'usd',
           customer_email: 'demo@repostitch.dev',
           metadata: {
             plan: 'pro',
             billingCycle: 'monthly',
-            spendLimitCents: String(s1Data.spendLimitCents),
+            spendLimitCents: String(createdSession.spendLimitCents),
           },
         },
       },
