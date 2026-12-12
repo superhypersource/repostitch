@@ -96,9 +96,14 @@ export function isDemoSeedingEnabled(options = {}) {
   if (typeof options.demoMode === 'boolean') {
     return options.demoMode;
   }
-  const demoFlag = String(env.REPOSTITCH_DEMO_MODE || '').trim().toLowerCase() === 'true';
+  const demoFlag =
+    String(env.REPOSTITCH_DEMO_MODE || '')
+      .trim()
+      .toLowerCase() === 'true';
   if (demoFlag) return true;
-  const nodeEnv = String(env.NODE_ENV || '').trim().toLowerCase();
+  const nodeEnv = String(env.NODE_ENV || '')
+    .trim()
+    .toLowerCase();
   return nodeEnv !== 'production';
 }
 
@@ -106,12 +111,15 @@ function applyEnvAdminBootstrap(state, env) {
   if (!state || state.users.length > 0 || state.members.some((m) => m.role === 'owner')) {
     return false;
   }
-  const email = String(env?.REPOSTITCH_ADMIN_EMAIL || '').trim().toLowerCase();
+  const email = String(env?.REPOSTITCH_ADMIN_EMAIL || '')
+    .trim()
+    .toLowerCase();
   const password = String(env?.REPOSTITCH_ADMIN_PASSWORD || '');
   if (!EMAIL_REGEX.test(email) || password.length < 8) {
     return false;
   }
-  const name = String(env?.REPOSTITCH_ADMIN_NAME || '').trim() || email.split('@')[0] || 'Workspace Owner';
+  const name =
+    String(env?.REPOSTITCH_ADMIN_NAME || '').trim() || email.split('@')[0] || 'Workspace Owner';
   const createdAt = nowIso();
   state.users.push({
     id: uid('acct'),

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
 import { Button } from './Button';
 import { CardDescription, CardTitle } from './Card';
 import { Chip } from './Chip';
@@ -8,9 +8,21 @@ import { Dialog } from './Dialog';
 describe('Design system primitives', () => {
   describe('Button', () => {
     it('applies Tailwind icon size classes on spinner SVG without inline style dimensions', () => {
-      const smHtml = renderToStaticMarkup(<Button size="sm" loading>Save</Button>);
-      const mdHtml = renderToStaticMarkup(<Button size="md" loading>Save</Button>);
-      const lgHtml = renderToStaticMarkup(<Button size="lg" loading>Save</Button>);
+      const smHtml = renderToStaticMarkup(
+        <Button size="sm" loading>
+          Save
+        </Button>,
+      );
+      const mdHtml = renderToStaticMarkup(
+        <Button size="md" loading>
+          Save
+        </Button>,
+      );
+      const lgHtml = renderToStaticMarkup(
+        <Button size="lg" loading>
+          Save
+        </Button>,
+      );
 
       expect(smHtml).toContain('animate-spin w-3.5 h-3.5');
       expect(mdHtml).toContain('animate-spin w-4 h-4');
@@ -28,7 +40,7 @@ describe('Design system primitives', () => {
           endIcon={<svg data-testid="end" />}
         >
           Launch
-        </Button>
+        </Button>,
       );
 
       expect(html).toContain('inline-flex items-center justify-center shrink-0 w-5 h-5');
@@ -51,19 +63,17 @@ describe('Design system primitives', () => {
     it('renders static line-clamp classes for lines 1 through 6 and handles fallbacks', () => {
       for (let lines = 1; lines <= 6; lines += 1) {
         const html = renderToStaticMarkup(
-          <CardDescription lines={lines}>Clamped text</CardDescription>
+          <CardDescription lines={lines}>Clamped text</CardDescription>,
         );
         expect(html).toContain(`line-clamp-${lines}`);
       }
 
       const overflowHtml = renderToStaticMarkup(
-        <CardDescription lines={10}>Overflow clamped text</CardDescription>
+        <CardDescription lines={10}>Overflow clamped text</CardDescription>,
       );
       expect(overflowHtml).toContain('line-clamp-6');
 
-      const unclampedHtml = renderToStaticMarkup(
-        <CardDescription>Unclamped text</CardDescription>
-      );
+      const unclampedHtml = renderToStaticMarkup(<CardDescription>Unclamped text</CardDescription>);
       expect(unclampedHtml).not.toContain('line-clamp-');
     });
   });
@@ -78,14 +88,20 @@ describe('Design system primitives', () => {
           <Dialog open onClose={() => {}} title="Second" description="Second description">
             Body 2
           </Dialog>
-        </>
+        </>,
       );
 
       expect(html).not.toContain('id="dialog-title"');
       expect(html).not.toContain('id="dialog-description"');
 
-      const labelledByMatches = Array.from(html.matchAll(/aria-labelledby="([^"]+)"/g), (m) => m[1]);
-      const describedByMatches = Array.from(html.matchAll(/aria-describedby="([^"]+)"/g), (m) => m[1]);
+      const labelledByMatches = Array.from(
+        html.matchAll(/aria-labelledby="([^"]+)"/g),
+        (m) => m[1],
+      );
+      const describedByMatches = Array.from(
+        html.matchAll(/aria-describedby="([^"]+)"/g),
+        (m) => m[1],
+      );
       const headingIdMatches = Array.from(html.matchAll(/<h2 id="([^"]+)"/g), (m) => m[1]);
       const descIdMatches = Array.from(html.matchAll(/<p id="([^"]+)"/g), (m) => m[1]);
 
@@ -101,7 +117,7 @@ describe('Design system primitives', () => {
       const html = renderToStaticMarkup(
         <Dialog open onClose={() => {}}>
           Body only
-        </Dialog>
+        </Dialog>,
       );
 
       expect(html).not.toContain('aria-labelledby');
@@ -114,12 +130,12 @@ describe('Design system primitives', () => {
       const activeHtml = renderToStaticMarkup(
         <Chip variant="filter" active onClick={() => {}}>
           Framer Kinetic
-        </Chip>
+        </Chip>,
       );
       const inactiveHtml = renderToStaticMarkup(
         <Chip variant="filter" active={false} onClick={() => {}}>
           Webflow Editorial
-        </Chip>
+        </Chip>,
       );
 
       expect(activeHtml).toContain('aria-pressed="true"');

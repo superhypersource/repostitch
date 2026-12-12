@@ -1,5 +1,5 @@
-@import '../design/tokens/tokens.css';
-@import '../design/tokens/repostitch.css';
+@import "../design/tokens/tokens.css";
+@import "../design/tokens/repostitch.css";
 
 @tailwind base;
 @tailwind components;
@@ -52,7 +52,9 @@
 }
 
 .react-flow__edge-path {
-  transition: stroke 150ms ease-out, stroke-width 150ms ease-out;
+  transition:
+    stroke 150ms ease-out,
+    stroke-width 150ms ease-out;
 }
 
 .react-flow__attribution {
@@ -105,7 +107,8 @@
 }
 
 @keyframes floatGlow {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 0.55;
     transform: translateY(0);
   }
@@ -116,7 +119,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [class*='animate-'] {
+  [class*="animate-"] {
     animation: none !important;
   }
 }
@@ -137,7 +140,10 @@
 }
 
 .framer-card-hover {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease-out, box-shadow 240ms ease-out;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease-out,
+    box-shadow 240ms ease-out;
 }
 
 .framer-card-hover:hover {
@@ -151,7 +157,13 @@
 }
 
 .studio-top-highlight {
-  background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.7), rgba(6, 182, 212, 0.55), transparent);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(139, 92, 246, 0.7),
+    rgba(6, 182, 212, 0.55),
+    transparent
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

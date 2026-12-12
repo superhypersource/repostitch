@@ -18,12 +18,8 @@ vi.stubGlobal('localStorage', localStorageStub);
 // global must exist as well as `localStorage`.
 vi.stubGlobal('window', { localStorage: localStorageStub });
 
-const {
-  buildInvoicesForPlan,
-  DEFAULT_AI_CREDITS_USED,
-  getPeakReposPerProject,
-  useOrgStore,
-} = await import('./orgStore');
+const { buildInvoicesForPlan, DEFAULT_AI_CREDITS_USED, getPeakReposPerProject, useOrgStore } =
+  await import('./orgStore');
 const baseline = useOrgStore.getState();
 
 beforeEach(() => {
@@ -89,7 +85,9 @@ describe('member invitations', () => {
     expect(useOrgStore.getState().audit[0]?.severity).toBe('warning');
 
     s.setMemberStatus(member!.id, 'suspended');
-    expect(useOrgStore.getState().members.find((m) => m.id === member!.id)?.status).toBe('suspended');
+    expect(useOrgStore.getState().members.find((m) => m.id === member!.id)?.status).toBe(
+      'suspended',
+    );
     expect(useOrgStore.getState().audit[0]?.severity).toBe('critical');
   });
 
@@ -197,7 +195,9 @@ describe('plan changes', () => {
 
   it('caps the audit log at 200 entries', () => {
     for (let i = 0; i < 210; i += 1) {
-      useOrgStore.getState().appendAudit({ actor: 'test', action: 'noise', target: String(i), severity: 'info' });
+      useOrgStore
+        .getState()
+        .appendAudit({ actor: 'test', action: 'noise', target: String(i), severity: 'info' });
     }
     expect(useOrgStore.getState().audit).toHaveLength(200);
   });
@@ -209,7 +209,9 @@ describe('billing usage and plan-aware invoices', () => {
     expect(s.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
     expect(s.invoices).toHaveLength(2);
     expect(s.invoices.every((inv) => inv.amount === '$390.00')).toBe(true);
-    expect(s.invoices.every((inv) => inv.plan === 'team' && inv.billingCycle === 'annual')).toBe(true);
+    expect(s.invoices.every((inv) => inv.plan === 'team' && inv.billingCycle === 'annual')).toBe(
+      true,
+    );
   });
 
   it('updates invoices consistently when toggling billing cycle and switching plans', () => {

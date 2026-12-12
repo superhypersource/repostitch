@@ -1,6 +1,6 @@
+import type { NodeProps } from '@xyflow/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { NodeProps } from '@xyflow/react';
 
 const memory = new Map<string, string>();
 const localStorageStub = {
@@ -36,6 +36,7 @@ const { useStitchStore } = await import('../../store/useStitchStore');
 const { RepoLibrarySidebar } = await import('./RepoLibrarySidebar');
 const { RepoNode } = await import('./RepoNode');
 const { InspectorModal } = await import('../modals/InspectorModal');
+
 import type { RepoFlowNode } from './RepoNode';
 
 function hasNestedInteractiveInButton(html: string): boolean {
@@ -64,7 +65,7 @@ describe('Workspace cards accessibility (WCAG 2.2 SC 2.1.1, 4.1.2, 2.4.7)', () =
     const html = renderToStaticMarkup(
       <Card variant="interactive" interactive>
         <span>Preview content</span>
-      </Card>
+      </Card>,
     );
 
     expect(html).not.toContain('role="button"');
@@ -81,7 +82,7 @@ describe('Workspace cards accessibility (WCAG 2.2 SC 2.1.1, 4.1.2, 2.4.7)', () =
         actions={<button type="button">Remove</button>}
       >
         <span>ChatCard</span>
-      </InteractiveCard>
+      </InteractiveCard>,
     );
 
     expect(html).toContain('<button type="button"');
@@ -97,7 +98,7 @@ describe('Workspace cards accessibility (WCAG 2.2 SC 2.1.1, 4.1.2, 2.4.7)', () =
     const state = useStitchStore.getState();
     const linkedRepo = state.workspaceRepos[0];
     const unlinkedRepo = state.libraryRepos.find(
-      (r) => !state.workspaceRepos.some((wr) => wr.id === r.id)
+      (r) => !state.workspaceRepos.some((wr) => wr.id === r.id),
     );
 
     expect(linkedRepo).toBeDefined();
@@ -105,8 +106,12 @@ describe('Workspace cards accessibility (WCAG 2.2 SC 2.1.1, 4.1.2, 2.4.7)', () =
 
     // Draggable wrapper div wraps a native button (not a clickable div)
     expect(html).toContain('draggable="true"');
-    expect(html).toContain(`aria-label="Inspect ${linkedRepo.slug} (${linkedRepo.framework}, linked on canvas)"`);
-    expect(html).toContain(`aria-label="Add ${unlinkedRepo!.slug} (${unlinkedRepo!.framework}) to canvas"`);
+    expect(html).toContain(
+      `aria-label="Inspect ${linkedRepo.slug} (${linkedRepo.framework}, linked on canvas)"`,
+    );
+    expect(html).toContain(
+      `aria-label="Add ${unlinkedRepo!.slug} (${unlinkedRepo!.framework}) to canvas"`,
+    );
     expect(html).not.toContain('role="button"');
     expect(hasNestedInteractiveInButton(html)).toBe(false);
   });

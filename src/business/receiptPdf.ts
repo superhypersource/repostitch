@@ -4,8 +4,8 @@
  * and zero external dependencies.
  */
 
-import { PLANS } from './plans';
 import type { Invoice, Organization } from '../org/orgStore';
+import { PLANS } from './plans';
 
 function sanitizePdfText(value: string): string {
   return value
@@ -22,14 +22,19 @@ export function buildReceiptFilename(invoice: Pick<Invoice, 'id'>): string {
 
 export function buildReceiptPdfString(
   invoice: Invoice,
-  org: Pick<Organization, 'name' | 'slug'>
+  org: Pick<Organization, 'name' | 'slug'>,
 ): string {
   const planName = PLANS[invoice.plan]?.name ?? invoice.plan;
   const cycleLabel = invoice.billingCycle === 'annual' ? 'Annual' : 'Monthly';
 
   const lines: Array<{ text: string; font: 'F2' | 'F1'; size: number; y: number }> = [
     { text: 'RepoStitch Billing Receipt', font: 'F2', size: 20, y: 740 },
-    { text: 'Official payment confirmation for your organization records', font: 'F1', size: 10, y: 720 },
+    {
+      text: 'Official payment confirmation for your organization records',
+      font: 'F1',
+      size: 10,
+      y: 720,
+    },
     { text: `Invoice ID: ${invoice.id}`, font: 'F2', size: 12, y: 676 },
     { text: `Date: ${invoice.date}`, font: 'F1', size: 11, y: 654 },
     { text: `Status: ${invoice.status}`, font: 'F1', size: 11, y: 634 },
@@ -44,7 +49,7 @@ export function buildReceiptPdfString(
     '0.12 0.12 0.16 rg',
     ...lines.map(
       (line) =>
-        `BT /${line.font} ${line.size} Tf 56 ${line.y} Td (${sanitizePdfText(line.text)}) Tj ET`
+        `BT /${line.font} ${line.size} Tf 56 ${line.y} Td (${sanitizePdfText(line.text)}) Tj ET`,
     ),
     '0.82 0.84 0.88 RG 0.75 w 56 704 m 556 704 l S',
     '0.82 0.84 0.88 RG 0.75 w 56 540 m 556 540 l S',
@@ -83,14 +88,14 @@ export function buildReceiptPdfString(
 
 export function buildReceiptPdfBytes(
   invoice: Invoice,
-  org: Pick<Organization, 'name' | 'slug'>
+  org: Pick<Organization, 'name' | 'slug'>,
 ): Uint8Array {
   return new TextEncoder().encode(buildReceiptPdfString(invoice, org));
 }
 
 export function downloadInvoiceReceipt(
   invoice: Invoice,
-  org: Pick<Organization, 'name' | 'slug'>
+  org: Pick<Organization, 'name' | 'slug'>,
 ): string {
   const filename = buildReceiptFilename(invoice);
   const bytes = buildReceiptPdfBytes(invoice, org);

@@ -1,7 +1,7 @@
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
 import { cardFocusRingStyles } from '../../design-system';
-import type { RepoItem } from '../../types/repostitch';
 import { useStitchStore } from '../../store/useStitchStore';
+import type { RepoItem } from '../../types/repostitch';
 
 export type RepoNodeData = {
   repo: RepoItem;
@@ -141,7 +141,10 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
               title={repo.fetchError || repo.statusNotice || 'GitHub fetch failed'}
               className="inline-flex items-start gap-1 px-2 py-1 rounded-sm bg-error/10 border border-error/40 font-mono text-mono-sm text-error break-words"
             >
-              <span className="material-symbols-outlined text-[13px] shrink-0 mt-0.5" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-[13px] shrink-0 mt-0.5"
+                aria-hidden="true"
+              >
                 error
               </span>
               <span className="line-clamp-2">

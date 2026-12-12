@@ -17,20 +17,20 @@ afterEach(() => {
 describe('normalizeExternalUrl', () => {
   it('preserves valid https and http URLs without duplicating scheme', () => {
     expect(normalizeExternalUrl('https://repostitch.vercel.app/workspace#s=abc')).toBe(
-      'https://repostitch.vercel.app/workspace#s=abc'
+      'https://repostitch.vercel.app/workspace#s=abc',
     );
     expect(normalizeExternalUrl('http://localhost:5173/workspace#s=abc')).toBe(
-      'http://localhost:5173/workspace#s=abc'
+      'http://localhost:5173/workspace#s=abc',
     );
   });
 
   it('adds https:// when missing and collapses duplicated schemes', () => {
     expect(normalizeExternalUrl('my-app.vercel.app')).toBe('https://my-app.vercel.app');
     expect(normalizeExternalUrl('https://https://my-app.vercel.app')).toBe(
-      'https://my-app.vercel.app'
+      'https://my-app.vercel.app',
     );
     expect(normalizeExternalUrl('https://http://localhost:5173/workspace#s=1')).toBe(
-      'http://localhost:5173/workspace#s=1'
+      'http://localhost:5173/workspace#s=1',
     );
   });
 });
@@ -47,21 +47,21 @@ describe('buildGitDeployHandoffUrl', () => {
     const vercelUrl = buildGitDeployHandoffUrl(
       'vercel',
       'https://github.com/acme/stitched-app.git',
-      'Stitched App'
+      'Stitched App',
     );
     expect(vercelUrl).toBe(
-      'https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Facme%2Fstitched-app&project-name=stitched-app'
+      'https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Facme%2Fstitched-app&project-name=stitched-app',
     );
 
     const netlifyUrl = buildGitDeployHandoffUrl('netlify', 'https://github.com/acme/stitched-app');
     expect(netlifyUrl).toBe(
-      'https://app.netlify.com/start/deploy?repository=https%3A%2F%2Fgithub.com%2Facme%2Fstitched-app'
+      'https://app.netlify.com/start/deploy?repository=https%3A%2F%2Fgithub.com%2Facme%2Fstitched-app',
     );
   });
 
   it('rejects non-GitHub URLs', () => {
     expect(() => buildGitDeployHandoffUrl('vercel', 'https://example.com/foo')).toThrow(
-      /valid GitHub repository URL/i
+      /valid GitHub repository URL/i,
     );
   });
 });
@@ -117,7 +117,7 @@ describe('deployToVercel', () => {
             readyState: 'BUILDING',
             inspectorUrl: 'https://vercel.com/acme/my-app/dpl_123',
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
 
@@ -129,7 +129,7 @@ describe('deployToVercel', () => {
             readyState: 'READY',
             inspectorUrl: 'https://vercel.com/acme/my-app/dpl_123',
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
 
@@ -164,7 +164,10 @@ describe('deployToVercel', () => {
   it('surfaces actionable errors for 401/403 and 429 rate limits', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ error: { message: 'Forbidden' } }), { status: 403 }))
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: { message: 'Forbidden' } }), { status: 403 }),
+      ),
     );
 
     await expect(
@@ -173,7 +176,7 @@ describe('deployToVercel', () => {
         projectName: 'demo',
         files: [{ path: 'index.html', content: 'hi' }],
         pollIntervalMs: 0,
-      })
+      }),
     ).rejects.toThrow(/lacks deployment permissions/i);
 
     vi.stubGlobal(
@@ -183,8 +186,8 @@ describe('deployToVercel', () => {
           new Response(JSON.stringify({ error: { message: 'Too many requests' } }), {
             status: 429,
             headers: { 'Retry-After': '30' },
-          })
-      )
+          }),
+      ),
     );
 
     await expect(
@@ -193,7 +196,7 @@ describe('deployToVercel', () => {
         projectName: 'demo',
         files: [{ path: 'index.html', content: 'hi' }],
         pollIntervalMs: 0,
-      })
+      }),
     ).rejects.toThrow(/rate limit exceeded.*30s/i);
   });
 });
@@ -222,7 +225,7 @@ describe('deployToNetlify', () => {
             ssl_url: 'https://brave-turing-123.netlify.app',
             admin_url: 'https://app.netlify.com/sites/brave-turing-123',
           }),
-          { status: 201 }
+          { status: 201 },
         );
       }
 
@@ -235,7 +238,7 @@ describe('deployToNetlify', () => {
             ssl_url: 'https://brave-turing-123.netlify.app',
             admin_url: 'https://app.netlify.com/sites/brave-turing-123/deploys/dep_999',
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
 
@@ -264,7 +267,7 @@ describe('deployToNetlify', () => {
   it('surfaces actionable errors for unauthorized Netlify tokens', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 }))
+      vi.fn(async () => new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 })),
     );
 
     await expect(
@@ -272,7 +275,7 @@ describe('deployToNetlify', () => {
         token: 'bad_ntl',
         projectName: 'demo',
         files: [{ path: 'index.html', content: 'hi' }],
-      })
+      }),
     ).rejects.toThrow(/401 Unauthorized/i);
   });
 });

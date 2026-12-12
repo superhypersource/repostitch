@@ -74,7 +74,7 @@ describe('deterministic rubric evaluators', () => {
         selectedComponents: r.components.map((c) => c.name),
         framework: r.framework,
         architectureLayer: r.architectureLayer,
-      }))
+      })),
     );
     bp.landing.heroSubheadline = 'Lorem ipsum placeholder text';
     bp.mobile.tabs = ['Home'];
@@ -86,7 +86,7 @@ describe('deterministic rubric evaluators', () => {
         slug: r.slug,
         framework: r.framework,
         architectureLayer: r.architectureLayer,
-      }))
+      })),
     );
 
     expect(report.passed).toBe(false);
@@ -220,7 +220,9 @@ describe('runBoundedRecursiveRefinement orchestrator', () => {
               score: 10,
               blockingCount: 1,
               warningCount: 0,
-              findings: [{ id: 'f1', severity: 'blocking', category: 'contract', message: 'Broken' }],
+              findings: [
+                { id: 'f1', severity: 'blocking', category: 'contract', message: 'Broken' },
+              ],
               summary: '1 blocking defect',
             },
       repairWithLlm: async () => {
@@ -244,7 +246,7 @@ describe('HTML tag-range helpers & hostname CDN detection', () => {
     const htmlWithSpacedClose =
       '<main>Hello</main><script id="repostitch-runtime-bridge">console.log(1);</script >';
     expect(stripScriptElementsById(htmlWithSpacedClose, 'repostitch-runtime-bridge')).toBe(
-      '<main>Hello</main>'
+      '<main>Hello</main>',
     );
 
     const extracted = extractHtmlTagBlocks(htmlWithSpacedClose, 'script');

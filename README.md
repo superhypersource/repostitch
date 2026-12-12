@@ -32,6 +32,7 @@ RepoStitch lets frontend engineers, OSS maintainers, and AI builders paste any G
 ```
 
 ### Key Modules
+
 - **`src/services/github.ts`** — Parses `owner/repo` and GitHub URLs, fetches repository metadata, branches, recursive file trees (`src/components/*.tsx|jsx`), private repositories, and raw component source via the GitHub REST API with optional Bearer PAT authentication (`localStorage`).
 - **`src/services/webcontainer.ts`** — Singleton `WebContainer.boot()` runtime (StrictMode-safe) that mounts a virtual Vite + React + Tailwind + Lucide-React project, adapts or sandboxes fetched components with `next/navigation`, `next/link`, `next/image`, and `/api/*` mocks, wraps every stitched module in an isolated `ComponentErrorBoundary`, streams `npm install` + `vite` logs, and serves the live `server-ready` preview URL.
 - **`src/store/useStitchStore.ts`** — Zustand store synchronizing linked repos, component selections, React Flow node positions/edges, GitHub session state, preview modes (`WebContainer Live` vs `Instant Mock Preview`), and WebContainer console logs.
@@ -58,6 +59,7 @@ The landing page and workspace consume the same primitives, so the visual langua
 ## Local Development
 
 ### Prerequisites
+
 - **Node.js** `>= 20`
 - **npm** `>= 10`
 
@@ -81,6 +83,7 @@ npm run preview
 ```
 
 ### Cross-Origin Isolation Headers (WebContainers)
+
 `@webcontainer/api` requires `SharedArrayBuffer`, which browsers enable only when both headers are present:
 
 - `Cross-Origin-Opener-Policy: same-origin`
@@ -91,6 +94,7 @@ They are configured in [`vite.config.ts`](./vite.config.ts) for local dev/previe
 ---
 
 ## Connecting Private Repositories (Optional)
+
 1. Click **Connect GitHub** in the Landing Page or Workspace navbar.
 2. Paste a GitHub Personal Access Token (`repo` scope for private repositories, or fine-grained read-only Contents + Metadata).
 3. Your token is stored locally in `localStorage` and sent only to `api.github.com` via `Authorization: Bearer <token>`, unlocking **My Private** repos and raising the API rate limit from `60/hr` to `5,000/hr`.
@@ -101,35 +105,35 @@ They are configured in [`vite.config.ts`](./vite.config.ts) for local dev/previe
 
 The app is a complete product, not just a landing page:
 
-| Route | Surface |
-| --- | --- |
-| `/` | Landing page with multi-repo studio and live preview |
-| `/workspace` | Stitch canvas, inspector, live preview, export |
-| `/templates` | Template gallery with search, filters and remix |
-| `/pricing` | Plan comparison, billing toggle, feature matrix |
-| `/enterprise` | Enterprise capabilities, deployment, compliance |
-| `/docs` + `/docs/:slug` | Guides for getting started, self-hosting, API, CLI, enterprise |
-| `/changelog` | Release history |
-| `/about`, `/careers`, `/blog`, `/contact` | Company surfaces (blog posts at `/blog/:slug`) |
-| `/security`, `/status`, `/roadmap` | Trust, reliability and direction |
-| `/open-source`, `/contributing`, `/licensing` | Governance and licensing |
-| `/terms`, `/privacy` | Legal |
-| `/login`, `/signup` | Email and OAuth-shaped demo auth |
-| `/dashboard` | Projects, KPIs, recent activity (protected) |
-| `/settings` | Account, team, billing, SSO/SCIM, audit, API keys (protected) |
-| `/design` | Living design-system style guide |
+| Route                                         | Surface                                                        |
+| --------------------------------------------- | -------------------------------------------------------------- |
+| `/`                                           | Landing page with multi-repo studio and live preview           |
+| `/workspace`                                  | Stitch canvas, inspector, live preview, export                 |
+| `/templates`                                  | Template gallery with search, filters and remix                |
+| `/pricing`                                    | Plan comparison, billing toggle, feature matrix                |
+| `/enterprise`                                 | Enterprise capabilities, deployment, compliance                |
+| `/docs` + `/docs/:slug`                       | Guides for getting started, self-hosting, API, CLI, enterprise |
+| `/changelog`                                  | Release history                                                |
+| `/about`, `/careers`, `/blog`, `/contact`     | Company surfaces (blog posts at `/blog/:slug`)                 |
+| `/security`, `/status`, `/roadmap`            | Trust, reliability and direction                               |
+| `/open-source`, `/contributing`, `/licensing` | Governance and licensing                                       |
+| `/terms`, `/privacy`                          | Legal                                                          |
+| `/login`, `/signup`                           | Email and OAuth-shaped demo auth                               |
+| `/dashboard`                                  | Projects, KPIs, recent activity (protected)                    |
+| `/settings`                                   | Account, team, billing, SSO/SCIM, audit, API keys (protected)  |
+| `/design`                                     | Living design-system style guide                               |
 
 ## Business model (open core)
 
 Plans are defined in [`src/business/plans.ts`](./src/business/plans.ts) and
 enforced through entitlements:
 
-| Plan | Price | Highlights |
-| --- | --- | --- |
-| **Free** | $0 | 3 projects, 3 repos/stitch, 25 AI generations |
-| **Pro** | $19/mo · $190/yr | Unlimited projects, 10 repos, private repos |
-| **Team** | $39/mo · $390/yr | 25 seats, RBAC, audit logs, priority support |
-| **Enterprise** | Custom | Unlimited seats, SSO/SCIM, self-hosted, 99.95% SLA |
+| Plan           | Price            | Highlights                                         |
+| -------------- | ---------------- | -------------------------------------------------- |
+| **Free**       | $0               | 3 projects, 3 repos/stitch, 25 AI generations      |
+| **Pro**        | $19/mo · $190/yr | Unlimited projects, 10 repos, private repos        |
+| **Team**       | $39/mo · $390/yr | 25 seats, RBAC, audit logs, priority support       |
+| **Enterprise** | Custom           | Unlimited seats, SSO/SCIM, self-hosted, 99.95% SLA |
 
 Open-core boundary: the canvas, runtime wrappers, design system, CLI and
 templates are MIT and stay MIT. Enterprise sells operations, support and SLAs.
@@ -150,15 +154,15 @@ See [`docs/enterprise.md`](./docs/enterprise.md) and
 
 ## Documentation
 
-| Doc | Contents |
-| --- | --- |
-| [`docs/design-system.md`](./docs/design-system.md) | Tokens, primitives, accessibility rules |
-| [`docs/architecture.md`](./docs/architecture.md) | Modules, state, WebContainer boot, security |
-| [`docs/self-hosting.md`](./docs/self-hosting.md) | Docker, Compose, Kubernetes, headers, upgrades |
-| [`docs/enterprise.md`](./docs/enterprise.md) | SSO, SCIM, RBAC, audit, security review |
-| [`docs/api.md`](./docs/api.md) | HTTP API reference |
-| [`docs/cli.md`](./docs/cli.md) | CLI commands and CI usage |
-| [`docs/faq.md`](./docs/faq.md) | Product, pricing, security and troubleshooting |
+| Doc                                                | Contents                                       |
+| -------------------------------------------------- | ---------------------------------------------- |
+| [`docs/design-system.md`](./docs/design-system.md) | Tokens, primitives, accessibility rules        |
+| [`docs/architecture.md`](./docs/architecture.md)   | Modules, state, WebContainer boot, security    |
+| [`docs/self-hosting.md`](./docs/self-hosting.md)   | Docker, Compose, Kubernetes, headers, upgrades |
+| [`docs/enterprise.md`](./docs/enterprise.md)       | SSO, SCIM, RBAC, audit, security review        |
+| [`docs/api.md`](./docs/api.md)                     | HTTP API reference                             |
+| [`docs/cli.md`](./docs/cli.md)                     | CLI commands and CI usage                      |
+| [`docs/faq.md`](./docs/faq.md)                     | Product, pricing, security and troubleshooting |
 
 ## Deployment
 

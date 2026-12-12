@@ -10,10 +10,12 @@ describe('ExportShareModal HTML escaping', () => {
   });
 
   it('escapes productName in exported index.html title while preserving Unicode', () => {
-    const breakoutHtml = buildExportIndexHtml('Demo</title><meta name="canary" content="injected">');
+    const breakoutHtml = buildExportIndexHtml(
+      'Demo</title><meta name="canary" content="injected">',
+    );
     expect(breakoutHtml).not.toContain('</title><meta name="canary" content="injected">');
     expect(breakoutHtml).toContain(
-      '<title>Demo&lt;/title&gt;&lt;meta name=&quot;canary&quot; content=&quot;injected&quot;&gt;</title>'
+      '<title>Demo&lt;/title&gt;&lt;meta name=&quot;canary&quot; content=&quot;injected&quot;&gt;</title>',
     );
 
     const unicodeHtml = buildExportIndexHtml(`Café & "Studio" '26 — 🚀`);

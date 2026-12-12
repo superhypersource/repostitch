@@ -206,12 +206,12 @@ export async function fetchGoogleSheetCsv(sheetUrl: string): Promise<string> {
   const sheetId = parseGoogleSheetId(sheetUrl);
   if (!sheetId) {
     throw new Error(
-      'Could not find a Google Sheet ID. Paste a URL like https://docs.google.com/spreadsheets/d/{ID}/edit'
+      'Could not find a Google Sheet ID. Paste a URL like https://docs.google.com/spreadsheets/d/{ID}/edit',
     );
   }
 
   const csvUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(
-    sheetId
+    sheetId,
   )}/gviz/tq?tqx=out:csv`;
 
   let res: Response;
@@ -219,7 +219,7 @@ export async function fetchGoogleSheetCsv(sheetUrl: string): Promise<string> {
     res = await fetchWithResilience(csvUrl);
   } catch {
     throw new Error(
-      'Unable to reach Google Sheets directly. Make sure the sheet is shared as "Anyone with the link can view", or File → Download → CSV and use the Upload CSV tab.'
+      'Unable to reach Google Sheets directly. Make sure the sheet is shared as "Anyone with the link can view", or File → Download → CSV and use the Upload CSV tab.',
     );
   }
 
@@ -228,7 +228,7 @@ export async function fetchGoogleSheetCsv(sheetUrl: string): Promise<string> {
 
   if (!res.ok || contentType.includes('text/html') || /^\s*<!doctype\s+html/i.test(body)) {
     throw new Error(
-      'This Google Sheet appears private or returned a sign-in page. Set Share → "Anyone with the link" (Viewer), or export it as .csv and upload via the Upload CSV / TXT tab.'
+      'This Google Sheet appears private or returned a sign-in page. Set Share → "Anyone with the link" (Viewer), or export it as .csv and upload via the Upload CSV / TXT tab.',
     );
   }
 
@@ -243,10 +243,13 @@ export function extractGitHubReposFromText(rawText: string): ExtractedRepoEntry[
     owner: string,
     repo: string,
     fromExplicitGitHubUrl: boolean,
-    contextLine?: string
+    contextLine?: string,
   ) => {
     const cleanOwner = owner.trim();
-    const cleanRepo = repo.trim().replace(/\.git$/i, '').replace(/[),.;:'"!?]+$/, '');
+    const cleanRepo = repo
+      .trim()
+      .replace(/\.git$/i, '')
+      .replace(/[),.;:'"!?]+$/, '');
     if (!cleanOwner || !cleanRepo) return;
     if (IGNORED_OWNER_PREFIXES.has(cleanOwner.toLowerCase())) return;
     if (IGNORED_REPO_WORDS.has(cleanRepo.toLowerCase())) return;
@@ -286,17 +289,16 @@ export function extractGitHubReposFromText(rawText: string): ExtractedRepoEntry[
   for (const line of lines) {
     // 1. Match explicit github.com/owner/repo URLs first
     const urlRegex = /(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)/gi;
-    let urlMatch: RegExpExecArray | null;
-    while ((urlMatch = urlRegex.exec(line)) !== null) {
+    for (const urlMatch of line.matchAll(urlRegex)) {
       addEntry(urlMatch[1], urlMatch[2], true, line);
     }
 
     // 2. Strip all http(s)://... URLs (so non-GitHub URLs never leak path segments)
     //    then match standalone owner/repo cells strictly
     const lineWithoutUrls = line.replace(/https?:\/\/[^\s,"']+/gi, ' ');
-    const slugRegex = /(?:^|[\s,;"'|([])([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9_.-]{2,80})(?=$|[\s,;"'|)\]])/g;
-    let slugMatch: RegExpExecArray | null;
-    while ((slugMatch = slugRegex.exec(lineWithoutUrls)) !== null) {
+    const slugRegex =
+      /(?:^|[\s,;"'|([])([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9_.-]{2,80})(?=$|[\s,;"'|)\]])/g;
+    for (const slugMatch of lineWithoutUrls.matchAll(slugRegex)) {
       addEntry(slugMatch[1], slugMatch[2], false, line);
     }
   }
@@ -310,8 +312,7 @@ export function extractWebContextUrlsFromText(rawText: string): ExternalContextU
   const lines = rawText.split(/\r?\n/);
 
   for (const line of lines) {
-    let match: RegExpExecArray | null;
-    while ((match = urlRegex.exec(line)) !== null) {
+    for (const match of line.matchAll(urlRegex)) {
       const cleanUrl = match[0].replace(/[),.;:'"!?]+$/, '');
       const lower = cleanUrl.toLowerCase();
       if (lower.includes('github.com/')) continue;

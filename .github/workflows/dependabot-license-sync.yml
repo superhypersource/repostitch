@@ -84,7 +84,7 @@ jobs:
         if: steps.loop-guard.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
 
       - name: Regenerate THIRD_PARTY_NOTICES.md
         if: steps.loop-guard.outputs.skip != 'true'

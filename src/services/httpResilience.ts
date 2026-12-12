@@ -16,9 +16,8 @@ const DEFAULT_MAX_DELAY_MS = 5_000;
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function readEnvTimeoutMs(): number | undefined {
-  const maybeProcess = (
-    globalThis as { process?: { env?: Record<string, string | undefined> } }
-  ).process;
+  const maybeProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } })
+    .process;
   const raw = maybeProcess?.env?.REPOSTITCH_HTTP_TIMEOUT_MS;
   if (!raw) return undefined;
   const parsed = Number(raw);
@@ -44,7 +43,7 @@ function isAbortLikeError(err: unknown): boolean {
 
 export function parseRetryAfterMs(
   headerValue: string | null | undefined,
-  maxDelayMs: number
+  maxDelayMs: number,
 ): number | null {
   if (!headerValue) return null;
   const trimmed = headerValue.trim();
@@ -66,7 +65,7 @@ export function parseRetryAfterMs(
 
 function combineSignals(
   callerSignal: AbortSignal | null | undefined,
-  timeoutMs: number
+  timeoutMs: number,
 ): { signal: AbortSignal; cleanup: () => void } {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   if (!callerSignal) {
@@ -124,7 +123,7 @@ function computeBackoffDelayMs(
   baseDelayMs: number,
   maxDelayMs: number,
   randomFn: () => number,
-  retryAfterHeader?: string | null
+  retryAfterHeader?: string | null,
 ): number {
   const retryAfter = parseRetryAfterMs(retryAfterHeader, maxDelayMs);
   if (retryAfter !== null) {
@@ -142,7 +141,7 @@ function computeBackoffDelayMs(
 export async function fetchWithResilience(
   input: string | URL | Request,
   init: RequestInit = {},
-  options: FetchResilienceOptions = {}
+  options: FetchResilienceOptions = {},
 ): Promise<Response> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = resolveTimeoutMs(options.timeoutMs);
@@ -172,7 +171,13 @@ export async function fetchWithResilience(
       if (attempt < maxRetries && isTransientStatus(status)) {
         const retryAfter = res.headers?.get?.('retry-after');
         void res.body?.cancel?.().catch(() => {});
-        const delayMs = computeBackoffDelayMs(attempt, baseDelayMs, maxDelayMs, randomFn, retryAfter);
+        const delayMs = computeBackoffDelayMs(
+          attempt,
+          baseDelayMs,
+          maxDelayMs,
+          randomFn,
+          retryAfter,
+        );
         await sleepFn(delayMs, init.signal ?? undefined);
         continue;
       }

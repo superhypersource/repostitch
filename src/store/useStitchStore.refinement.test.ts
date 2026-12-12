@@ -49,7 +49,7 @@ describe('useStitchStore multi-turn refinement history & runtime error bridge', 
           model: 'nvidia/nemotron-3-nano-30b-a3b:free',
           choices: [{ message: { content: validHtml } }],
         }),
-        { status: 200 }
+        { status: 200 },
       );
     });
     vi.stubGlobal('fetch', mockFetch);
@@ -63,7 +63,7 @@ describe('useStitchStore multi-turn refinement history & runtime error bridge', 
     await useStitchStore.getState().refineDesign('Add compact sidebar filters');
     expect(useStitchStore.getState().refinementHistory.dashboard).toHaveLength(1);
     expect(useStitchStore.getState().refinementHistory.dashboard[0].instruction).toBe(
-      'Add compact sidebar filters'
+      'Add compact sidebar filters',
     );
 
     await useStitchStore.getState().refineDesign('Add dark telemetry badges');
@@ -71,12 +71,12 @@ describe('useStitchStore multi-turn refinement history & runtime error bridge', 
 
     // Second turn must receive the first turn in its multi-turn messages array
     const secondCallMessages = capturedBodies[capturedBodies.length - 1]?.messages ?? [];
-    expect(
-      secondCallMessages.some((m) => m.content.includes('Add compact sidebar filters'))
-    ).toBe(true);
-    expect(
-      secondCallMessages.some((m) => m.content.includes('Add dark telemetry badges'))
-    ).toBe(true);
+    expect(secondCallMessages.some((m) => m.content.includes('Add compact sidebar filters'))).toBe(
+      true,
+    );
+    expect(secondCallMessages.some((m) => m.content.includes('Add dark telemetry badges'))).toBe(
+      true,
+    );
   });
 
   it('captures repostitch:runtime-error, logs it, and invokes bounded auto-repair with retry cap', async () => {
@@ -95,12 +95,10 @@ describe('useStitchStore multi-turn refinement history & runtime error bridge', 
     expect(stateAfterRepair.lastRuntimeError?.message).toContain('Cannot read properties of null');
     expect(
       stateAfterRepair.consoleLogs.some(
-        (l) => l.type === 'error' && l.message.includes('runtime-error:iframe')
-      )
+        (l) => l.type === 'error' && l.message.includes('runtime-error:iframe'),
+      ),
     ).toBe(true);
-    expect(
-      stateAfterRepair.swarmSteps.some((s) => s.agentName === 'Runtime Guard')
-    ).toBe(true);
+    expect(stateAfterRepair.swarmSteps.some((s) => s.agentName === 'Runtime Guard')).toBe(true);
     expect(stateAfterRepair.htmlVersions.dashboard.length).toBe(initialVersionCount + 1);
     const repairedVersion =
       stateAfterRepair.htmlVersions.dashboard[stateAfterRepair.htmlVersions.dashboard.length - 1];
@@ -126,7 +124,7 @@ describe('useStitchStore multi-turn refinement history & runtime error bridge', 
     expect(
       useStitchStore
         .getState()
-        .consoleLogs.some((l) => l.message.includes('Reached auto-repair cap'))
+        .consoleLogs.some((l) => l.message.includes('Reached auto-repair cap')),
     ).toBe(true);
   });
 });

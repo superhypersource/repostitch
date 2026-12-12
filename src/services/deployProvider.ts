@@ -88,7 +88,7 @@ export function sanitizeDeployProjectName(name: string): string {
 export function buildGitDeployHandoffUrl(
   provider: DeployProvider,
   githubRepoUrl: string,
-  projectName?: string
+  projectName?: string,
 ): string {
   const normalized = normalizeExternalUrl(githubRepoUrl);
   if (!/^https:\/\/(www\.)?github\.com\/[^/\s]+\/[^/\s]+/i.test(normalized)) {
@@ -110,17 +110,17 @@ function formatProviderError(
   provider: DeployProvider,
   status: number,
   message?: string,
-  retryAfter?: string | null
+  retryAfter?: string | null,
 ): Error {
   const label = provider === 'vercel' ? 'Vercel' : 'Netlify';
   if (status === 401) {
     return new Error(
-      `${label} token was rejected (401 Unauthorized). Check that your Personal Access Token is valid and not expired.`
+      `${label} token was rejected (401 Unauthorized). Check that your Personal Access Token is valid and not expired.`,
     );
   }
   if (status === 403) {
     return new Error(
-      `${label} token lacks deployment permissions (403 Forbidden). Ensure your token has write/deploy access for this account.`
+      `${label} token lacks deployment permissions (403 Forbidden). Ensure your token has write/deploy access for this account.`,
     );
   }
   if (status === 429) {
@@ -202,7 +202,7 @@ export async function deployToVercel(params: {
       'vercel',
       createRes.status,
       created.error?.message || created.message,
-      createRes.headers.get('Retry-After')
+      createRes.headers.get('Retry-After'),
     );
   }
 
@@ -227,11 +227,14 @@ export async function deployToVercel(params: {
     if (pollIntervalMs > 0) {
       await delay(pollIntervalMs);
     }
-    const pollRes = await fetch(`${VERCEL_API_BASE}/v13/deployments/${encodeURIComponent(created.id)}`, {
-      headers: {
-        Authorization: `Bearer ${trimmedToken}`,
+    const pollRes = await fetch(
+      `${VERCEL_API_BASE}/v13/deployments/${encodeURIComponent(created.id)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${trimmedToken}`,
+        },
       },
-    });
+    );
     if (!pollRes.ok) {
       break;
     }
@@ -250,7 +253,7 @@ export async function deployToVercel(params: {
     if (readyState === 'ERROR' || readyState === 'CANCELED') {
       throw new Error(
         polled.error?.message ||
-          `Vercel deployment ended with status ${readyState}. Check your Vercel build logs for details.`
+          `Vercel deployment ended with status ${readyState}. Check your Vercel build logs for details.`,
       );
     }
     onStatus?.({ phase: 'building', message: `Vercel build status: ${readyState}...` });
@@ -287,7 +290,7 @@ interface NetlifyDeployResponse {
 
 async function createNetlifySite(
   token: string,
-  preferredName: string
+  preferredName: string,
 ): Promise<NetlifySiteResponse> {
   const attemptCreate = async (body: Record<string, string>) => {
     const res = await fetch(`${NETLIFY_API_BASE}/api/v1/sites`, {
@@ -318,7 +321,7 @@ async function createNetlifySite(
       'netlify',
       fallback.res.status,
       fallback.data.message,
-      fallback.res.headers.get('Retry-After')
+      fallback.res.headers.get('Retry-After'),
     );
   }
 
@@ -326,7 +329,7 @@ async function createNetlifySite(
     'netlify',
     first.res.status,
     first.data.message,
-    first.res.headers.get('Retry-After')
+    first.res.headers.get('Retry-After'),
   );
 }
 
@@ -374,7 +377,7 @@ export async function deployToNetlify(params: {
         'Content-Type': 'application/zip',
       },
       body: zipBlob,
-    }
+    },
   );
 
   const deployed = (await deployRes.json().catch(() => ({}))) as NetlifyDeployResponse;
@@ -383,7 +386,7 @@ export async function deployToNetlify(params: {
       'netlify',
       deployRes.status,
       deployed.message,
-      deployRes.headers.get('Retry-After')
+      deployRes.headers.get('Retry-After'),
     );
   }
 

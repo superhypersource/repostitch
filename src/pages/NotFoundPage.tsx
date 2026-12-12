@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
-import { Badge, Body, Container, Mono } from '../design-system';
 import { Icon } from '../components/ui/Icon';
+import { Badge, Body, Container, Mono } from '../design-system';
 
 const SUGGESTIONS = [
   { label: 'Landing page', to: '/', icon: 'grid' },
@@ -23,9 +23,12 @@ export function NotFoundPage() {
           <h1 className="font-display text-[72px] leading-none md:text-[112px] text-on-background tracking-tight">
             4<span className="text-secondary">0</span>4
           </h1>
-          <h2 className="font-headline text-headline-md text-on-background">This stitch didn’t resolve.</h2>
+          <h2 className="font-headline text-headline-md text-on-background">
+            This stitch didn’t resolve.
+          </h2>
           <Body className="text-body-lg">
-            The page you’re looking for moved, was renamed, or never existed. Try one of these routes instead.
+            The page you’re looking for moved, was renamed, or never existed. Try one of these
+            routes instead.
           </Body>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full pt-2">
             {SUGGESTIONS.map((s) => (
@@ -39,7 +42,9 @@ export function NotFoundPage() {
               </Link>
             ))}
           </div>
-          <Mono className="text-[11px] pt-2">Error ref: ROUTE_404 · If this is a bug, please open an issue.</Mono>
+          <Mono className="text-[11px] pt-2">
+            Error ref: ROUTE_404 · If this is a bug, please open an issue.
+          </Mono>
         </div>
       </Container>
     </MarketingLayout>

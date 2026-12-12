@@ -25,7 +25,7 @@ describe('llmProvider resilience and error contract preservation', () => {
           model: 'nvidia/nemotron-3-nano-30b-a3b:free',
           choices: [{ message: { content: '{"ok":true}' } }],
         }),
-        { status: 200 }
+        { status: 200 },
       );
     });
 
@@ -65,7 +65,7 @@ describe('llmProvider resilience and error contract preservation', () => {
         JSON.stringify({
           candidates: [{ content: { parts: [{ text: 'Hello from Gemini' }] } }],
         }),
-        { status: 200 }
+        { status: 200 },
       );
     });
 
@@ -102,7 +102,7 @@ describe('llmProvider resilience and error contract preservation', () => {
           model: 'nvidia/nemotron-3-nano-30b-a3b:free',
           choices: [{ message: { content: 'Reply 2' } }],
         }),
-        { status: 200 }
+        { status: 200 },
       );
     });
     vi.stubGlobal('fetch', mockFetch);
@@ -138,7 +138,7 @@ describe('llmProvider resilience and error contract preservation', () => {
           openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
           geminiApiKey: null,
         },
-      })
+      }),
     ).rejects.toThrow(/Cancelled|Abort/i);
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
@@ -159,7 +159,7 @@ describe('llmProvider resilience and error contract preservation', () => {
         JSON.stringify({
           candidates: [{ content: { parts: [{ text: 'Second answer' }] } }],
         }),
-        { status: 200 }
+        { status: 200 },
       );
     });
     vi.stubGlobal('fetch', mockFetch);

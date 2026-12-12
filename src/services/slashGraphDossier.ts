@@ -7,7 +7,8 @@ import type {
   RepoItem,
 } from '../types/repostitch';
 
-const API_ROUTE_FILE_RE = /(^|\/)(app\/api|pages\/api|routes|routers|endpoints)\/.*\.(ts|tsx|js|py|go|rs)$/i;
+const API_ROUTE_FILE_RE =
+  /(^|\/)(app\/api|pages\/api|routes|routers|endpoints)\/.*\.(ts|tsx|js|py|go|rs)$/i;
 const API_ROUTE_PREFIX_RE = /^(src\/)?(app|pages)\//i;
 const API_ROUTE_SUFFIX_RE = /\/route\.(ts|js)$/i;
 const API_ROUTE_EXT_RE = /\.(ts|tsx|js|py|go|rs)$/i;
@@ -15,7 +16,8 @@ const PAGE_ROUTE_FILE_RE = /(^|\/)(src\/)?pages\/.*\.(tsx|jsx|vue|svelte|astro)$
 const PAGE_ROUTE_PREFIX_RE = /^.*pages\//i;
 const PAGE_ROUTE_EXT_RE = /\.(tsx|jsx|vue|svelte|astro)$/i;
 const PAGE_ROUTE_INDEX_RE = /\/?index$/i;
-const SCHEMA_FILE_RE = /(schema|models?|entities|types|openapi|swagger)\.(prisma|ts|py|sql|json|ya?ml)$/i;
+const SCHEMA_FILE_RE =
+  /(schema|models?|entities|types|openapi|swagger)\.(prisma|ts|py|sql|json|ya?ml)$/i;
 
 const MAX_DOSSIER_ROUTES = 8;
 const MAX_DOSSIER_SCHEMAS = 8;
@@ -121,16 +123,17 @@ export function extractRepoDossierSignals(params: {
   // Extract additional routes from text when path cap is not reached
   if (routes.length < MAX_DOSSIER_ROUTES) {
     const endpointRegex = /['"`](\/api\/[a-zA-Z0-9_/{}:.-]+)['"`]/g;
-    let epMatch: RegExpExecArray | null;
-    while (routes.length < MAX_DOSSIER_ROUTES && (epMatch = endpointRegex.exec(combinedCode)) !== null) {
+    for (const epMatch of combinedCode.matchAll(endpointRegex)) {
+      if (routes.length >= MAX_DOSSIER_ROUTES) break;
       addRoute(epMatch[1]);
     }
   }
 
   if (routes.length < MAX_DOSSIER_ROUTES) {
-    const decoratorRouteRegex = /@(?:app|router)\.(?:get|post|put|patch|delete)\(\s*['"]([^'"]+)['"]/gi;
-    let decMatch: RegExpExecArray | null;
-    while (routes.length < MAX_DOSSIER_ROUTES && (decMatch = decoratorRouteRegex.exec(combinedCode)) !== null) {
+    const decoratorRouteRegex =
+      /@(?:app|router)\.(?:get|post|put|patch|delete)\(\s*['"]([^'"]+)['"]/gi;
+    for (const decMatch of combinedCode.matchAll(decoratorRouteRegex)) {
+      if (routes.length >= MAX_DOSSIER_ROUTES) break;
       addRoute(decMatch[1]);
     }
   }
@@ -138,24 +141,25 @@ export function extractRepoDossierSignals(params: {
   // Extract additional schemas/models from schemaText when path cap is not reached
   if (schemas.length < MAX_DOSSIER_SCHEMAS) {
     const prismaModelRegex = /\bmodel\s+([A-Z][A-Za-z0-9_]*)\s*\{/g;
-    let pm: RegExpExecArray | null;
-    while (schemas.length < MAX_DOSSIER_SCHEMAS && (pm = prismaModelRegex.exec(schemaText)) !== null) {
+    for (const pm of schemaText.matchAll(prismaModelRegex)) {
+      if (schemas.length >= MAX_DOSSIER_SCHEMAS) break;
       addSchema(pm[1]);
     }
   }
 
   if (schemas.length < MAX_DOSSIER_SCHEMAS) {
     const tsInterfaceRegex = /\b(?:interface|type)\s+([A-Z][A-Za-z0-9_]{2,})\b/g;
-    let ti: RegExpExecArray | null;
-    while (schemas.length < MAX_DOSSIER_SCHEMAS && (ti = tsInterfaceRegex.exec(schemaText)) !== null) {
+    for (const ti of schemaText.matchAll(tsInterfaceRegex)) {
+      if (schemas.length >= MAX_DOSSIER_SCHEMAS) break;
       addSchema(ti[1]);
     }
   }
 
   if (schemas.length < MAX_DOSSIER_SCHEMAS) {
-    const pyModelRegex = /\bclass\s+([A-Z][A-Za-z0-9_]*)\s*\([^)]*(?:BaseModel|SQLModel|Model|Base)\)/g;
-    let pym: RegExpExecArray | null;
-    while (schemas.length < MAX_DOSSIER_SCHEMAS && (pym = pyModelRegex.exec(schemaText)) !== null) {
+    const pyModelRegex =
+      /\bclass\s+([A-Z][A-Za-z0-9_]*)\s*\([^)]*(?:BaseModel|SQLModel|Model|Base)\)/g;
+    for (const pym of schemaText.matchAll(pyModelRegex)) {
+      if (schemas.length >= MAX_DOSSIER_SCHEMAS) break;
       addSchema(pym[1]);
     }
   }
@@ -163,14 +167,13 @@ export function extractRepoDossierSignals(params: {
   // 3. Environment Variables
   const envCandidates: string[] = [];
   const envLineRegex = /^\s*(?:export\s+)?([A-Z][A-Z0-9_]{2,})\s*=/gm;
-  let el: RegExpExecArray | null;
-  while ((el = envLineRegex.exec(envExampleText)) !== null) {
+  for (const el of envExampleText.matchAll(envLineRegex)) {
     envCandidates.push(el[1]);
   }
 
-  const envUsageRegex = /(?:process\.env\.|import\.meta\.env\.|os\.getenv\(\s*['"]|os\.environ(?:\.get)?\[?\s*['"]|env::var\(\s*['"])([A-Z][A-Z0-9_]{2,})/g;
-  let eu: RegExpExecArray | null;
-  while ((eu = envUsageRegex.exec(combinedCode)) !== null) {
+  const envUsageRegex =
+    /(?:process\.env\.|import\.meta\.env\.|os\.getenv\(\s*['"]|os\.environ(?:\.get)?\[?\s*['"]|env::var\(\s*['"])([A-Z][A-Z0-9_]{2,})/g;
+  for (const eu of combinedCode.matchAll(envUsageRegex)) {
     envCandidates.push(eu[1]);
   }
 
@@ -203,15 +206,16 @@ export function getOrBuildRepoDossier(repo: RepoItem): RepoArchitectureDossier {
   const paths = repo.components.map((c) => c.filePath);
   const routes = dedupeCap(
     paths.filter((p) => /(api|route|page|endpoint|chat|canvas)/i.test(p)).slice(0, 4),
-    6
+    6,
   );
   const schemas = dedupeCap(
     repo.components.map((c) => c.propsContract?.component || c.name).filter(Boolean),
-    6
+    6,
   );
-  const envVars = repo.framework === 'Next.js' || repo.architectureLayer === 'AI Agents'
-    ? ['OPENAI_API_KEY', 'AUTH_SECRET']
-    : [];
+  const envVars =
+    repo.framework === 'Next.js' || repo.architectureLayer === 'AI Agents'
+      ? ['OPENAI_API_KEY', 'AUTH_SECRET']
+      : [];
 
   return {
     slug: repo.slug,
@@ -229,19 +233,28 @@ export function getOrBuildRepoDossier(repo: RepoItem): RepoArchitectureDossier {
 
 export function buildFourZoneArchitecture(
   repos: RepoItem[],
-  externalUrls: ExternalContextUrl[] = []
+  externalUrls: ExternalContextUrl[] = [],
 ): FourZoneArchitecture {
   const uiRepos = repos.filter((r) => r.architectureLayer === 'UI / Edge');
   const apiRepos = repos.filter((r) => r.architectureLayer === 'API & Routing');
   const agentRepos = repos.filter(
-    (r) => r.architectureLayer === 'AI Agents' || r.architectureLayer === 'Tools / MCP'
+    (r) => r.architectureLayer === 'AI Agents' || r.architectureLayer === 'Tools / MCP',
   );
   const dataRepos = repos.filter((r) => r.architectureLayer === 'Data & Infra');
 
   const allDossiers = repos.map(getOrBuildRepoDossier);
-  const allRoutes = dedupeCap(allDossiers.flatMap((d) => d.routes), 6);
-  const allSchemas = dedupeCap(allDossiers.flatMap((d) => d.schemas), 6);
-  const allEnvVars = dedupeCap(allDossiers.flatMap((d) => d.envVars), 6);
+  const allRoutes = dedupeCap(
+    allDossiers.flatMap((d) => d.routes),
+    6,
+  );
+  const allSchemas = dedupeCap(
+    allDossiers.flatMap((d) => d.schemas),
+    6,
+  );
+  const allEnvVars = dedupeCap(
+    allDossiers.flatMap((d) => d.envVars),
+    6,
+  );
 
   const webSpecs = externalUrls.map((u) => `${u.hostname} (${u.kind})`);
 
@@ -258,7 +271,7 @@ export function buildFourZoneArchitecture(
           ...uiRepos.flatMap((r) => r.components.filter((c) => c.selected).map((c) => c.name)),
           ...webSpecs.slice(0, 2),
         ],
-        5
+        5,
       ),
     },
     coreLogicApis: {
@@ -270,7 +283,7 @@ export function buildFourZoneArchitecture(
       repos: apiRepos.map((r) => r.slug),
       capabilities: dedupeCap(
         [...allRoutes, ...apiRepos.flatMap((r) => r.components.map((c) => c.name))],
-        5
+        5,
       ),
     },
     dataState: {
@@ -279,7 +292,8 @@ export function buildFourZoneArchitecture(
         allSchemas.length > 0 || allEnvVars.length > 0
           ? `Tracks ${allSchemas.length} data schemas/models and ${allEnvVars.length} runtime env bindings.`
           : 'Unified Zustand client state + local mock storage synchronizing all stitched widgets.',
-      repos: dataRepos.length > 0 ? dataRepos.map((r) => r.slug) : repos.slice(0, 2).map((r) => r.slug),
+      repos:
+        dataRepos.length > 0 ? dataRepos.map((r) => r.slug) : repos.slice(0, 2).map((r) => r.slug),
       capabilities: dedupeCap([...allSchemas, ...allEnvVars], 5),
     },
     agentsAutomation: {
@@ -294,7 +308,7 @@ export function buildFourZoneArchitecture(
           ...agentRepos.flatMap((r) => r.components.filter((c) => c.selected).map((c) => c.name)),
           'Goal-Retaker Audit',
         ],
-        5
+        5,
       ),
     },
   };
@@ -302,7 +316,7 @@ export function buildFourZoneArchitecture(
 
 export function buildCombinedArchitectureDossierSummary(
   repos: RepoItem[],
-  externalUrls: ExternalContextUrl[] = []
+  externalUrls: ExternalContextUrl[] = [],
 ): string {
   const repoLines = repos.map((r) => getOrBuildRepoDossier(r).compactSummary);
   const urlLines =

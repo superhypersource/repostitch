@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { GitHubIcon } from '../Logo';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { GitHubIcon } from '../Logo';
 
 export function ConnectGitHubModal() {
   const {
@@ -19,7 +19,7 @@ export function ConnectGitHubModal() {
       githubToken: s.githubToken,
       connectGitHubToken: s.connectGitHubToken,
       disconnectGitHub: s.disconnectGitHub,
-    }))
+    })),
   );
 
   const [tokenInput, setTokenInput] = useState(githubToken ?? '');
@@ -67,24 +67,28 @@ export function ConnectGitHubModal() {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="connect-github-title"
       className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeGitHubModal();
       }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') closeGitHubModal();
+      }}
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="connect-github-title"
-        className="w-full max-w-[520px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] flex flex-col overflow-hidden"
-      >
+      <section className="w-full max-w-[520px] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.16)] flex flex-col overflow-hidden">
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
               <GitHubIcon className="w-4 h-4 text-on-surface" />
             </span>
             <div>
-              <h1 id="connect-github-title" className="font-headline text-title-md text-on-background">
+              <h1
+                id="connect-github-title"
+                className="font-headline text-title-md text-on-background"
+              >
                 Connect GitHub
               </h1>
               <p className="font-mono text-mono-sm text-on-surface-muted">
@@ -139,7 +143,10 @@ export function ConnectGitHubModal() {
 
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="github-pat-input" className="font-label text-label-md text-on-surface">
+              <label
+                htmlFor="github-pat-input"
+                className="font-label text-label-md text-on-surface"
+              >
                 GitHub Personal Access Token (PAT)
               </label>
               <a
@@ -175,12 +182,16 @@ export function ConnectGitHubModal() {
               </button>
             </div>
             <p className="text-body-md text-on-surface-muted">
-              Stored locally in your browser (<code className="font-mono text-mono-sm text-secondary">localStorage</code>) and sent only to{' '}
-              <code className="font-mono text-mono-sm text-on-surface">api.github.com</code>. Use{' '}
-              <span className="font-mono text-mono-sm text-on-surface">repo</span> scope to inspect private repositories.
+              Stored locally in your browser (
+              <code className="font-mono text-mono-sm text-secondary">localStorage</code>) and sent
+              only to <code className="font-mono text-mono-sm text-on-surface">api.github.com</code>
+              . Use <span className="font-mono text-mono-sm text-on-surface">repo</span> scope to
+              inspect private repositories.
             </p>
             <p className="px-2.5 py-2 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface-muted">
-              Note: Signing in with GitHub on RepoStitch creates a local workspace session and does not grant GitHub API access. Paste a PAT above to inspect private repos and automatically retry failed canvas cards.
+              Note: Signing in with GitHub on RepoStitch creates a local workspace session and does
+              not grant GitHub API access. Paste a PAT above to inspect private repos and
+              automatically retry failed canvas cards.
             </p>
           </div>
 

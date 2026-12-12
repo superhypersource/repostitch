@@ -39,14 +39,19 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       <div className="min-h-screen bg-background text-on-background flex items-center justify-center p-6">
         <div className="w-full max-w-lg rounded-lg border border-outline-strong bg-surface p-6 flex flex-col gap-4">
           <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-full bg-error/10 border border-error/40 text-error flex items-center justify-center" aria-hidden="true">
+            <span
+              className="w-8 h-8 rounded-full bg-error/10 border border-error/40 text-error flex items-center justify-center"
+              aria-hidden="true"
+            >
               !
             </span>
-            <h1 className="font-headline text-headline-md text-on-surface">Something broke on this screen</h1>
+            <h1 className="font-headline text-headline-md text-on-surface">
+              Something broke on this screen
+            </h1>
           </div>
           <p className="text-body-md text-on-surface-muted">
-            Your local projects and keys are untouched. You can retry the screen, or reload the app if the
-            problem persists.
+            Your local projects and keys are untouched. You can retry the screen, or reload the app
+            if the problem persists.
           </p>
           <pre className="rounded bg-background/80 border border-outline p-3 overflow-x-auto font-mono text-[12px] text-error whitespace-pre-wrap">
             {error.message}

@@ -30,7 +30,7 @@ function collectSignals(repos: RepoItem[]): {
   const combined = repos
     .map(
       (r) =>
-        `${r.slug} ${r.framework} ${r.architectureLayer} ${r.detectedStacks.join(' ')} ${r.description} ${(r.topics ?? []).join(' ')}`
+        `${r.slug} ${r.framework} ${r.architectureLayer} ${r.detectedStacks.join(' ')} ${r.description} ${(r.topics ?? []).join(' ')}`,
     )
     .join(' ')
     .toLowerCase();
@@ -134,9 +134,7 @@ export function analyzeStitchPossibilities(repos: RepoItem[]): PossibilitySugges
  * Generates production-ready Dockerfile, nginx config, docker-compose.yml,
  * and .devcontainer/devcontainer.json for any stitched RepoStitch export.
  */
-export function buildContainerBundleFiles(
-  options: ContainerBundleOptions
-): GeneratedBundleFile[] {
+export function buildContainerBundleFiles(options: ContainerBundleOptions): GeneratedBundleFile[] {
   const { projectName, slugifiedTitle, repos } = options;
   const signals = collectSignals(repos);
 
@@ -191,7 +189,7 @@ export function buildContainerBundleFiles(
       `      DATABASE_URL: \${DATABASE_URL:-postgresql://repostitch:repostitch@postgres:5432/${dbName}}`,
       '    depends_on:',
       '      postgres:',
-      '        condition: service_healthy'
+      '        condition: service_healthy',
     );
   }
 
@@ -223,7 +221,7 @@ export function buildContainerBundleFiles(
         '      retries: 5',
         '    networks:',
         '      - repostitch-net',
-      ].join('\n')
+      ].join('\n'),
     );
     volumes.push('  postgres_data:');
     forwardPorts.push(5432);
@@ -241,7 +239,7 @@ export function buildContainerBundleFiles(
         '      - ollama_data:/root/.ollama',
         '    networks:',
         '      - repostitch-net',
-      ].join('\n')
+      ].join('\n'),
     );
     volumes.push('  ollama_data:');
     forwardPorts.push(11434);

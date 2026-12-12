@@ -1,12 +1,7 @@
-import type {
-  FrameworkType,
-  GitHubUser,
-  RepoAccent,
-  RepoItem,
-} from '../types/repostitch';
-import { analyzeRepoStack } from './stackAnalyzer';
-import { extractRepoDossierSignals } from './slashGraphDossier';
+import type { FrameworkType, GitHubUser, RepoAccent, RepoItem } from '../types/repostitch';
 import { fetchWithResilience } from './httpResilience';
+import { extractRepoDossierSignals } from './slashGraphDossier';
+import { analyzeRepoStack } from './stackAnalyzer';
 
 export const GITHUB_TOKEN_STORAGE_KEY = 'repostitch_github_token';
 
@@ -35,7 +30,7 @@ export function setStoredGitHubToken(token: string | null): void {
 
 function buildGitHubHeaders(
   token?: string | null,
-  accept = 'application/vnd.github+json'
+  accept = 'application/vnd.github+json',
 ): HeadersInit {
   const activeToken = token !== undefined ? token : getStoredGitHubToken();
   const headers: Record<string, string> = {
@@ -115,7 +110,11 @@ function toHumanComponentName(filePath: string): string {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function inferFramework(repoName: string, language: string | null, treePaths: string[]): FrameworkType {
+function inferFramework(
+  repoName: string,
+  language: string | null,
+  treePaths: string[],
+): FrameworkType {
   const joined = `${repoName} ${treePaths.slice(0, 40).join(' ')}`.toLowerCase();
   if (joined.includes('next.config') || repoName.includes('ai-chatbot')) return 'Next.js';
   if (language === 'Vue' || repoName.includes('vue')) return 'Vue';
@@ -141,9 +140,10 @@ interface GitHubRepoApiResponse {
   license?: { spdx_id?: string | null; name?: string | null } | null;
 }
 
-function classifyLicensePolicy(
-  spdxRaw?: string | null
-): { licenseSpdx: string | null; licensePolicy: 'permissive' | 'copyleft' | 'unlicensed' } {
+function classifyLicensePolicy(spdxRaw?: string | null): {
+  licenseSpdx: string | null;
+  licensePolicy: 'permissive' | 'copyleft' | 'unlicensed';
+} {
   const spdx = spdxRaw?.trim() || null;
   if (!spdx || spdx.toUpperCase() === 'NOASSERTION') {
     return { licenseSpdx: null, licensePolicy: 'unlicensed' };
@@ -210,7 +210,7 @@ export async function fetchUserPrivateRepos(token?: string | null): Promise<Repo
     'https://api.github.com/user/repos?visibility=private&affiliation=owner,collaborator&sort=updated&per_page=10',
     {
       headers: buildGitHubHeaders(activeToken),
-    }
+    },
   );
   if (!res.ok) {
     throw new Error(`Unable to load private repositories (${res.status}).`);
@@ -272,26 +272,30 @@ export async function fetchGitHubRepo(
     accent?: RepoAccent;
     existing?: RepoItem;
     token?: string | null;
-  }
+  },
 ): Promise<RepoItem> {
   const parsed = parseGitHubRepoUrl(input);
   if (!parsed) {
-    throw new Error(`Invalid GitHub repository format: "${input}". Use owner/repo or a github.com URL.`);
+    throw new Error(
+      `Invalid GitHub repository format: "${input}". Use owner/repo or a github.com URL.`,
+    );
   }
 
   const { owner, repo, displaySlug } = parsed;
   const headers = buildGitHubHeaders(options?.token);
 
-  const repoRes = await fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}`, { headers });
+  const repoRes = await fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}`, {
+    headers,
+  });
   if (!repoRes.ok) {
     if (repoRes.status === 404) {
       throw new Error(
-        `Repository "${owner}/${repo}" was not found (or is private—connect a GitHub PAT to access private repos).`
+        `Repository "${owner}/${repo}" was not found (or is private—connect a GitHub PAT to access private repos).`,
       );
     }
     if (repoRes.status === 403 || repoRes.status === 429) {
       throw new Error(
-        `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
+        `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`,
       );
     }
     throw new Error(`GitHub API returned ${repoRes.status} for "${owner}/${repo}".`);
@@ -301,10 +305,12 @@ export async function fetchGitHubRepo(
   const targetBranch = options?.branchOverride || repoJson.default_branch || 'main';
 
   const [branchesRes, treeRes] = await Promise.allSettled([
-    fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, { headers }),
+    fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, {
+      headers,
+    }),
     fetchWithResilience(
       `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
-      { headers }
+      { headers },
     ),
   ]);
 
@@ -323,7 +329,7 @@ export async function fetchGitHubRepo(
   if (treeRes.status === 'fulfilled') {
     if (treeRes.value.status === 403 || treeRes.value.status === 429) {
       throw new Error(
-        `GitHub API rate limit reached while reading tree for "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
+        `GitHub API rate limit reached while reading tree for "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`,
       );
     }
     if (treeRes.value.ok) {
@@ -372,7 +378,13 @@ export async function fetchGitHubRepo(
   const fetchOptionalText = async (filePath?: string): Promise<string> => {
     if (!filePath) return '';
     try {
-      const txt = await fetchRepoComponentSource(owner, repo, targetBranch, filePath, options?.token);
+      const txt = await fetchRepoComponentSource(
+        owner,
+        repo,
+        targetBranch,
+        filePath,
+        options?.token,
+      );
       return txt.slice(0, 2500);
     } catch {
       return '';
@@ -423,7 +435,7 @@ export async function fetchGitHubRepo(
 
   const accent: RepoAccent = options?.accent ?? options?.existing?.accent ?? 'primary';
   const licenseMeta = classifyLicensePolicy(
-    repoJson.license?.spdx_id ?? repoJson.license?.name ?? null
+    repoJson.license?.spdx_id ?? repoJson.license?.name ?? null,
   );
 
   return {
@@ -470,7 +482,7 @@ export async function fetchRepoComponentSource(
   repo: string,
   branch: string,
   filePath: string,
-  token?: string | null
+  token?: string | null,
 ): Promise<string> {
   const cleanPath = filePath.replace(/^\/+/, '');
   const encodedPath = cleanPath
@@ -479,7 +491,7 @@ export async function fetchRepoComponentSource(
     .join('/');
 
   const contentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
-    repo
+    repo,
   )}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
 
   const res = await fetchWithResilience(contentsUrl, {
@@ -494,7 +506,7 @@ export async function fetchRepoComponentSource(
   const activeToken = token !== undefined ? token : getStoredGitHubToken();
   if (!activeToken) {
     const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(
-      repo
+      repo,
     )}/${encodeURIComponent(branch)}/${encodedPath}`;
     const rawRes = await fetchWithResilience(rawUrl);
     if (rawRes.ok) {
@@ -508,15 +520,21 @@ export async function fetchRepoComponentSource(
 export async function fetchRepoContextForSynthesis(
   owner: string,
   repo: string,
-  token?: string | null
+  token?: string | null,
 ): Promise<{ description: string; topics: string[]; readmeExcerpt: string }> {
   const [metaRes, readmeRes] = await Promise.allSettled([
-    fetchWithResilience(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
-      headers: buildGitHubHeaders(token),
-    }),
-    fetchWithResilience(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, {
-      headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
-    }),
+    fetchWithResilience(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+      {
+        headers: buildGitHubHeaders(token),
+      },
+    ),
+    fetchWithResilience(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`,
+      {
+        headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
+      },
+    ),
   ]);
 
   let description = '';
@@ -1099,7 +1117,7 @@ export async function pushProjectToNewGitHubRepo(params: {
         auto_init: false,
       }),
     },
-    { maxRetries: 0 }
+    { maxRetries: 0 },
   );
 
   const created = (await createRes.json().catch(() => ({}))) as {
@@ -1110,9 +1128,7 @@ export async function pushProjectToNewGitHubRepo(params: {
 
   if (!createRes.ok || !created.full_name || !created.html_url) {
     if (createRes.status === 401 || createRes.status === 403) {
-      throw new Error(
-        'GitHub token lacks repository creation permission (requires "repo" scope).'
-      );
+      throw new Error('GitHub token lacks repository creation permission (requires "repo" scope).');
     }
     throw new Error(created.message || `GitHub repo creation failed (${createRes.status}).`);
   }
@@ -1131,13 +1147,11 @@ export async function pushProjectToNewGitHubRepo(params: {
           content: encodeUtf8ToBase64(file.content),
         }),
       },
-      { maxRetries: 0 }
+      { maxRetries: 0 },
     );
     if (!putRes.ok) {
       const errBody = (await putRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(
-        errBody.message || `Failed pushing ${file.path} (${putRes.status}).`
-      );
+      throw new Error(errBody.message || `Failed pushing ${file.path} (${putRes.status}).`);
     }
   }
 
@@ -1165,7 +1179,7 @@ export async function fetchUserRepos(token?: string | null): Promise<UserGitHubR
     'https://api.github.com/user/repos?affiliation=owner,collaborator&sort=updated&per_page=30',
     {
       headers: buildGitHubHeaders(activeToken),
-    }
+    },
   );
   if (!res.ok) {
     throw formatGitHubPrError(res, await res.json().catch(() => ({})), 'load repositories');
@@ -1206,7 +1220,7 @@ function encodeBranchPath(branch: string): string {
 function formatGitHubPrError(
   res: Response,
   body: { message?: string; errors?: Array<{ message?: string }> },
-  action: string
+  action: string,
 ): Error {
   const detail = body.errors?.[0]?.message || body.message || '';
   const remaining = res.headers.get('X-RateLimit-Remaining');
@@ -1222,12 +1236,12 @@ function formatGitHubPrError(
   }
   if (res.status === 401) {
     return new Error(
-      'GitHub token is invalid or expired (401 Unauthorized). Reconnect your PAT in Connect GitHub.'
+      'GitHub token is invalid or expired (401 Unauthorized). Reconnect your PAT in Connect GitHub.',
     );
   }
   if (res.status === 403) {
     return new Error(
-      `GitHub token lacks permission to ${action} (403 Forbidden). Ensure your PAT has "repo" scope (or "contents:write" and "pull_requests:write" for fine-grained tokens).`
+      `GitHub token lacks permission to ${action} (403 Forbidden). Ensure your PAT has "repo" scope (or "contents:write" and "pull_requests:write" for fine-grained tokens).`,
     );
   }
   return new Error(detail || `GitHub API error (${res.status}) while trying to ${action}.`);
@@ -1259,7 +1273,7 @@ export interface PushPullRequestResult {
  * a Pull Request via the Pulls API.
  */
 export async function pushProjectAsPullRequest(
-  params: PushPullRequestParams
+  params: PushPullRequestParams,
 ): Promise<PushPullRequestResult> {
   const { token, owner, repo, baseBranch, branchName, title, body, commitMessage, files } = params;
 
@@ -1280,7 +1294,7 @@ export async function pushProjectAsPullRequest(
   }
   if (cleanBranch === cleanBase) {
     throw new Error(
-      `Feature branch name cannot match base branch "${cleanBase}". Choose a new branch name to keep the base branch untouched.`
+      `Feature branch name cannot match base branch "${cleanBase}". Choose a new branch name to keep the base branch untouched.`,
     );
   }
   if (!cleanTitle) {
@@ -1308,7 +1322,7 @@ export async function pushProjectAsPullRequest(
   if (!refRes.ok || !refBody.object?.sha) {
     if (refRes.status === 404) {
       throw new Error(
-        `Could not find branch "${cleanBase}" on ${fullName}. Verify the repository name and base branch.`
+        `Could not find branch "${cleanBase}" on ${fullName}. Verify the repository name and base branch.`,
       );
     }
     throw formatGitHubPrError(refRes, refBody, `read base branch "${cleanBase}"`);
@@ -1383,9 +1397,12 @@ export async function pushProjectAsPullRequest(
     message?: string;
   };
   if (!createRefRes.ok) {
-    if (createRefRes.status === 422 && /reference already exists/i.test(createRefBody.message || '')) {
+    if (
+      createRefRes.status === 422 &&
+      /reference already exists/i.test(createRefBody.message || '')
+    ) {
       throw new Error(
-        `Branch "${cleanBranch}" already exists on ${fullName}. Choose a different branch name.`
+        `Branch "${cleanBranch}" already exists on ${fullName}. Choose a different branch name.`,
       );
     }
     throw formatGitHubPrError(createRefRes, createRefBody, `create branch "${cleanBranch}"`);
@@ -1422,4 +1439,3 @@ export async function pushProjectAsPullRequest(
     fullName,
   };
 }
-

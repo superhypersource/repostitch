@@ -2,14 +2,14 @@
 
 ## Where to get help
 
-| Need | Channel | Expected response |
-| --- | --- | --- |
-| Bug or feature request | GitHub Issues | Triaged weekly |
-| Usage question | GitHub Discussions | Community + maintainers |
-| Security vulnerability | security@repostitch.dev | 48 hours |
-| Billing or account | support@repostitch.dev | 1 business day |
-| Enterprise / sales | sales@repostitch.dev | 1 business day |
-| Code of Conduct | conduct@repostitch.dev | 48 hours |
+| Need                   | Channel                 | Expected response       |
+| ---------------------- | ----------------------- | ----------------------- |
+| Bug or feature request | GitHub Issues           | Triaged weekly          |
+| Usage question         | GitHub Discussions      | Community + maintainers |
+| Security vulnerability | security@repostitch.dev | 48 hours                |
+| Billing or account     | support@repostitch.dev  | 1 business day          |
+| Enterprise / sales     | sales@repostitch.dev    | 1 business day          |
+| Code of Conduct        | conduct@repostitch.dev  | 48 hours                |
 
 Enterprise customers get a named success manager, priority support, and an
 escalation channel defined in their order form.

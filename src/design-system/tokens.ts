@@ -33,11 +33,12 @@ export interface ShadowToken extends DesignToken<string> {
   type: 'shadow';
 }
 
-export interface MotionToken extends DesignToken<{
-  duration: string;
-  delay: string;
-  timingFunction: string;
-}> {
+export interface MotionToken
+  extends DesignToken<{
+    duration: string;
+    delay: string;
+    timingFunction: string;
+  }> {
   type: 'motion';
 }
 
@@ -52,25 +53,61 @@ export interface BreakpointToken extends DesignToken<string> {
 // Color tokens
 export const colors = {
   background: { value: '#09090B', type: 'color' as const, description: 'Deep obsidian ground' },
-  onBackground: { value: '#FAFAFA', type: 'color' as const, description: 'Primary text on background' },
+  onBackground: {
+    value: '#FAFAFA',
+    type: 'color' as const,
+    description: 'Primary text on background',
+  },
   surface: { value: '#18181B', type: 'color' as const, description: 'Dark slate cards' },
   onSurface: { value: '#F4F4F5', type: 'color' as const, description: 'Primary text on surface' },
-  surfaceElevated: { value: '#202026', type: 'color' as const, description: 'Elevated slate for interactive elements' },
-  onSurfaceElevated: { value: '#FAFAFA', type: 'color' as const, description: 'Primary text on elevated surface' },
-  surfaceMuted: { value: '#121215', type: 'color' as const, description: 'Subtle surface for inputs and muted areas' },
-  onSurfaceMuted: { value: '#A1A1AA', type: 'color' as const, description: 'Muted text on surface' },
-  primary: { value: '#8B5CF6', type: 'color' as const, description: 'Electric violet for primary actions' },
+  surfaceElevated: {
+    value: '#202026',
+    type: 'color' as const,
+    description: 'Elevated slate for interactive elements',
+  },
+  onSurfaceElevated: {
+    value: '#FAFAFA',
+    type: 'color' as const,
+    description: 'Primary text on elevated surface',
+  },
+  surfaceMuted: {
+    value: '#121215',
+    type: 'color' as const,
+    description: 'Subtle surface for inputs and muted areas',
+  },
+  onSurfaceMuted: {
+    value: '#A1A1AA',
+    type: 'color' as const,
+    description: 'Muted text on surface',
+  },
+  primary: {
+    value: '#8B5CF6',
+    type: 'color' as const,
+    description: 'Electric violet for primary actions',
+  },
   onPrimary: { value: '#09090B', type: 'color' as const, description: 'Text on primary' },
-  primarySoft: { value: '#23005C', type: 'color' as const, description: 'Soft violet background for active states' },
+  primarySoft: {
+    value: '#23005C',
+    type: 'color' as const,
+    description: 'Soft violet background for active states',
+  },
   onPrimarySoft: { value: '#E9DDFF', type: 'color' as const, description: 'Text on soft violet' },
-  secondary: { value: '#06B6D4', type: 'color' as const, description: 'Cyan glow accent for live preview' },
+  secondary: {
+    value: '#06B6D4',
+    type: 'color' as const,
+    description: 'Cyan glow accent for live preview',
+  },
   onSecondary: { value: '#09090B', type: 'color' as const, description: 'Text on secondary' },
   secondarySoft: { value: '#003640', type: 'color' as const, description: 'Soft cyan background' },
   onSecondarySoft: { value: '#ACEDFF', type: 'color' as const, description: 'Text on soft cyan' },
   electricViolet: { value: '#8B5CF6', type: 'color' as const, description: 'Alias for primary' },
   cyanGlow: { value: '#06B6D4', type: 'color' as const, description: 'Alias for secondary' },
   outline: { value: '#27272A', type: 'color' as const, description: 'Hairline 1px borders' },
-  outlineStrong: { value: '#3F3F46', type: 'color' as const, description: 'Stronger borders for interactive elements' },
+  outlineStrong: {
+    value: '#3F3F46',
+    type: 'color' as const,
+    description: 'Stronger borders for interactive elements',
+  },
   success: { value: '#22C55E', type: 'color' as const, description: 'Success states' },
   onSuccess: { value: '#09090B', type: 'color' as const, description: 'Text on success' },
   warning: { value: '#F59E0B', type: 'color' as const, description: 'Warning states, star badges' },
@@ -81,17 +118,41 @@ export const colors = {
 
 // Border radius tokens
 export const borderRadius = {
-  sm: { value: '6px', type: 'dimension' as const, description: 'Small radius for badges, compact chips' },
-  DEFAULT: { value: '8px', type: 'dimension' as const, description: 'Default radius for buttons, repo chips' },
-  md: { value: '12px', type: 'dimension' as const, description: 'Medium radius for input bars, compact template cards' },
-  lg: { value: '16px', type: 'dimension' as const, description: 'Large radius for framed node-canvas preview window' },
+  sm: {
+    value: '6px',
+    type: 'dimension' as const,
+    description: 'Small radius for badges, compact chips',
+  },
+  DEFAULT: {
+    value: '8px',
+    type: 'dimension' as const,
+    description: 'Default radius for buttons, repo chips',
+  },
+  md: {
+    value: '12px',
+    type: 'dimension' as const,
+    description: 'Medium radius for input bars, compact template cards',
+  },
+  lg: {
+    value: '16px',
+    type: 'dimension' as const,
+    description: 'Large radius for framed node-canvas preview window',
+  },
   xl: { value: '20px', type: 'dimension' as const, description: 'Extra large radius' },
-  full: { value: '9999px', type: 'dimension' as const, description: 'Pill radius for status badges, star counts' },
+  full: {
+    value: '9999px',
+    type: 'dimension' as const,
+    description: 'Pill radius for status badges, star counts',
+  },
 } as const;
 
 // Spacing tokens
 export const spacing = {
-  gutterXs: { value: '4px', type: 'dimension' as const, description: 'Half-step for compact chip and badge interiors' },
+  gutterXs: {
+    value: '4px',
+    type: 'dimension' as const,
+    description: 'Half-step for compact chip and badge interiors',
+  },
   gutterSm: { value: '8px', type: 'dimension' as const, description: 'Base unit' },
   gutterMd: { value: '16px', type: 'dimension' as const, description: 'Standard spacing' },
   gutterLg: { value: '24px', type: 'dimension' as const, description: 'Large spacing' },
@@ -102,46 +163,178 @@ export const spacing = {
 
 // Typography tokens
 export const fontFamily = {
-  display: { value: ['Inter', 'sans-serif'], type: 'fontFamily' as const, description: 'Display headlines' },
-  headline: { value: ['Inter', 'sans-serif'], type: 'fontFamily' as const, description: 'Headlines' },
+  display: {
+    value: ['Inter', 'sans-serif'],
+    type: 'fontFamily' as const,
+    description: 'Display headlines',
+  },
+  headline: {
+    value: ['Inter', 'sans-serif'],
+    type: 'fontFamily' as const,
+    description: 'Headlines',
+  },
   title: { value: ['Inter', 'sans-serif'], type: 'fontFamily' as const, description: 'Titles' },
   body: { value: ['Inter', 'sans-serif'], type: 'fontFamily' as const, description: 'Body copy' },
-  label: { value: ['Inter', 'sans-serif'], type: 'fontFamily' as const, description: 'Labels, buttons' },
-  mono: { value: ['JetBrains Mono', 'monospace'], type: 'fontFamily' as const, description: 'Repository slugs, branch badges, star counts, technical metadata' },
+  label: {
+    value: ['Inter', 'sans-serif'],
+    type: 'fontFamily' as const,
+    description: 'Labels, buttons',
+  },
+  mono: {
+    value: ['JetBrains Mono', 'monospace'],
+    type: 'fontFamily' as const,
+    description: 'Repository slugs, branch badges, star counts, technical metadata',
+  },
 } as const;
 
 export const fontSize = {
-  displayLg: { value: '56px', type: 'fontSize' as const, lineHeight: '64px', letterSpacing: '-1.5px', fontWeight: '700' },
-  displayLgMobile: { value: '32px', type: 'fontSize' as const, lineHeight: '38px', letterSpacing: '-0.75px', fontWeight: '700' },
-  headlineLg: { value: '36px', type: 'fontSize' as const, lineHeight: '44px', letterSpacing: '-0.75px', fontWeight: '700' },
-  headlineLgMobile: { value: '28px', type: 'fontSize' as const, lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' },
-  headlineMd: { value: '24px', type: 'fontSize' as const, lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' },
-  titleMd: { value: '18px', type: 'fontSize' as const, lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' },
-  bodyLg: { value: '18px', type: 'fontSize' as const, lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' },
-  bodyMd: { value: '15px', type: 'fontSize' as const, lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' },
-  labelLg: { value: '14px', type: 'fontSize' as const, lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' },
-  labelMd: { value: '13px', type: 'fontSize' as const, lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' },
-  monoMd: { value: '13px', type: 'fontSize' as const, lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '500' },
-  monoSm: { value: '12px', type: 'fontSize' as const, lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' },
+  displayLg: {
+    value: '56px',
+    type: 'fontSize' as const,
+    lineHeight: '64px',
+    letterSpacing: '-1.5px',
+    fontWeight: '700',
+  },
+  displayLgMobile: {
+    value: '32px',
+    type: 'fontSize' as const,
+    lineHeight: '38px',
+    letterSpacing: '-0.75px',
+    fontWeight: '700',
+  },
+  headlineLg: {
+    value: '36px',
+    type: 'fontSize' as const,
+    lineHeight: '44px',
+    letterSpacing: '-0.75px',
+    fontWeight: '700',
+  },
+  headlineLgMobile: {
+    value: '28px',
+    type: 'fontSize' as const,
+    lineHeight: '34px',
+    letterSpacing: '-0.5px',
+    fontWeight: '700',
+  },
+  headlineMd: {
+    value: '24px',
+    type: 'fontSize' as const,
+    lineHeight: '32px',
+    letterSpacing: '-0.4px',
+    fontWeight: '600',
+  },
+  titleMd: {
+    value: '18px',
+    type: 'fontSize' as const,
+    lineHeight: '26px',
+    letterSpacing: '-0.2px',
+    fontWeight: '600',
+  },
+  bodyLg: {
+    value: '18px',
+    type: 'fontSize' as const,
+    lineHeight: '28px',
+    letterSpacing: '0px',
+    fontWeight: '400',
+  },
+  bodyMd: {
+    value: '15px',
+    type: 'fontSize' as const,
+    lineHeight: '24px',
+    letterSpacing: '0px',
+    fontWeight: '400',
+  },
+  labelLg: {
+    value: '14px',
+    type: 'fontSize' as const,
+    lineHeight: '20px',
+    letterSpacing: '0px',
+    fontWeight: '600',
+  },
+  labelMd: {
+    value: '13px',
+    type: 'fontSize' as const,
+    lineHeight: '18px',
+    letterSpacing: '0px',
+    fontWeight: '500',
+  },
+  monoMd: {
+    value: '13px',
+    type: 'fontSize' as const,
+    lineHeight: '18px',
+    letterSpacing: '-0.1px',
+    fontWeight: '500',
+  },
+  monoSm: {
+    value: '12px',
+    type: 'fontSize' as const,
+    lineHeight: '16px',
+    letterSpacing: '0px',
+    fontWeight: '500',
+  },
 } as const;
 
 // Motion tokens
 export const motion = {
-  stateChange: { value: { duration: '150ms', delay: '0ms', timingFunction: 'ease-out' }, type: 'motion' as const, description: 'Button hovers, chip removals, border highlights' },
-  surfaceEnter: { value: { duration: '250ms', delay: '0ms', timingFunction: 'cubic-bezier(0.2, 0, 0, 1)' }, type: 'motion' as const, description: 'Surface enter transitions' },
-  surfaceExit: { value: { duration: '150ms', delay: '0ms', timingFunction: 'cubic-bezier(0.3, 0, 1, 1)' }, type: 'motion' as const, description: 'Surface exit transitions' },
+  stateChange: {
+    value: { duration: '150ms', delay: '0ms', timingFunction: 'ease-out' },
+    type: 'motion' as const,
+    description: 'Button hovers, chip removals, border highlights',
+  },
+  surfaceEnter: {
+    value: { duration: '250ms', delay: '0ms', timingFunction: 'cubic-bezier(0.2, 0, 0, 1)' },
+    type: 'motion' as const,
+    description: 'Surface enter transitions',
+  },
+  surfaceExit: {
+    value: { duration: '150ms', delay: '0ms', timingFunction: 'cubic-bezier(0.3, 0, 1, 1)' },
+    type: 'motion' as const,
+    description: 'Surface exit transitions',
+  },
 } as const;
 
 // Shadow tokens
 export const shadows = {
-  glowPrimary: { value: '0 0 24px rgba(139, 92, 246, 0.5)', type: 'shadow' as const, description: 'Primary CTA glow' },
-  glowPrimarySubtle: { value: '0 0 16px rgba(139, 92, 246, 0.28)', type: 'shadow' as const, description: 'Subtle primary glow for logo' },
-  glowSecondary: { value: '0 0 8px rgba(6, 182, 212, 0.8)', type: 'shadow' as const, description: 'Secondary glow for live indicators' },
-  cardPrimary: { value: '0 0 20px rgba(139, 92, 246, 0.1)', type: 'shadow' as const, description: 'Card shadow with primary tint' },
-  cardSecondary: { value: '0 0 20px rgba(6, 182, 212, 0.1)', type: 'shadow' as const, description: 'Card shadow with secondary tint' },
-  preview: { value: '0 24px 80px rgba(0,0,0,0.65), 0 0 48px rgba(6,182,212,0.12)', type: 'shadow' as const, description: 'Preview card shadow' },
-  ambientTop: { value: '0 0 120px rgba(139, 92, 246, 0.15)', type: 'shadow' as const, description: 'Ambient top glow' },
-  ambientTopSecondary: { value: '0 0 110px rgba(6, 182, 212, 0.1)', type: 'shadow' as const, description: 'Ambient top secondary glow' },
+  glowPrimary: {
+    value: '0 0 24px rgba(139, 92, 246, 0.5)',
+    type: 'shadow' as const,
+    description: 'Primary CTA glow',
+  },
+  glowPrimarySubtle: {
+    value: '0 0 16px rgba(139, 92, 246, 0.28)',
+    type: 'shadow' as const,
+    description: 'Subtle primary glow for logo',
+  },
+  glowSecondary: {
+    value: '0 0 8px rgba(6, 182, 212, 0.8)',
+    type: 'shadow' as const,
+    description: 'Secondary glow for live indicators',
+  },
+  cardPrimary: {
+    value: '0 0 20px rgba(139, 92, 246, 0.1)',
+    type: 'shadow' as const,
+    description: 'Card shadow with primary tint',
+  },
+  cardSecondary: {
+    value: '0 0 20px rgba(6, 182, 212, 0.1)',
+    type: 'shadow' as const,
+    description: 'Card shadow with secondary tint',
+  },
+  preview: {
+    value: '0 24px 80px rgba(0,0,0,0.65), 0 0 48px rgba(6,182,212,0.12)',
+    type: 'shadow' as const,
+    description: 'Preview card shadow',
+  },
+  ambientTop: {
+    value: '0 0 120px rgba(139, 92, 246, 0.15)',
+    type: 'shadow' as const,
+    description: 'Ambient top glow',
+  },
+  ambientTopSecondary: {
+    value: '0 0 110px rgba(6, 182, 212, 0.1)',
+    type: 'shadow' as const,
+    description: 'Ambient top secondary glow',
+  },
 } as const;
 
 // Breakpoint tokens
@@ -155,7 +348,11 @@ export const breakpoints = {
 
 // Container
 export const container = {
-  maxWidth: { value: '1200px', type: 'dimension' as const, description: 'Fixed max-width grid on desktop' },
+  maxWidth: {
+    value: '1200px',
+    type: 'dimension' as const,
+    description: 'Fixed max-width grid on desktop',
+  },
 } as const;
 
 // Z-index tokens
@@ -239,13 +436,13 @@ export const shsColorVarMap = {
 // CSS custom property names (backward-compatible aliases backed by --shs-* tokens)
 export const cssVars = {
   colors: Object.fromEntries(
-    Object.entries(shsColorVarMap).map(([key, shsVar]) => [`--color-${key}`, shsVar])
+    Object.entries(shsColorVarMap).map(([key, shsVar]) => [`--color-${key}`, shsVar]),
   ),
   borderRadius: Object.fromEntries(
     Object.entries(borderRadius).map(([key]) => [
       `--radius-${key}`,
       `var(--shs-radius-${key === 'DEFAULT' ? 'default' : key})`,
-    ])
+    ]),
   ),
   spacing: {
     '--spacing-gutterXs': 'var(--shs-spacing-xs)',
@@ -265,12 +462,12 @@ export const cssVars = {
     '--font-mono': 'var(--shs-typography-font-family-mono)',
   },
   shadows: Object.fromEntries(
-    Object.entries(shadows).map(([key, token]) => [`--shadow-${key}`, token.value])
+    Object.entries(shadows).map(([key, token]) => [`--shadow-${key}`, token.value]),
   ),
   zIndex: Object.fromEntries(
-    Object.entries(zIndex).map(([key]) => [`--z-${key}`, `var(--shs-z-index-${key})`])
+    Object.entries(zIndex).map(([key]) => [`--z-${key}`, `var(--shs-z-index-${key})`]),
   ),
   opacity: Object.fromEntries(
-    Object.entries(opacity).map(([key]) => [`--opacity-${key}`, `var(--shs-opacity-${key})`])
+    Object.entries(opacity).map(([key]) => [`--opacity-${key}`, `var(--shs-opacity-${key})`]),
   ),
 } as const;

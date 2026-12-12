@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoItem } from '../types/repostitch';
-import {
-  analyzeStitchPossibilities,
-  buildContainerBundleFiles,
-} from './containerBundler';
+import { analyzeStitchPossibilities, buildContainerBundleFiles } from './containerBundler';
 
 function makeRepo(overrides: Partial<RepoItem>): RepoItem {
   return {
@@ -79,13 +76,13 @@ describe('containerBundler', () => {
     expect(map['docker-compose.yml']).toContain('ollama/ollama:latest');
     expect(map['docker-compose.yml']).toContain('postgres:16-alpine');
     expect(map['docker-compose.yml']).toContain(
-      'test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repostitch} -d ${POSTGRES_DB:-smart_ai_studio}"]'
+      'test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repostitch} -d ${POSTGRES_DB:-smart_ai_studio}"]',
     );
     expect(map['docker-compose.yml']).toMatch(
-      /depends_on:\s*\n\s+postgres:\s*\n\s+condition: service_healthy/
+      /depends_on:\s*\n\s+postgres:\s*\n\s+condition: service_healthy/,
     );
     expect(map['docker-compose.yml']).toContain(
-      'DATABASE_URL: ${DATABASE_URL:-postgresql://repostitch:repostitch@postgres:5432/smart_ai_studio}'
+      'DATABASE_URL: ${DATABASE_URL:-postgresql://repostitch:repostitch@postgres:5432/smart_ai_studio}',
     );
 
     expect(map['.env.example']).toBeDefined();
@@ -93,13 +90,11 @@ describe('containerBundler', () => {
     expect(map['.env.example']).toContain('POSTGRES_PASSWORD=repostitch');
     expect(map['.env.example']).toContain('POSTGRES_DB=smart_ai_studio');
     expect(map['.env.example']).toContain(
-      'DATABASE_URL=postgresql://repostitch:repostitch@postgres:5432/smart_ai_studio'
+      'DATABASE_URL=postgresql://repostitch:repostitch@postgres:5432/smart_ai_studio',
     );
 
     const devcontainer = JSON.parse(map['.devcontainer/devcontainer.json']);
-    expect(devcontainer.customizations.vscode.extensions).toContain(
-      'ms-azuretools.vscode-docker'
-    );
+    expect(devcontainer.customizations.vscode.extensions).toContain('ms-azuretools.vscode-docker');
   });
 
   it('omits postgres, depends_on, DATABASE_URL, and .env.example for UI-only bundles', () => {

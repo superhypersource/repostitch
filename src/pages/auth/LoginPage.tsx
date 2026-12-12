@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { DEMO_CREDENTIALS, useAuthStore } from '../../auth/authStore';
 import { Button, Input, Mono } from '../../design-system';
@@ -28,7 +28,7 @@ export function LoginPage() {
     navigate(from, { replace: true });
   };
 
-  const useDemo = () => {
+  const handleDemoSignIn = () => {
     const result = signIn(DEMO_CREDENTIALS);
     if (result.ok) navigate(from, { replace: true });
     else setError(result.error ?? 'Demo sign-in failed.');
@@ -77,7 +77,7 @@ export function LoginPage() {
         </Button>
         <button
           type="button"
-          onClick={useDemo}
+          onClick={handleDemoSignIn}
           className="font-label text-label-md text-on-surface-muted hover:text-secondary transition-colors"
         >
           Use the demo account →

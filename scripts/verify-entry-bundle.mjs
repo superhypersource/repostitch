@@ -20,7 +20,10 @@ if (entryChunks.length === 0) {
 }
 
 const forbiddenPatterns = [
-  { label: '@webcontainer/api runtime (WEBCONTAINER_API_IFRAME_URL)', pattern: /WEBCONTAINER_API_IFRAME_URL/ },
+  {
+    label: '@webcontainer/api runtime (WEBCONTAINER_API_IFRAME_URL)',
+    pattern: /WEBCONTAINER_API_IFRAME_URL/,
+  },
   {
     label: '@webcontainer/api singleton guard',
     pattern: /Only a single WebContainer instance can be booted/,
@@ -57,4 +60,6 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log('[verify-entry-bundle] OK — entry chunk is free of @webcontainer/api, jszip, and heavy UI templates.');
+console.log(
+  '[verify-entry-bundle] OK — entry chunk is free of @webcontainer/api, jszip, and heavy UI templates.',
+);

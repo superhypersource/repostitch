@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   injectGuaranteedBaseStyles,
@@ -11,7 +12,6 @@ import {
   buildFourZoneArchitecture,
   getOrBuildRepoDossier,
 } from '../../services/slashGraphDossier';
-import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -88,7 +88,7 @@ export function LivePreviewPane() {
       webContainerUrl: s.webContainerUrl,
       webContainerError: s.webContainerError,
       runStitch: s.runStitch,
-    }))
+    })),
   );
 
   const [blueprintExpanded, setBlueprintExpanded] = useState(false);
@@ -104,47 +104,46 @@ export function LivePreviewPane() {
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
-    [designPresetId, workspaceRepos]
+    [designPresetId, workspaceRepos],
   );
 
   const fourZoneArchitecture = useMemo(
     () =>
       productBlueprint.fourZoneArchitecture ??
       buildFourZoneArchitecture(workspaceRepos, externalContextUrls),
-    [productBlueprint.fourZoneArchitecture, workspaceRepos, externalContextUrls]
+    [productBlueprint.fourZoneArchitecture, workspaceRepos, externalContextUrls],
   );
 
   const repoDossiers = useMemo(
     () => workspaceRepos.map((repo) => ({ repo, dossier: getOrBuildRepoDossier(repo) })),
-    [workspaceRepos]
+    [workspaceRepos],
   );
 
   const combinedDossierSummary = useMemo(
     () =>
       productBlueprint.combinedDossierSummary ??
       buildCombinedArchitectureDossierSummary(workspaceRepos, externalContextUrls),
-    [productBlueprint.combinedDossierSummary, workspaceRepos, externalContextUrls]
+    [productBlueprint.combinedDossierSummary, workspaceRepos, externalContextUrls],
   );
 
   const liveProjectArchitecture = useMemo(
     () =>
       productBlueprint.liveProjectArchitecture ??
       buildLiveProjectArchitecture(productBlueprint.productName, workspaceRepos),
-    [productBlueprint.liveProjectArchitecture, productBlueprint.productName, workspaceRepos]
+    [productBlueprint.liveProjectArchitecture, productBlueprint.productName, workspaceRepos],
   );
 
   const currentVersions = htmlVersions[surfaceMode] ?? [];
   const activeIdx = Math.min(
     activeHtmlVersionIndex[surfaceMode] ?? 0,
-    Math.max(0, currentVersions.length - 1)
+    Math.max(0, currentVersions.length - 1),
   );
   const activeVersion = currentVersions[activeIdx];
-  const totalRetakes =
-    (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
+  const totalRetakes = (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
 
   const activeSwarmLog = useMemo(() => {
     const merged = [
-      ...(swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? []),
+      ...(swarmSteps.length > 0 ? swarmSteps : (productBlueprint.swarmLog ?? [])),
       ...(activeVersion?.swarmLog ?? []),
     ];
     const seen = new Set<string>();
@@ -234,9 +233,7 @@ export function LivePreviewPane() {
   };
 
   const clampedReplayIndex =
-    activeSwarmLog.length > 0
-      ? Math.min(Math.max(0, replayStep), activeSwarmLog.length - 1)
-      : 0;
+    activeSwarmLog.length > 0 ? Math.min(Math.max(0, replayStep), activeSwarmLog.length - 1) : 0;
   const currentReplayStep = activeSwarmLog[clampedReplayIndex] ?? null;
 
   const rawHtml = activeVersion?.html ?? '';
@@ -244,11 +241,15 @@ export function LivePreviewPane() {
     () =>
       rawHtml
         ? injectPreviewRuntimeBridge(
-            injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos),
-            surfaceMode
+            injectGuaranteedBaseStyles(
+              rawHtml,
+              activeVersion?.presetId ?? designPresetId,
+              workspaceRepos,
+            ),
+            surfaceMode,
           )
         : '',
-    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode]
+    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode],
   );
 
   const handleRefineSubmit = async (e: FormEvent) => {
@@ -308,7 +309,7 @@ export function LivePreviewPane() {
       s.key === 'dashboard' ||
       s.key === 'mobile' ||
       s.key === surfaceMode ||
-      productBrief.selectedScreens.includes(s.key)
+      productBrief.selectedScreens.includes(s.key),
   );
 
   const phaseLabel: Record<string, string> = {
@@ -427,6 +428,7 @@ export function LivePreviewPane() {
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 open_in_new
               </span>
+              <span className="sr-only">Open WebContainer preview in New Tab</span>
             </a>
           )}
         </div>
@@ -609,7 +611,10 @@ export function LivePreviewPane() {
                 {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
               </span>
             )}
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0" aria-hidden="true">
+            <span
+              className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0"
+              aria-hidden="true"
+            >
               {blueprintExpanded ? 'expand_less' : 'expand_more'}
             </span>
           </button>
@@ -789,11 +794,12 @@ export function LivePreviewPane() {
                           >
                             [{step.agentName}]
                           </span>
-                          {typeof step.iteration === 'number' && typeof step.maxIterations === 'number' && (
-                            <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-secondary">
-                              Pass {step.iteration}/{step.maxIterations}
-                            </span>
-                          )}
+                          {typeof step.iteration === 'number' &&
+                            typeof step.maxIterations === 'number' && (
+                              <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-secondary">
+                                Pass {step.iteration}/{step.maxIterations}
+                              </span>
+                            )}
                           {typeof step.defectScore === 'number' && (
                             <span className="px-1 py-0.2 rounded bg-surface border border-outline text-[10px] text-on-surface-muted">
                               score {step.defectScore}
@@ -815,8 +821,8 @@ export function LivePreviewPane() {
                       <div className="text-on-surface-muted">{step.summary}</div>
                       {step.findings && step.findings.length > 0 && (
                         <div className="pl-2 border-l border-warning/40 space-y-0.5 text-[10px] text-warning/90">
-                          {step.findings.slice(0, 3).map((finding, fIdx) => (
-                            <div key={fIdx}>• {finding}</div>
+                          {step.findings.slice(0, 3).map((finding) => (
+                            <div key={finding}>• {finding}</div>
                           ))}
                         </div>
                       )}
@@ -833,13 +839,14 @@ export function LivePreviewPane() {
                 <span className="font-mono text-[10px] uppercase tracking-wider text-warning">
                   Tom / Jerry Retake Improvements
                 </span>
-                {[...(productBlueprint.retakeImprovements ?? []), ...(activeVersion?.retakeNotes ?? [])].map(
-                  (note, idx) => (
-                    <div key={idx} className="font-mono text-[11px] text-on-surface-muted">
-                      • {note}
-                    </div>
-                  )
-                )}
+                {[
+                  ...(productBlueprint.retakeImprovements ?? []),
+                  ...(activeVersion?.retakeNotes ?? []),
+                ].map((note) => (
+                  <div key={note} className="font-mono text-[11px] text-on-surface-muted">
+                    • {note}
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -877,7 +884,9 @@ export function LivePreviewPane() {
                     className="w-2.5 h-2.5 rounded-sm border border-outline-strong shrink-0"
                     style={{ backgroundColor: hex }}
                   />
-                  <span>{key}: {hex}</span>
+                  <span>
+                    {key}: {hex}
+                  </span>
                 </span>
               ))}
             </div>
@@ -885,15 +894,27 @@ export function LivePreviewPane() {
             {/* Typography & Surface Contracts */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="p-2 rounded bg-surface border border-outline space-y-1">
-                <div className="font-mono text-[10px] text-secondary uppercase">Typography Scale</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Display: {designContract.typographyScale.display}</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Body: {designContract.typographyScale.body}</div>
-                <div className="font-mono text-[10px] text-on-surface-muted">Mono: {designContract.typographyScale.mono}</div>
+                <div className="font-mono text-[10px] text-secondary uppercase">
+                  Typography Scale
+                </div>
+                <div className="font-mono text-[10px] text-on-surface-muted">
+                  Display: {designContract.typographyScale.display}
+                </div>
+                <div className="font-mono text-[10px] text-on-surface-muted">
+                  Body: {designContract.typographyScale.body}
+                </div>
+                <div className="font-mono text-[10px] text-on-surface-muted">
+                  Mono: {designContract.typographyScale.mono}
+                </div>
               </div>
               <div className="p-2 rounded bg-surface border border-outline space-y-1">
-                <div className="font-mono text-[10px] text-on-primary-soft uppercase">Layout Rules</div>
-                {designContract.layoutRules.map((rule, i) => (
-                  <div key={i} className="font-mono text-[10px] text-on-surface-muted">• {rule}</div>
+                <div className="font-mono text-[10px] text-on-primary-soft uppercase">
+                  Layout Rules
+                </div>
+                {designContract.layoutRules.map((rule) => (
+                  <div key={rule} className="font-mono text-[10px] text-on-surface-muted">
+                    • {rule}
+                  </div>
                 ))}
               </div>
             </div>
@@ -955,7 +976,10 @@ export function LivePreviewPane() {
                   item: fourZoneArchitecture.agentsAutomation,
                 },
               ].map((zone) => (
-                <div key={zone.title} className="p-2 rounded bg-surface border border-outline space-y-1.5">
+                <div
+                  key={zone.title}
+                  className="p-2 rounded bg-surface border border-outline space-y-1.5"
+                >
                   <div className={`font-mono text-[10px] uppercase tracking-wider ${zone.accent}`}>
                     {zone.title}
                   </div>
@@ -976,9 +1000,9 @@ export function LivePreviewPane() {
                     )}
                     {zone.item.capabilities.length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {zone.item.capabilities.slice(0, 4).map((cap, idx) => (
+                        {zone.item.capabilities.slice(0, 4).map((cap) => (
                           <span
-                            key={`${cap}-${idx}`}
+                            key={cap}
                             className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline text-secondary"
                           >
                             {cap}
@@ -1090,8 +1114,8 @@ export function LivePreviewPane() {
                   Project Structure &amp; File Tree ({liveProjectArchitecture.fileTree.length})
                 </div>
                 <div className="space-y-1">
-                  {liveProjectArchitecture.fileTree.map((node, idx) => (
-                    <div key={`${node.path}-${idx}`} className="font-mono text-[10px] leading-snug">
+                  {liveProjectArchitecture.fileTree.map((node) => (
+                    <div key={node.path} className="font-mono text-[10px] leading-snug">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium truncate">{node.path}</span>
                         <span className="text-on-primary-soft shrink-0">{node.ownerRepo}</span>
@@ -1107,8 +1131,11 @@ export function LivePreviewPane() {
                   Repo-to-Role Wiring, DDD &amp; Git Reuse
                 </div>
                 <div className="space-y-2">
-                  {liveProjectArchitecture.wiringFlows.map((flow, idx) => (
-                    <div key={`${flow.sourceRepo}-${idx}`} className="font-mono text-[10px] leading-snug border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0">
+                  {liveProjectArchitecture.wiringFlows.map((flow) => (
+                    <div
+                      key={`${flow.sourceRepo}-${flow.targetLayer}-${flow.ownership}`}
+                      className="font-mono text-[10px] leading-snug border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0"
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium">{flow.sourceRepo}</span>
                         <span className="text-secondary">{flow.dddLayer || flow.targetLayer}</span>
@@ -1154,7 +1181,10 @@ export function LivePreviewPane() {
                 </div>
                 <div className="space-y-1 pt-1">
                   {liveProjectArchitecture.envChecklist.map((ev) => (
-                    <div key={ev.key} className="font-mono text-[10px] flex items-center justify-between gap-2">
+                    <div
+                      key={ev.key}
+                      className="font-mono text-[10px] flex items-center justify-between gap-2"
+                    >
                       <span className="text-warning truncate">{ev.key}</span>
                       <span className="text-on-surface-muted shrink-0">
                         {ev.required ? 'required' : 'optional'}
@@ -1169,8 +1199,11 @@ export function LivePreviewPane() {
                   Shipping Checklist
                 </div>
                 <div className="space-y-1">
-                  {liveProjectArchitecture.shippingSteps.map((step, idx) => (
-                    <div key={idx} className="font-mono text-[10px] leading-snug">
+                  {liveProjectArchitecture.shippingSteps.map((step) => (
+                    <div
+                      key={`${step.title}-${step.commandOrAction}`}
+                      className="font-mono text-[10px] leading-snug"
+                    >
                       <div className="text-on-surface">{step.title}</div>
                       <code className="text-secondary">{step.commandOrAction}</code>
                     </div>
@@ -1190,7 +1223,10 @@ export function LivePreviewPane() {
           >
             {(isGeneratingDesign || isSynthesizing) && (
               <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 text-center p-4">
-                <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
+                <span
+                  className="material-symbols-outlined text-[24px] text-primary animate-spin"
+                  aria-hidden="true"
+                >
                   progress_activity
                 </span>
                 <span className="font-mono text-mono-sm text-on-surface">
@@ -1218,7 +1254,7 @@ export function LivePreviewPane() {
 
             {/* Real Swarm Iteration Telemetry Replay Inspector */}
             {swarmReplayActive && (
-              <div
+              <section
                 aria-label="Swarm Build Replay Overlay"
                 className="absolute inset-x-3 bottom-3 z-20 pointer-events-auto rounded-lg bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.65)] p-3 space-y-2"
               >
@@ -1226,7 +1262,10 @@ export function LivePreviewPane() {
                   <>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                        <span className="w-2 h-2 rounded-full bg-secondary shrink-0" aria-hidden="true" />
+                        <span
+                          className="w-2 h-2 rounded-full bg-secondary shrink-0"
+                          aria-hidden="true"
+                        />
                         <span className="text-on-surface font-semibold">
                           Step {clampedReplayIndex + 1}/{activeSwarmLog.length}
                         </span>
@@ -1260,8 +1299,8 @@ export function LivePreviewPane() {
 
                     {currentReplayStep.findings && currentReplayStep.findings.length > 0 && (
                       <div className="rounded bg-surface-muted border border-outline p-2 space-y-0.5 font-mono text-[10px] text-warning/90 max-h-24 overflow-y-auto">
-                        {currentReplayStep.findings.map((finding, idx) => (
-                          <div key={idx}>• {finding}</div>
+                        {currentReplayStep.findings.map((finding) => (
+                          <div key={finding}>• {finding}</div>
                         ))}
                       </div>
                     )}
@@ -1301,7 +1340,10 @@ export function LivePreviewPane() {
                   </>
                 ) : (
                   <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-on-surface-muted">
-                    <span>No swarm iterations recorded yet. Run Invent, Generate Design, or Refine to capture real telemetry.</span>
+                    <span>
+                      No swarm iterations recorded yet. Run Invent, Generate Design, or Refine to
+                      capture real telemetry.
+                    </span>
                     <button
                       type="button"
                       onClick={() => setSwarmReplayActive(false)}
@@ -1311,7 +1353,7 @@ export function LivePreviewPane() {
                     </button>
                   </div>
                 )}
-              </div>
+              </section>
             )}
           </div>
         ) : (
@@ -1331,9 +1373,7 @@ export function LivePreviewPane() {
                 <div className="w-11 h-11 rounded-md bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_24px_rgba(6,182,212,0.18)]">
                   <span
                     className={`material-symbols-outlined text-[22px] ${
-                      webContainerPhase === 'error'
-                        ? 'text-error'
-                        : 'text-secondary animate-spin'
+                      webContainerPhase === 'error' ? 'text-error' : 'text-secondary animate-spin'
                     }`}
                     aria-hidden="true"
                   >
@@ -1408,7 +1448,10 @@ export function LivePreviewPane() {
               onSubmit={(e) => void handleRefineSubmit(e)}
               className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
-              <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
+              <span
+                className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0"
+                aria-hidden="true"
+              >
                 auto_awesome
               </span>
               <input
@@ -1444,12 +1487,12 @@ export function PreviewConsoleDrawer() {
       isConsoleOpen: s.isConsoleOpen,
       toggleConsole: s.toggleConsole,
       webContainerPhase: s.webContainerPhase,
-    }))
+    })),
   );
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isConsoleOpen) {
+    if (isConsoleOpen && consoleLogs.length >= 0) {
       logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [consoleLogs.length, isConsoleOpen]);
@@ -1485,7 +1528,10 @@ export function PreviewConsoleDrawer() {
             </span>
           )}
         </div>
-        <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
+        <span
+          className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0"
+          aria-hidden="true"
+        >
           {isConsoleOpen ? 'expand_more' : 'expand_less'}
         </span>
       </button>

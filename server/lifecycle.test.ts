@@ -33,7 +33,7 @@ function getFreePort(): Promise<number> {
 function httpGet(
   port: number,
   urlPath: string,
-  agent?: http.Agent
+  agent?: http.Agent,
 ): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -54,7 +54,7 @@ function httpGet(
         res.on('end', () => {
           resolve({ status: res.statusCode || 0, headers: res.headers, body });
         });
-      }
+      },
     );
     req.on('error', reject);
     req.end();
@@ -78,11 +78,9 @@ describe('RepoStitch service lifecycle and health probes', () => {
     const db = new RepoStitchDb({ inMemory: true });
     let draining = false;
 
-    const okRes = await dispatchApiRequest(
-      { method: 'GET', url: '/v1/health' },
-      db,
-      { isDraining: () => draining }
-    );
+    const okRes = await dispatchApiRequest({ method: 'GET', url: '/v1/health' }, db, {
+      isDraining: () => draining,
+    });
     expect(okRes.status).toBe(200);
     const okBody = JSON.parse(okRes.body as string);
     expect(okBody.status).toBe('ok');
@@ -91,11 +89,9 @@ describe('RepoStitch service lifecycle and health probes', () => {
     expect(okBody.storage_writable).toBe(true);
 
     draining = true;
-    const drainingRes = await dispatchApiRequest(
-      { method: 'GET', url: '/v1/health' },
-      db,
-      { isDraining: () => draining }
-    );
+    const drainingRes = await dispatchApiRequest({ method: 'GET', url: '/v1/health' }, db, {
+      isDraining: () => draining,
+    });
     expect(drainingRes.status).toBe(503);
     expect(drainingRes.headers.Connection).toBe('close');
     const drainingBody = JSON.parse(drainingRes.body as string);
@@ -167,11 +163,9 @@ describe('RepoStitch service lifecycle and health probes', () => {
     expect(lifecycle.isDraining()).toBe(true);
 
     // Health check dispatched while draining returns 503.
-    const probe = await dispatchApiRequest(
-      { method: 'GET', url: '/v1/health' },
-      db,
-      { isDraining: () => lifecycle!.isDraining() }
-    );
+    const probe = await dispatchApiRequest({ method: 'GET', url: '/v1/health' }, db, {
+      isDraining: () => lifecycle!.isDraining(),
+    });
     expect(probe.status).toBe(503);
 
     const result = await shutdownPromise;
@@ -287,9 +281,11 @@ describe('RepoStitch service lifecycle and health probes', () => {
       expect(health.status).toBe(200);
 
       const started = Date.now();
-      const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-        child.once('exit', (code, signal) => resolve({ code, signal }));
-      });
+      const exitPromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolve) => {
+          child.once('exit', (code, signal) => resolve({ code, signal }));
+        },
+      );
 
       child.kill('SIGTERM');
       const { code, signal } = await exitPromise;

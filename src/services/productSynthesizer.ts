@@ -1,3 +1,4 @@
+import { nowTime } from '../lib/format';
 import type {
   DesignPresetId,
   ExternalContextUrl,
@@ -17,9 +18,9 @@ import {
   getStoredGeminiKey,
   getStoredLlmConfig,
   hasActiveLlmKey,
-  setStoredGeminiKey,
   type LlmConfig,
   type LlmMessage,
+  setStoredGeminiKey,
 } from './llmProvider';
 import {
   DEFAULT_LOOP_TIMEOUT_MS,
@@ -32,7 +33,6 @@ import {
   buildFourZoneArchitecture,
   getOrBuildRepoDossier,
 } from './slashGraphDossier';
-import { nowTime } from '../lib/format';
 
 export { getStoredGeminiKey, setStoredGeminiKey };
 
@@ -46,8 +46,12 @@ interface RepoEnrichedContext {
   architectureLayer: string;
 }
 
-function inferRepoRole(ctx: RepoEnrichedContext, index: number): { role: string; contribution: string } {
-  const text = `${ctx.slug} ${ctx.description} ${ctx.topics.join(' ')} ${ctx.selectedComponents.join(' ')} ${ctx.architectureLayer}`.toLowerCase();
+function inferRepoRole(
+  ctx: RepoEnrichedContext,
+  index: number,
+): { role: string; contribution: string } {
+  const text =
+    `${ctx.slug} ${ctx.description} ${ctx.topics.join(' ')} ${ctx.selectedComponents.join(' ')} ${ctx.architectureLayer}`.toLowerCase();
 
   if (/mcp|tool/.test(text)) {
     return {
@@ -94,24 +98,35 @@ function inferRepoRole(ctx: RepoEnrichedContext, index: number): { role: string;
   if (/python|fastapi|rust|go|api|routing/.test(text)) {
     return {
       role: `${ctx.framework} ${ctx.architectureLayer}`,
-      contribution: ctx.description || `Powers backend endpoints and ${ctx.selectedComponents[0] || 'service pipelines'}.`,
+      contribution:
+        ctx.description ||
+        `Powers backend endpoints and ${ctx.selectedComponents[0] || 'service pipelines'}.`,
     };
   }
 
   return {
     role: index === 0 ? 'Core Application Shell' : `Feature Module #${index + 1}`,
-    contribution: ctx.description || `Integrates ${ctx.selectedComponents.join(', ') || ctx.framework} capabilities.`,
+    contribution:
+      ctx.description ||
+      `Integrates ${ctx.selectedComponents.join(', ') || ctx.framework} capabilities.`,
   };
 }
 
 export function buildLiveProjectArchitecture(
   productName: string,
   repos: RepoItem[],
-  contexts: RepoEnrichedContext[] = []
+  contexts: RepoEnrichedContext[] = [],
 ): LiveProjectArchitecture {
   const fileTree: LiveProjectFileNode[] = [];
   const wiringFlows: RepoWiringFlow[] = [];
-  const depSet = new Set<string>(['react', 'react-dom', 'vite', 'tailwindcss', 'lucide-react', 'zustand']);
+  const depSet = new Set<string>([
+    'react',
+    'react-dom',
+    'vite',
+    'tailwindcss',
+    'lucide-react',
+    'zustand',
+  ]);
   const envMap = new Map<string, { description: string; required: boolean }>();
 
   repos.forEach((repo, idx) => {
@@ -129,7 +144,7 @@ export function buildLiveProjectArchitecture(
         framework: repo.framework,
         architectureLayer: repo.architectureLayer,
       },
-      idx
+      idx,
     );
 
     const shortSlug = (repo.repo || repo.slug.split('/').pop() || `module${idx + 1}`)
@@ -142,7 +157,9 @@ export function buildLiveProjectArchitecture(
     let dataFlow = `Dispatches user actions via ${repo.framework} adapter into shared app state`;
 
     if (layerLower.includes('ui')) {
-      if (/canvas|draw|tldraw|excalidraw|flow/.test(`${repo.slug} ${repo.description}`.toLowerCase())) {
+      if (
+        /canvas|draw|tldraw|excalidraw|flow/.test(`${repo.slug} ${repo.description}`.toLowerCase())
+      ) {
         folder = 'src/components/canvas';
         ownership = 'Interactive spatial canvas & node state';
         dataFlow = 'Canvas viewport events -> Zustand store -> syncs AI & preview state';
@@ -251,7 +268,7 @@ export function buildLiveProjectArchitecture(
       path: '.env.example',
       purpose: 'Environment configuration template inferred from stitched repo dossiers',
       ownerRepo: 'repostitch/core',
-    }
+    },
   );
 
   if (envMap.size === 0) {
@@ -277,9 +294,15 @@ export function buildLiveProjectArchitecture(
     })),
     shippingSteps: [
       { title: '1. Install unified workspace dependencies', commandOrAction: 'npm install' },
-      { title: '2. Configure environment variables', commandOrAction: 'cp .env.example .env.local' },
+      {
+        title: '2. Configure environment variables',
+        commandOrAction: 'cp .env.example .env.local',
+      },
       { title: '3. Start local stitched dev server', commandOrAction: 'npm run dev' },
-      { title: '4. Build & deploy production bundle', commandOrAction: 'npm run build && npx vercel --prod' },
+      {
+        title: '4. Build & deploy production bundle',
+        commandOrAction: 'npm run build && npx vercel --prod',
+      },
     ],
   };
 }
@@ -287,7 +310,7 @@ export function buildLiveProjectArchitecture(
 export function buildLocalBlueprint(
   projectTitle: string,
   contexts: Array<Omit<RepoEnrichedContext, 'architectureLayer'> & { architectureLayer?: string }>,
-  brief?: ProductScreenBrief
+  brief?: ProductScreenBrief,
 ): ProductBlueprint {
   const normalized: RepoEnrichedContext[] = contexts.map((c) => ({
     ...c,
@@ -311,7 +334,10 @@ export function buildLocalBlueprint(
     else if (hasAI && hasMcp) productName = 'SwarmPilot Hub';
     else if (hasAI && hasDocs) productName = 'DocPilot Cloud';
     else if (hasAuth) productName = 'PulseOps Workspace';
-    else productName = normalized[0] ? `${normalized[0].slug.split('/')[1] || normalized[0].slug} Studio` : 'StitchForge App';
+    else
+      productName = normalized[0]
+        ? `${normalized[0].slug.split('/')[1] || normalized[0].slug} Studio`
+        : 'StitchForge App';
   }
 
   const tagline = brief?.productGoal?.trim()
@@ -385,12 +411,18 @@ export function buildLocalBlueprint(
       ],
     },
     dashboard: {
-      navItems: ['Overview', ...normalized.slice(0, 3).map((c) => c.slug.split('/').pop() || c.slug), 'Settings'],
+      navItems: [
+        'Overview',
+        ...normalized.slice(0, 3).map((c) => c.slug.split('/').pop() || c.slug),
+        'Settings',
+      ],
       kpis: [
         { label: 'Active Modules', value: String(normalized.length), delta: '+100% synced' },
         {
           label: 'Stitched Capabilities',
-          value: String(normalized.reduce((s, c) => s + Math.max(1, c.selectedComponents.length), 0)),
+          value: String(
+            normalized.reduce((s, c) => s + Math.max(1, c.selectedComponents.length), 0),
+          ),
           delta: 'Zero backend',
         },
         { label: 'Runtime Latency', value: '38ms', delta: 'Browser HMR' },
@@ -470,7 +502,7 @@ export function buildLocalBlueprint(
         overrideDarkTheme: false,
         fetchStatus: 'preset',
       })),
-      normalized
+      normalized,
     ),
   };
 }
@@ -480,7 +512,7 @@ function parseBlueprintJsonResponse(
   fallback: ProductBlueprint,
   localLiveArch: LiveProjectArchitecture,
   provider: 'gemini' | 'openrouter',
-  model: string
+  model: string,
 ): ProductBlueprint | null {
   try {
     const cleanedJson = rawText
@@ -560,7 +592,7 @@ function parseBlueprintJsonResponse(
  */
 function applyDeterministicBlueprintPatch(
   blueprint: ProductBlueprint,
-  contexts: RepoEnrichedContext[]
+  contexts: RepoEnrichedContext[],
 ): { candidate: ProductBlueprint; notes: string[] } {
   const improvements: string[] = [];
   const next: ProductBlueprint = {
@@ -588,9 +620,7 @@ function applyDeterministicBlueprintPatch(
   // 1. Ensure every stitched repo has a role mapping, Landing feature & Dashboard module
   for (let i = 0; i < contexts.length; i++) {
     const ctx = contexts[i];
-    const hasRole = next.repoRoleMap.some(
-      (r) => r.slug.toLowerCase() === ctx.slug.toLowerCase()
-    );
+    const hasRole = next.repoRoleMap.some((r) => r.slug.toLowerCase() === ctx.slug.toLowerCase());
     if (!hasRole) {
       const inferred = inferRepoRole(ctx, i);
       next.repoRoleMap.push({
@@ -602,7 +632,7 @@ function applyDeterministicBlueprintPatch(
     }
 
     const hasFeature = next.landing.features.some(
-      (f) => f.sourceRepo.toLowerCase() === ctx.slug.toLowerCase()
+      (f) => f.sourceRepo.toLowerCase() === ctx.slug.toLowerCase(),
     );
     if (!hasFeature && next.landing.features.length < 6) {
       const inferred = inferRepoRole(ctx, i);
@@ -611,11 +641,13 @@ function applyDeterministicBlueprintPatch(
         description: ctx.description || inferred.contribution,
         sourceRepo: ctx.slug,
       });
-      improvements.push(`Deterministic Guard: Added missing ${ctx.framework} capability feature for ${ctx.slug}`);
+      improvements.push(
+        `Deterministic Guard: Added missing ${ctx.framework} capability feature for ${ctx.slug}`,
+      );
     }
 
     const hasDashMod = next.dashboard.modules.some(
-      (m) => m.repoSlug.toLowerCase() === ctx.slug.toLowerCase()
+      (m) => m.repoSlug.toLowerCase() === ctx.slug.toLowerCase(),
     );
     if (!hasDashMod) {
       const inferred = inferRepoRole(ctx, i);
@@ -625,7 +657,9 @@ function applyDeterministicBlueprintPatch(
         summary: ctx.description || inferred.contribution,
         metric: `${ctx.selectedComponents.length || 1} active`,
       });
-      improvements.push(`Deterministic Guard: Wired missing ${ctx.architectureLayer} dashboard module for ${ctx.slug}`);
+      improvements.push(
+        `Deterministic Guard: Wired missing ${ctx.architectureLayer} dashboard module for ${ctx.slug}`,
+      );
     }
   }
 
@@ -648,7 +682,9 @@ function applyDeterministicBlueprintPatch(
   const placeholderRegex = /\b(lorem ipsum|dolor sit amet|placeholder text|todo:)\b/i;
   if (placeholderRegex.test(next.landing.heroSubheadline)) {
     next.landing.heroSubheadline = next.coreProblemSolved || next.tagline;
-    improvements.push('Deterministic Guard: Replaced placeholder hero copy with real repository value prop');
+    improvements.push(
+      'Deterministic Guard: Replaced placeholder hero copy with real repository value prop',
+    );
   }
   if (placeholderRegex.test(next.tagline)) {
     next.tagline = `Unified workspace combining ${contexts.map((c) => c.slug).join(' + ')}`;
@@ -660,7 +696,7 @@ function applyDeterministicBlueprintPatch(
           ...f,
           description: `Production capability powered by ${f.sourceRepo || 'stitched modules'}.`,
         }
-      : f
+      : f,
   );
 
   return {
@@ -708,7 +744,7 @@ export async function synthesizeProductBlueprint(params: {
     stage: SwarmStepEntry['stage'],
     agentName: string,
     status: SwarmStepEntry['status'],
-    summary: string
+    summary: string,
   ) => {
     const entry: SwarmStepEntry = {
       id: `swarm-${stage}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -734,7 +770,7 @@ export async function synthesizeProductBlueprint(params: {
         return {
           slug: repo.slug,
           description: extra.description || repo.description,
-          topics: extra.topics.length > 0 ? extra.topics : repo.topics ?? [],
+          topics: extra.topics.length > 0 ? extra.topics : (repo.topics ?? []),
           readmeExcerpt: extra.readmeExcerpt || repo.readmeSummary || '',
           selectedComponents,
           framework: repo.framework,
@@ -751,12 +787,12 @@ export async function synthesizeProductBlueprint(params: {
           architectureLayer: repo.architectureLayer,
         };
       }
-    })
+    }),
   );
 
   const combinedDossierSummary = buildCombinedArchitectureDossierSummary(
     repos,
-    externalContextUrls
+    externalContextUrls,
   );
   const fourZoneArchitecture = buildFourZoneArchitecture(repos, externalContextUrls);
 
@@ -765,8 +801,8 @@ export async function synthesizeProductBlueprint(params: {
     'Scout',
     'done',
     `Scanned ${contexts.length} repos + ${externalContextUrls.length} external specs (${Array.from(
-      new Set(contexts.map((c) => c.framework))
-    ).join(', ')})`
+      new Set(contexts.map((c) => c.framework)),
+    ).join(', ')})`,
   );
 
   // STAGE 2: ARCHITECT
@@ -775,7 +811,7 @@ export async function synthesizeProductBlueprint(params: {
     'architect',
     'Architect',
     'done',
-    `Locked 4-Zone Architecture + ${contract.name} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`
+    `Locked 4-Zone Architecture + ${contract.name} (${repos.map((r) => getOrBuildRepoDossier(r).routes.length).reduce((a, b) => a + b, 0)} routes, ${repos.map((r) => getOrBuildRepoDossier(r).schemas.length).reduce((a, b) => a + b, 0)} schemas)`,
   );
 
   // STAGE 3: INVENTOR
@@ -860,7 +896,7 @@ Return ONLY valid JSON matching this exact schema:
 
       initialMessages.push(
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: prompt }
+        { role: 'user', content: prompt },
       );
 
       const completion = await callLlmCompletion({
@@ -877,7 +913,7 @@ Return ONLY valid JSON matching this exact schema:
         draftBlueprint,
         localLiveArch,
         completion.provider,
-        completion.model
+        completion.model,
       );
       if (!parsed) {
         throw new Error('LLM returned invalid blueprint JSON');
@@ -901,7 +937,7 @@ Return ONLY valid JSON matching this exact schema:
             : draftBlueprint.synthesizedBy === 'gemini'
               ? 'Gemini 2.5 Flash'
               : 'Local Engine'
-        })`
+        })`,
   );
 
   // STAGE 4: BOUNDED RECURSIVE EVALUATION & REPAIR PASS
@@ -937,7 +973,7 @@ Return ONLY valid JSON matching this exact schema:
               fallbackSnapshot,
               localLiveArch,
               completion.provider,
-              completion.model
+              completion.model,
             );
             if (!repaired) return null;
             return {

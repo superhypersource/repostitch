@@ -5,11 +5,11 @@ import net from 'node:net';
 import path from 'node:path';
 import JSZip from 'jszip';
 import {
-  RepoStitchDb,
-  TEMPLATE_LIST,
   hashPasswordScrypt,
+  RepoStitchDb,
   signWebhookPayload,
   slugify,
+  TEMPLATE_LIST,
   uid,
   verifyPasswordScrypt,
 } from './db.mjs';
@@ -169,7 +169,7 @@ function parseAllowedOrigins(raw) {
     String(raw || '')
       .split(',')
       .map((item) => item.trim())
-      .filter((item) => item && item !== '*')
+      .filter((item) => item && item !== '*'),
   );
 }
 
@@ -197,7 +197,7 @@ async function resolveAuth(headers, db) {
     const cached = cache.get(token);
     if (cached) {
       apiKey = db.data.apiKeys.find(
-        (k) => !k.revoked && k.id === cached.id && k.tokenHash === cached.tokenHash
+        (k) => !k.revoked && k.id === cached.id && k.tokenHash === cached.tokenHash,
       );
       if (!apiKey) {
         cache.delete(token);
@@ -231,9 +231,14 @@ async function resolveAuth(headers, db) {
   if (!session) return null;
   const user = db.data.users.find((u) => u.id === session.userId);
   if (!user) return null;
-  const normalizedEmail = String(user.email || '').trim().toLowerCase();
+  const normalizedEmail = String(user.email || '')
+    .trim()
+    .toLowerCase();
   const member = db.data.members.find(
-    (m) => String(m.email || '').trim().toLowerCase() === normalizedEmail
+    (m) =>
+      String(m.email || '')
+        .trim()
+        .toLowerCase() === normalizedEmail,
   );
   if (!member || member.status !== 'active') return null;
   const roleScopes = ROLE_SCOPES[member.role];
@@ -413,7 +418,9 @@ function parseIpv6Groups(ip) {
 }
 
 export function isBlockedIp(rawIp) {
-  const ip = String(rawIp || '').trim().replace(/^\[|\]$/g, '');
+  const ip = String(rawIp || '')
+    .trim()
+    .replace(/^\[|\]$/g, '');
   const zoneIdx = ip.indexOf('%');
   const withoutZone = zoneIdx === -1 ? ip : ip.slice(0, zoneIdx);
   const family = net.isIP(withoutZone);
@@ -445,7 +452,14 @@ export function isBlockedIp(rawIp) {
     }
 
     // 64:ff9b::/96 NAT64 well-known prefix
-    if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+    if (
+      g[0] === 0x0064 &&
+      g[1] === 0xff9b &&
+      g[2] === 0 &&
+      g[3] === 0 &&
+      g[4] === 0 &&
+      g[5] === 0
+    ) {
       const embedded = [(g[6] >> 8) & 0xff, g[6] & 0xff, (g[7] >> 8) & 0xff, g[7] & 0xff];
       if (isBlockedIpv4Octets(embedded)) return true;
     }
@@ -494,7 +508,10 @@ export async function validateWebhookTarget(targetUrl, options = {}) {
     };
   }
 
-  const rawHost = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+  const rawHost = parsed.hostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '')
+    .toLowerCase();
   if (!rawHost) {
     return { ok: false, reason: 'Webhook URL must include a valid hostname.' };
   }
@@ -510,7 +527,10 @@ export async function validateWebhookTarget(targetUrl, options = {}) {
 
   if (net.isIP(rawHost) !== 0) {
     if (isBlockedIp(rawHost)) {
-      return { ok: false, reason: 'Webhook URL must not target private, loopback, or reserved IP ranges.' };
+      return {
+        ok: false,
+        reason: 'Webhook URL must not target private, loopback, or reserved IP ranges.',
+      };
     }
     return { ok: true, url: parsed, addresses: [rawHost] };
   }
@@ -625,7 +645,11 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
 /**
  * Pure request dispatcher for the RepoStitch HTTP API (/api/v1/*).
  */
-export async function dispatchApiRequest({ method, url, headers = {}, body = '' }, db, context = {}) {
+export async function dispatchApiRequest(
+  { method, url, headers = {}, body = '' },
+  db,
+  context = {},
+) {
   const parsedUrl = new URL(url, 'http://localhost');
   const pathname = parsedUrl.pathname.replace(/^\/api(?=\/v1)/, '');
   const upperMethod = String(method || 'GET').toUpperCase();
@@ -681,7 +705,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   // Public contact endpoint
   if (upperMethod === 'POST' && pathname === '/v1/contact') {
     const name = String(jsonBody.name || '').trim();
-    const email = String(jsonBody.email || '').trim().toLowerCase();
+    const email = String(jsonBody.email || '')
+      .trim()
+      .toLowerCase();
     const message = String(jsonBody.message || '').trim();
     if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !message) {
       return apiError(422, 'validation_error', 'Name, valid email, and message are required.');
@@ -710,7 +736,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   // Auth endpoints
   if (upperMethod === 'POST' && pathname === '/v1/auth/signup') {
     const name = String(jsonBody.name || '').trim();
-    const email = String(jsonBody.email || '').trim().toLowerCase();
+    const email = String(jsonBody.email || '')
+      .trim()
+      .toLowerCase();
     const password = String(jsonBody.password || '');
     if (!name) return apiError(422, 'validation_error', 'Please enter your name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -719,7 +747,14 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     if (password.length < 8) {
       return apiError(422, 'validation_error', 'Password must be at least 8 characters.');
     }
-    if (db.data.users.some((u) => String(u.email || '').trim().toLowerCase() === email)) {
+    if (
+      db.data.users.some(
+        (u) =>
+          String(u.email || '')
+            .trim()
+            .toLowerCase() === email,
+      )
+    ) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
     const isBootstrap =
@@ -728,19 +763,28 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       ? null
       : db.data.members.find(
           (m) =>
-            String(m.email || '').trim().toLowerCase() === email && m.status === 'invited'
+            String(m.email || '')
+              .trim()
+              .toLowerCase() === email && m.status === 'invited',
         );
 
     if (!isBootstrap && !invitation) {
       return apiError(
         403,
         'invite_required',
-        'An active workspace invitation is required to sign up.'
+        'An active workspace invitation is required to sign up.',
       );
     }
 
     const passwordHash = await hashPasswordScrypt(password);
-    if (db.data.users.some((u) => String(u.email || '').trim().toLowerCase() === email)) {
+    if (
+      db.data.users.some(
+        (u) =>
+          String(u.email || '')
+            .trim()
+            .toLowerCase() === email,
+      )
+    ) {
       return apiError(409, 'conflict', 'An account with this email already exists.');
     }
 
@@ -784,14 +828,24 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   }
 
   if (upperMethod === 'POST' && pathname === '/v1/auth/login') {
-    const email = String(jsonBody.email || '').trim().toLowerCase();
+    const email = String(jsonBody.email || '')
+      .trim()
+      .toLowerCase();
     const password = String(jsonBody.password || '');
-    const user = db.data.users.find((u) => String(u.email || '').trim().toLowerCase() === email);
+    const user = db.data.users.find(
+      (u) =>
+        String(u.email || '')
+          .trim()
+          .toLowerCase() === email,
+    );
     if (!user || !(await verifyPasswordScrypt(password, user.passwordHash))) {
       return apiError(401, 'invalid_credentials', 'Invalid email or password.');
     }
     const member = db.data.members.find(
-      (m) => String(m.email || '').trim().toLowerCase() === email
+      (m) =>
+        String(m.email || '')
+          .trim()
+          .toLowerCase() === email,
     );
     if (!member || member.status !== 'active') {
       return apiError(403, 'account_suspended', 'This workspace membership is not active.');
@@ -931,9 +985,10 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const projectId = decoded.value;
     const project = db.data.projects.find((p) => p.id === projectId || p.slug === projectId);
     if (!project) return apiError(404, 'not_found', 'Project not found.');
-    const repos = Array.isArray(jsonBody.repos) && jsonBody.repos.length > 0
-      ? jsonBody.repos.map(String)
-      : project.repoSlugs || ['shadcn/ui'];
+    const repos =
+      Array.isArray(jsonBody.repos) && jsonBody.repos.length > 0
+        ? jsonBody.repos.map(String)
+        : project.repoSlugs || ['shadcn/ui'];
     const preset = String(jsonBody.preset || project.presetId || 'framer');
     const build = {
       id: uid('bld'),
@@ -1037,9 +1092,13 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
   if (upperMethod === 'POST' && pathname === '/v1/org/members') {
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
-    const email = String(jsonBody.email || '').trim().toLowerCase();
+    const email = String(jsonBody.email || '')
+      .trim()
+      .toLowerCase();
     const name = String(jsonBody.name || email.split('@')[0]).trim();
-    const role = ['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role) ? jsonBody.role : 'member';
+    const role = ['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role)
+      ? jsonBody.role
+      : 'member';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return apiError(422, 'validation_error', 'Enter a valid email address.');
     }
@@ -1056,7 +1115,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       lastActiveAt: new Date().toISOString(),
     };
     db.data.members.push(member);
-    db.appendAudit({ actor: auth.actor, action: 'member.invited', target: email, severity: 'info' });
+    db.appendAudit({
+      actor: auth.actor,
+      action: 'member.invited',
+      target: email,
+      severity: 'info',
+    });
     return apiJson(201, { data: member });
   }
 
@@ -1089,7 +1153,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       const idx = db.data.members.findIndex((m) => m.id === decoded.value);
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
       const [removed] = db.data.members.splice(idx, 1);
-      db.appendAudit({ actor: auth.actor, action: 'member.removed', target: removed.email, severity: 'warning' });
+      db.appendAudit({
+        actor: auth.actor,
+        action: 'member.removed',
+        target: removed.email,
+        severity: 'warning',
+      });
       return apiJson(200, { deleted: true, id: removed.id });
     }
   }
@@ -1107,9 +1176,10 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
     const name = String(jsonBody.name || '').trim();
-    const scopes = Array.isArray(jsonBody.scopes) && jsonBody.scopes.length > 0
-      ? jsonBody.scopes.map(String)
-      : ['projects:read', 'stitch:run'];
+    const scopes =
+      Array.isArray(jsonBody.scopes) && jsonBody.scopes.length > 0
+        ? jsonBody.scopes.map(String)
+        : ['projects:read', 'stitch:run'];
     if (!name) return apiError(422, 'validation_error', 'Key name is required.');
     const rawToken = `rsk_live_${crypto.randomBytes(18).toString('hex')}`;
     const record = {
@@ -1137,7 +1207,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const key = db.data.apiKeys.find((k) => k.id === decoded.value);
     if (!key) return apiError(404, 'not_found', 'API key not found.');
     key.revoked = true;
-    db.appendAudit({ actor: auth.actor, action: 'apikey.revoked', target: key.name, severity: 'warning' });
+    db.appendAudit({
+      actor: auth.actor,
+      action: 'apikey.revoked',
+      target: key.name,
+      severity: 'warning',
+    });
     return apiJson(200, { revoked: true, id: key.id });
   }
 
@@ -1166,9 +1241,10 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const denied = requireScope(auth, 'org:write');
     if (denied) return denied;
     const targetUrl = String(jsonBody.url || '').trim();
-    const events = Array.isArray(jsonBody.events) && jsonBody.events.length > 0
-      ? jsonBody.events.map(String)
-      : ['build.ready', 'build.failed'];
+    const events =
+      Array.isArray(jsonBody.events) && jsonBody.events.length > 0
+        ? jsonBody.events.map(String)
+        : ['build.ready', 'build.failed'];
     const dryRun = Boolean(jsonBody.dryRun);
     const validation = await validateWebhookTarget(targetUrl, { allowUnresolved: dryRun });
     if (!validation.ok) {
@@ -1186,7 +1262,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       lastSignature: null,
     };
     db.data.webhooks.push(hook);
-    db.appendAudit({ actor: auth.actor, action: 'webhook.created', target: targetUrl, severity: 'warning' });
+    db.appendAudit({
+      actor: auth.actor,
+      action: 'webhook.created',
+      target: targetUrl,
+      severity: 'warning',
+    });
     return apiJson(201, { data: hook });
   }
 
@@ -1210,7 +1291,7 @@ export function createRequestListener(options = {}) {
     parseAllowedOrigins(
       options.allowedOrigins !== undefined
         ? options.allowedOrigins
-        : process.env.REPOSTITCH_ALLOWED_ORIGINS
+        : process.env.REPOSTITCH_ALLOWED_ORIGINS,
     );
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
   const isDraining = typeof options.isDraining === 'function' ? options.isDraining : () => false;
@@ -1241,7 +1322,7 @@ export function createRequestListener(options = {}) {
           const payloadTooLarge = apiError(
             413,
             'payload_too_large',
-            `Request body exceeds the ${maxBodyBytes}-byte limit.`
+            `Request body exceeds the ${maxBodyBytes}-byte limit.`,
           );
           res.writeHead(payloadTooLarge.status, {
             ...payloadTooLarge.headers,
@@ -1255,7 +1336,7 @@ export function createRequestListener(options = {}) {
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
           db,
-          { isDraining }
+          { isDraining },
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);
@@ -1293,7 +1374,11 @@ export function createRequestListener(options = {}) {
         return;
       }
 
-      const notFound = apiError(404, 'not_found', 'Static bundle not built; run npm run build or use Vite dev server.');
+      const notFound = apiError(
+        404,
+        'not_found',
+        'Static bundle not built; run npm run build or use Vite dev server.',
+      );
       res.writeHead(notFound.status, notFound.headers);
       res.end(notFound.body);
     } catch (err) {

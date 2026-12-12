@@ -29,7 +29,7 @@ describe('fetchWithResilience', () => {
         sleep: async (ms) => {
           delays.push(ms);
         },
-      }
+      },
     );
 
     expect(res.status).toBe(200);
@@ -44,7 +44,7 @@ describe('fetchWithResilience', () => {
       const res = await fetchWithResilience(
         'https://api.github.com/repos/acme/missing',
         { method: 'GET' },
-        { fetchImpl: mockFetch, maxRetries: 3, sleep: async () => {} }
+        { fetchImpl: mockFetch, maxRetries: 3, sleep: async () => {} },
       );
 
       expect(res.status).toBe(status);
@@ -57,7 +57,7 @@ describe('fetchWithResilience', () => {
     const res = await fetchWithResilience(
       'https://api.github.com/user/repos',
       { method: 'POST', body: '{}' },
-      { fetchImpl: postFetch, sleep: async () => {} }
+      { fetchImpl: postFetch, sleep: async () => {} },
     );
     expect(res.status).toBe(503);
     expect(postFetch).toHaveBeenCalledTimes(1);
@@ -72,7 +72,7 @@ describe('fetchWithResilience', () => {
     const llmRes = await fetchWithResilience(
       'https://openrouter.ai/api/v1/chat/completions',
       { method: 'POST', body: '{}' },
-      { fetchImpl: llmFetch, retryNonIdempotent: true, sleep: async () => {} }
+      { fetchImpl: llmFetch, retryNonIdempotent: true, sleep: async () => {} },
     );
     expect(llmRes.status).toBe(200);
     expect(llmAttempts).toBe(2);
@@ -104,7 +104,7 @@ describe('fetchWithResilience', () => {
         sleep: async (ms) => {
           delays.push(ms);
         },
-      }
+      },
     );
     expect(okRes.status).toBe(200);
     expect(delays).toEqual([1000]);
@@ -123,8 +123,8 @@ describe('fetchWithResilience', () => {
       fetchWithResilience(
         'https://api.github.com/stalled',
         {},
-        { fetchImpl: stalledFetch, timeoutMs: 40, maxRetries: 2 }
-      )
+        { fetchImpl: stalledFetch, timeoutMs: 40, maxRetries: 2 },
+      ),
     ).rejects.toThrow();
 
     // Caller AbortSignal cancellation
@@ -134,8 +134,8 @@ describe('fetchWithResilience', () => {
       fetchWithResilience(
         'https://api.github.com/cancelled',
         { signal: controller.signal },
-        { fetchImpl: stalledFetch, timeoutMs: 5000 }
-      )
+        { fetchImpl: stalledFetch, timeoutMs: 5000 },
+      ),
     ).rejects.toThrow();
   });
 });

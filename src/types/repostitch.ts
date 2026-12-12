@@ -375,10 +375,4 @@ export type PreviewMode = 'stitch' | 'webcontainer';
 export type SurfaceMode = 'landing' | 'dashboard' | 'mobile' | 'onboarding' | 'pricing';
 export type PreviewDevice = 'desktop' | 'tablet' | 'mobile';
 export type RepoLibraryTab = 'public' | 'private' | 'trending';
-export type WebContainerPhase =
-  | 'idle'
-  | 'booting'
-  | 'installing'
-  | 'stitching'
-  | 'ready'
-  | 'error';
+export type WebContainerPhase = 'idle' | 'booting' | 'installing' | 'stitching' | 'ready' | 'error';

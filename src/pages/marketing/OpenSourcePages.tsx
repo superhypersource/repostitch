@@ -1,20 +1,52 @@
 import { Link } from 'react-router';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { CtaSection, PageHero, StatGrid } from '../../components/marketing/Marketing';
-import { Badge, Body, Card, Container, Mono, SectionHeader, Title } from '../../design-system';
 import { Icon } from '../../components/ui/Icon';
+import { Badge, Body, Card, Container, Mono, SectionHeader, Title } from '../../design-system';
 
 const REPOS = [
-  { name: 'repostitch/repostitch', desc: 'The web app, stitch canvas and browser runtime.', lang: 'TypeScript', stars: '8.4k' },
-  { name: 'repostitch/design-system', desc: 'Tokens, primitives and the living style guide.', lang: 'TypeScript', stars: '1.9k' },
-  { name: 'repostitch/cli', desc: 'Deterministic stitching and export for CI.', lang: 'TypeScript', stars: '640' },
-  { name: 'repostitch/templates', desc: 'Community template manifests.', lang: 'JSON', stars: '410' },
+  {
+    name: 'repostitch/repostitch',
+    desc: 'The web app, stitch canvas and browser runtime.',
+    lang: 'TypeScript',
+    stars: '8.4k',
+  },
+  {
+    name: 'repostitch/design-system',
+    desc: 'Tokens, primitives and the living style guide.',
+    lang: 'TypeScript',
+    stars: '1.9k',
+  },
+  {
+    name: 'repostitch/cli',
+    desc: 'Deterministic stitching and export for CI.',
+    lang: 'TypeScript',
+    stars: '640',
+  },
+  {
+    name: 'repostitch/templates',
+    desc: 'Community template manifests.',
+    lang: 'JSON',
+    stars: '410',
+  },
 ];
 
 const GOOD_FIRST = [
-  { title: 'Add a template manifest', body: 'Pick a repo pair, add a manifest, and test the stitch.', label: 'good first issue' },
-  { title: 'Improve an empty state', body: 'Docs, templates and settings all have copy to sharpen.', label: 'good first issue' },
-  { title: 'Write an a11y test', body: 'Add a keyboard or screen-reader check for a primitive.', label: 'accessibility' },
+  {
+    title: 'Add a template manifest',
+    body: 'Pick a repo pair, add a manifest, and test the stitch.',
+    label: 'good first issue',
+  },
+  {
+    title: 'Improve an empty state',
+    body: 'Docs, templates and settings all have copy to sharpen.',
+    label: 'good first issue',
+  },
+  {
+    title: 'Write an a11y test',
+    body: 'Add a keyboard or screen-reader check for a primitive.',
+    label: 'accessibility',
+  },
   { title: 'Fix a docs typo', body: 'Small, valuable, and merged quickly.', label: 'docs' },
 ];
 
@@ -46,12 +78,14 @@ export function OpenSourcePage() {
       />
 
       <Container className="pb-12">
-        <StatGrid stats={[
-          { value: '100%', label: 'core under MIT' },
-          { value: '4', label: 'public repositories' },
-          { value: 'weekly', label: 'issue triage' },
-          { value: 'DCO', label: 'contribution sign-off' },
-        ]} />
+        <StatGrid
+          stats={[
+            { value: '100%', label: 'core under MIT' },
+            { value: '4', label: 'public repositories' },
+            { value: 'weekly', label: 'issue triage' },
+            { value: 'DCO', label: 'contribution sign-off' },
+          ]}
+        />
       </Container>
 
       <Container className="pb-16">
@@ -80,9 +114,21 @@ export function OpenSourcePage() {
         />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
           {[
-            { icon: 'scale', title: 'MIT core', body: 'No contributor license assignment beyond DCO. Forks are welcome and expected.' },
-            { icon: 'users', title: 'Maintainers', body: 'Two co-maintainers per package. Anyone with sustained, high-quality reviews can be nominated.' },
-            { icon: 'list', title: 'Public roadmap', body: 'Priorities live in the repo. We publish the reasoning when we say no.' },
+            {
+              icon: 'scale',
+              title: 'MIT core',
+              body: 'No contributor license assignment beyond DCO. Forks are welcome and expected.',
+            },
+            {
+              icon: 'users',
+              title: 'Maintainers',
+              body: 'Two co-maintainers per package. Anyone with sustained, high-quality reviews can be nominated.',
+            },
+            {
+              icon: 'list',
+              title: 'Public roadmap',
+              body: 'Priorities live in the repo. We publish the reasoning when we say no.',
+            },
           ].map((c) => (
             <Card key={c.title} variant="minimal" padding="lg" className="flex flex-col gap-2">
               <span className="w-9 h-9 rounded bg-primary/10 border border-primary/30 text-primary flex items-center justify-center">
@@ -102,7 +148,9 @@ export function OpenSourcePage() {
             <Card key={g.title} variant="action" padding="lg" className="framer-card-hover gap-2">
               <div className="flex items-center justify-between gap-2">
                 <Title className="text-title-md text-on-surface">{g.title}</Title>
-                <Badge variant="soft" tone="secondary" className="shrink-0">{g.label}</Badge>
+                <Badge variant="soft" tone="secondary" className="shrink-0">
+                  {g.label}
+                </Badge>
               </div>
               <Body className="text-body-md">{g.body}</Body>
             </Card>
@@ -128,7 +176,11 @@ export function ContributingPage() {
         eyebrow="Contributing"
         title="A small, explicit path from issue to merge."
         description="No hidden process. Clone, branch, test, sign off, open a PR. Maintainers review within two business days."
-        actions={<Badge variant="soft" tone="secondary">Good first issues available</Badge>}
+        actions={
+          <Badge variant="soft" tone="secondary">
+            Good first issues available
+          </Badge>
+        }
       />
 
       <Container className="pb-16 max-w-4xl">
@@ -136,7 +188,7 @@ export function ContributingPage() {
           <section className="flex flex-col gap-3">
             <SectionHeader eyebrow="Setup" title="1. Run it locally." />
             <pre className="rounded-md border border-outline bg-background/80 p-4 overflow-x-auto font-mono text-[12px] text-on-surface-muted leading-relaxed">
-{`git clone https://github.com/repostitch/repostitch.git
+              {`git clone https://github.com/repostitch/repostitch.git
 cd repostitch
 npm install
 npm run dev        # http://localhost:5173
@@ -144,8 +196,9 @@ npx tsc -b         # typecheck
 npm run build      # production build`}
             </pre>
             <Body>
-              WebContainers need cross-origin isolation. The dev server sets COOP/COEP automatically; if you run
-              behind a proxy, mirror the headers from <Mono className="text-[11px]">nginx.conf</Mono>.
+              WebContainers need cross-origin isolation. The dev server sets COOP/COEP
+              automatically; if you run behind a proxy, mirror the headers from{' '}
+              <Mono className="text-[11px]">nginx.conf</Mono>.
             </Body>
           </section>
 
@@ -159,7 +212,10 @@ npm run build      # production build`}
                 'Add or update tests. UI changes include a keyboard check.',
                 'Run typecheck, build and tests before opening the PR.',
               ].map((step, i) => (
-                <li key={step} className="flex items-start gap-2 text-body-md text-on-surface-muted">
+                <li
+                  key={step}
+                  className="flex items-start gap-2 text-body-md text-on-surface-muted"
+                >
                   <span className="w-5 h-5 rounded-full border border-outline-strong text-[11px] font-mono flex items-center justify-center shrink-0 mt-0.5">
                     {i + 1}
                   </span>
@@ -172,7 +228,7 @@ npm run build      # production build`}
           <section className="flex flex-col gap-3">
             <SectionHeader eyebrow="Commit" title="3. Conventional commits + DCO." />
             <pre className="rounded-md border border-outline bg-background/80 p-4 overflow-x-auto font-mono text-[12px] text-on-surface-muted leading-relaxed">
-{`feat(canvas): add keyboard branch switcher
+              {`feat(canvas): add keyboard branch switcher
 fix(a11y): restore focus after dialog close
 docs(self-host): clarify COOP/COEP headers
 
@@ -180,8 +236,8 @@ Signed-off-by: Your Name <you@example.com>`}
             </pre>
             <Body>
               Add a <Mono className="text-[11px]">Signed-off-by</Mono> trailer (use{' '}
-              <Mono className="text-[11px]">git commit -s</Mono>). We use the Developer Certificate of Origin instead
-              of a CLA.
+              <Mono className="text-[11px]">git commit -s</Mono>). We use the Developer Certificate
+              of Origin instead of a CLA.
             </Body>
           </section>
 
@@ -210,19 +266,36 @@ Signed-off-by: Your Name <you@example.com>`}
             <Card variant="minimal" padding="lg" className="flex flex-col gap-2">
               <Title className="text-title-md text-on-surface">Code of Conduct</Title>
               <Body className="text-body-md">
-                We follow the Contributor Covenant. Be direct about code, kind about people. Harassment is not
-                tolerated and reports go to <span className="text-on-surface font-mono text-[11px]">conduct@repostitch.dev</span>.
+                We follow the Contributor Covenant. Be direct about code, kind about people.
+                Harassment is not tolerated and reports go to{' '}
+                <span className="text-on-surface font-mono text-[11px]">
+                  conduct@repostitch.dev
+                </span>
+                .
               </Body>
-              <Link to="/open-source" className="font-label text-label-md text-secondary hover:underline">Community guidelines →</Link>
+              <Link
+                to="/open-source"
+                className="font-label text-label-md text-secondary hover:underline"
+              >
+                Community guidelines →
+              </Link>
             </Card>
             <Card variant="minimal" padding="lg" className="flex flex-col gap-2">
               <Title className="text-title-md text-on-surface">Security reports</Title>
               <Body className="text-body-md">
                 Never open a public issue for a vulnerability. Email
-                <span className="text-on-surface font-mono text-[11px]"> security@repostitch.dev</span> and give us a
-                reasonable window.
+                <span className="text-on-surface font-mono text-[11px]">
+                  {' '}
+                  security@repostitch.dev
+                </span>{' '}
+                and give us a reasonable window.
               </Body>
-              <Link to="/security" className="font-label text-label-md text-secondary hover:underline">Disclosure policy →</Link>
+              <Link
+                to="/security"
+                className="font-label text-label-md text-secondary hover:underline"
+              >
+                Disclosure policy →
+              </Link>
             </Card>
           </section>
         </div>
