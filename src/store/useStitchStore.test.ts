@@ -66,6 +66,9 @@ vi.mock('../services/generativeUiEngine', async (importOriginal) => {
 });
 
 const { useStitchStore } = await import('../store/useStitchStore');
+const { decodeWorkspaceSnapshot, loadLocalWorkspaceSnapshot } = await import(
+  '../services/shareState'
+);
 const githubModule = await import('../services/github');
 
 function delay(ms: number): Promise<void> {
@@ -421,6 +424,188 @@ describe('useStitchStore lazy initialization', () => {
     } finally {
       vi.doUnmock('../services/generativeUiEngine');
       vi.doUnmock('../services/productSynthesizer');
+    }
+  });
+});
+
+describe('useStitchStore snapshot generation parity', () => {
+  it('produces identical v1 WorkspaceShareSnapshot payloads for local persistence and shareable URLs', () => {
+    memory.clear();
+    const baseState = useStitchStore.getState();
+    const templateRepo = baseState.workspaceRepos[0];
+    expect(templateRepo).toBeDefined();
+
+    const fourteenRepos = Array.from({ length: 14 }, (_, idx) => ({
+      ...templateRepo,
+      id: `repo-snap-${idx}`,
+      slug: `org/repo-${idx}`,
+      repo: `repo-${idx}`,
+      owner: 'org',
+    }));
+
+    const externalContextUrls = [
+      {
+        url: 'https://example.com/docs',
+        hostname: 'example.com',
+        kind: 'docs' as const,
+        note: 'Reference architecture docs',
+      },
+    ];
+
+    useStitchStore.setState({
+      workspaceRepos: fourteenRepos,
+      externalContextUrls,
+      designPresetId: 'obsidian',
+      surfaceMode: 'pricing',
+    });
+
+    // setProjectTitle triggers persistWorkspaceState -> saveLocalWorkspaceSnapshot
+    useStitchStore.getState().setProjectTitle('Parity Check Workspace');
+
+    const persisted = loadLocalWorkspaceSnapshot();
+    const shareUrl = useStitchStore.getState().buildShareableUrl();
+    const hash = shareUrl.slice(shareUrl.indexOf('#s='));
+    const decoded = decodeWorkspaceSnapshot(hash);
+
+    expect(persisted).not.toBeNull();
+    expect(decoded).not.toBeNull();
+    expect(decoded).toEqual(persisted);
+    expect(decoded?.v).toBe(1);
+    expect(decoded?.projectTitle).toBe('Parity Check Workspace');
+    expect(decoded?.repoSlugs).toHaveLength(12);
+    expect(decoded?.repoSlugs).toEqual(fourteenRepos.slice(0, 12).map((r) => r.slug));
+    expect(decoded?.externalContextUrls).toEqual(externalContextUrls);
+    expect(decoded?.designPresetId).toBe('obsidian');
+    expect(decoded?.surfaceMode).toBe('pricing');
+    expect(decoded?.productBrief).toEqual(useStitchStore.getState().productBrief);
+  });
+});
+
+describe('useStitchStore active repository selection', () => {
+  it('passes connected repos (or falls back to all workspaceRepos) across stitch, invent, generate, and refine actions', async () => {
+    vi.resetModules();
+
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+    const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
+      '../services/productSynthesizer'
+    );
+
+    const synthesizeProductBlueprintSpy = vi.fn(async (input: { repos: Array<{ id: string }> }) => ({
+      ...actualSynth.buildLocalBlueprint('Test', []),
+      productName: `Invented (${input.repos.length})`,
+    }));
+    const generateStitchHtmlSpy = vi.fn(async () => ({
+      html: '<html><body>generated</body></html>',
+      source: 'local' as const,
+    }));
+    const refineStitchHtmlSpy = vi.fn(async () => ({
+      html: '<html><body>refined</body></html>',
+      source: 'local' as const,
+    }));
+    const stitchAndRunInWebContainerSpy = vi.fn(async () => {});
+
+    vi.doMock('../services/productSynthesizer', () => ({
+      ...actualSynth,
+      synthesizeProductBlueprint: synthesizeProductBlueprintSpy,
+    }));
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      generateStitchHtml: generateStitchHtmlSpy,
+      refineStitchHtml: refineStitchHtmlSpy,
+    }));
+    vi.doMock('../services/webcontainer', () => ({
+      stitchAndRunInWebContainer: stitchAndRunInWebContainerSpy,
+      bootWebContainer: vi.fn(async () => {}),
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const allRepos = isolatedStore.getState().workspaceRepos;
+      expect(allRepos.length).toBeGreaterThanOrEqual(2);
+      const onlyConnectedRepo = allRepos[1];
+
+      // Subset connected: only the connected repo should be passed
+      isolatedStore.setState({
+        connections: [
+          {
+            id: `edge-${onlyConnectedRepo.id}-to-master`,
+            source: onlyConnectedRepo.id,
+            target: 'stitched-frontend',
+            accent: onlyConnectedRepo.accent,
+          },
+        ],
+      });
+
+      await isolatedStore.getState().inventProduct();
+      expect(synthesizeProductBlueprintSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
+        })
+      );
+
+      await isolatedStore.getState().generateDesign('dashboard');
+      expect(generateStitchHtmlSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
+        })
+      );
+
+      await isolatedStore.getState().refineDesign('Make header bolder');
+      expect(refineStitchHtmlSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
+        })
+      );
+
+      isolatedStore.getState().runStitch();
+      await vi.waitFor(() => {
+        expect(stitchAndRunInWebContainerSpy).toHaveBeenCalledTimes(1);
+      });
+      expect(stitchAndRunInWebContainerSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
+        })
+      );
+
+      // No connections: should fall back to all workspaceRepos
+      isolatedStore.setState({ connections: [] });
+
+      await isolatedStore.getState().inventProduct();
+      expect(synthesizeProductBlueprintSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: allRepos,
+        })
+      );
+
+      await isolatedStore.getState().generateDesign('dashboard');
+      expect(generateStitchHtmlSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: allRepos,
+        })
+      );
+
+      await isolatedStore.getState().refineDesign('Tighten spacing');
+      expect(refineStitchHtmlSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: allRepos,
+        })
+      );
+
+      isolatedStore.getState().runStitch();
+      await vi.waitFor(() => {
+        expect(stitchAndRunInWebContainerSpy).toHaveBeenCalledTimes(2);
+      });
+      expect(stitchAndRunInWebContainerSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          repos: allRepos,
+        })
+      );
+    } finally {
+      vi.doUnmock('../services/productSynthesizer');
+      vi.doUnmock('../services/generativeUiEngine');
+      vi.doUnmock('../services/webcontainer');
     }
   });
 });

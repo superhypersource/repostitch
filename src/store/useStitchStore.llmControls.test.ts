@@ -73,6 +73,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function buildValidMockHtml(): string {
+  const repoSlugs = useStitchStore
+    .getState()
+    .workspaceRepos.map((r) => r.slug)
+    .join(', ');
+  return `<!DOCTYPE html><html><head><title>TokenCapApp Workspace</title><style>body{margin:0;font-family:system-ui;background:#09090b;color:#f4f4f5;}</style></head><body><main><h1>TokenCapApp Workspace</h1><p>Interactive multi-repo workspace combining ${repoSlugs} into one live interface.</p><button type="button" id="run-btn">Run Workflow</button></main><script>document.getElementById("run-btn")?.addEventListener("click", () => {});</script></body></html>`;
+}
+
 describe('useStitchStore LLM budgets, cancellation, history caps, and quota checks', () => {
   it('caps htmlVersions per surface at 20 and preserves a valid activeHtmlVersionIndex across >20 calls', async () => {
     expect(MAX_HTML_VERSIONS_PER_SURFACE).toBe(20);
@@ -176,8 +184,7 @@ describe('useStitchStore LLM budgets, cancellation, history caps, and quota chec
               choices: [
                 {
                   message: {
-                    content:
-                      '<!DOCTYPE html><html><head><title>Test</title></head><body><main>Hello</main></body></html>',
+                    content: buildValidMockHtml(),
                   },
                 },
               ],
@@ -273,7 +280,7 @@ describe('useStitchStore LLM budgets, cancellation, history caps, and quota chec
         const content =
           openRouterCalls === 1
             ? JSON.stringify({ productName: 'TokenCapApp', tagline: 'Test' })
-            : '<!DOCTYPE html><html><head><title>Cap</title></head><body><main>Hi</main></body></html>';
+            : buildValidMockHtml();
         return Promise.resolve(
           new Response(
             JSON.stringify({

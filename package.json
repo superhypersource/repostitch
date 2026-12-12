@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "vite",
     "server": "node server/index.mjs",
+    "mcp": "node ./bin/repostitch-mcp.mjs",
     "build": "tsc -b && vite build && npm run verify:bundle",
     "verify:bundle": "node scripts/verify-entry-bundle.mjs",
     "preview": "vite preview",

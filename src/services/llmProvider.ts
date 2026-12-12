@@ -49,9 +49,15 @@ export interface LlmTokenUsage {
   totalTokens: number;
 }
 
+export interface LlmMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
 export interface LlmCompletionParams {
   config: LlmConfig;
-  prompt: string;
+  prompt?: string;
+  messages?: LlmMessage[];
   systemPrompt?: string;
   jsonMode?: boolean;
   temperature?: number;
@@ -244,12 +250,42 @@ export function formatProviderModelBadge(
   return provider === 'openrouter' ? `OpenRouter · ${shortModel}` : `Gemini · ${shortModel}`;
 }
 
+function buildNormalizedMessages(params: {
+  prompt?: string;
+  messages?: LlmMessage[];
+  systemPrompt?: string;
+}): LlmMessage[] {
+  const result: LlmMessage[] = [];
+  const hasLeadingSystem =
+    Array.isArray(params.messages) &&
+    params.messages.some((m) => m.role === 'system' && m.content.trim().length > 0);
+
+  if (params.systemPrompt?.trim() && !hasLeadingSystem) {
+    result.push({ role: 'system', content: params.systemPrompt.trim() });
+  }
+
+  if (Array.isArray(params.messages)) {
+    for (const msg of params.messages) {
+      if (msg.content && msg.content.trim().length > 0) {
+        result.push({ role: msg.role, content: msg.content });
+      }
+    }
+  }
+
+  if (params.prompt?.trim()) {
+    result.push({ role: 'user', content: params.prompt });
+  }
+
+  return result;
+}
+
 export async function callLlmCompletion(
   params: LlmCompletionParams
 ): Promise<LlmCompletionResult> {
   const {
     config,
     prompt,
+    messages: inputMessages,
     systemPrompt,
     jsonMode = false,
     temperature = 0.7,
@@ -260,6 +296,15 @@ export async function callLlmCompletion(
 
   if (signal?.aborted) {
     throw createAbortError(signal);
+  }
+
+  const normalizedMessages = buildNormalizedMessages({
+    prompt,
+    messages: inputMessages,
+    systemPrompt,
+  });
+  if (normalizedMessages.length === 0) {
+    throw new Error('LLM completion requires either a prompt or non-empty messages');
   }
 
   const effectiveTimeoutMs = resolvePositiveInt(timeoutMs, DEFAULT_LLM_TIMEOUT_MS);
@@ -276,15 +321,9 @@ export async function callLlmCompletion(
         ? window.location.origin
         : 'https://repostitch.vercel.app';
 
-    const messages: Array<{ role: 'system' | 'user'; content: string }> = [];
-    if (systemPrompt) {
-      messages.push({ role: 'system', content: systemPrompt });
-    }
-    messages.push({ role: 'user', content: prompt });
-
     const bodyPayload: Record<string, unknown> = {
       model,
-      messages,
+      messages: normalizedMessages,
       temperature,
       max_tokens: effectiveMaxTokens,
     };
@@ -313,9 +352,9 @@ export async function callLlmCompletion(
       if (signal?.aborted) {
         throw createAbortError(signal);
       }
-      const retryPayload = {
+      const retryPayload: Record<string, unknown> = {
         model,
-        messages,
+        messages: normalizedMessages,
         temperature,
         max_tokens: effectiveMaxTokens,
       };
@@ -377,7 +416,13 @@ export async function callLlmCompletion(
     throw new Error('Gemini API key not configured');
   }
 
-  const combinedPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
+  const systemParts = normalizedMessages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content.trim())
+    .filter(Boolean);
+  const combinedSystem = systemParts.join('\n\n');
+  const conversationMessages = normalizedMessages.filter((m) => m.role !== 'system');
+
   const geminiCandidates: Array<{ apiVersion: 'v1beta' | 'v1'; model: string }> = [
     { apiVersion: 'v1beta', model: DEFAULT_GEMINI_MODEL },
     { apiVersion: 'v1beta', model: 'gemini-2.0-flash' },
@@ -401,6 +446,30 @@ export async function callLlmCompletion(
       generationConfig.responseMimeType = 'application/json';
     }
 
+    const contents =
+      conversationMessages.length > 0
+        ? conversationMessages.map((msg, idx) => {
+            const text =
+              idx === 0 && candidate.apiVersion === 'v1' && combinedSystem
+                ? `${combinedSystem}\n\n${msg.content}`
+                : msg.content;
+            return {
+              role: msg.role === 'assistant' ? 'model' : 'user',
+              parts: [{ text }],
+            };
+          })
+        : [{ role: 'user', parts: [{ text: combinedSystem }] }];
+
+    const requestBody: Record<string, unknown> = {
+      contents,
+      generationConfig,
+    };
+    if (combinedSystem && candidate.apiVersion === 'v1beta') {
+      requestBody.systemInstruction = {
+        parts: [{ text: combinedSystem }],
+      };
+    }
+
     const res = await fetchWithResilience(
       `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent?key=${encodeURIComponent(
         geminiKey
@@ -408,10 +477,7 @@ export async function callLlmCompletion(
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: combinedPrompt }] }],
-          generationConfig,
-        }),
+        body: JSON.stringify(requestBody),
         signal,
       },
       { timeoutMs: effectiveTimeoutMs, retryNonIdempotent: true }
