@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import designTokensJson from '../../design-tokens.json';
-import repostitchTokensCss from '../../design/tokens/repostitch.css?raw';
 import tailwindPresetSource from '../../design/tokens/tailwind.preset.js?raw';
 import { colors } from './tokens';
+
+const nodeFsModule = 'node:fs';
+const { readFileSync } = (await import(/* @vite-ignore */ nodeFsModule)) as {
+  readFileSync: (path: URL, encoding: 'utf8') => string;
+};
+const repostitchTokensCss = readFileSync(
+  new URL('../../design/tokens/repostitch.css', import.meta.url),
+  'utf8'
+);
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');

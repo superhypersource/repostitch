@@ -47,12 +47,15 @@ export {
 // Card
 export {
   Card,
+  InteractiveCard,
+  cardFocusRingStyles,
   CardHeader,
   CardTitle,
   CardSubtitle,
   CardDescription,
   CardFooter,
   type CardProps,
+  type InteractiveCardProps,
   type CardVariant,
   type CardHeaderProps,
   type CardTitleProps,
