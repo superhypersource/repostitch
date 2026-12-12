@@ -3,6 +3,8 @@
  * Gracefully falls back when running as a static-only deployment without a backend.
  */
 
+import { fetchWithResilience } from './httpResilience';
+
 const SESSION_TOKEN_KEY = 'repostitch_api_token_v1';
 
 export interface BackendHealth {
@@ -51,7 +53,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T | nu
     if (init.body && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
     }
-    const res = await fetch(`/api/v1${path}`, { ...init, headers });
+    const res = await fetchWithResilience(`/api/v1${path}`, { ...init, headers });
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {

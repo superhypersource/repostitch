@@ -41,7 +41,7 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
+  const { org, projects, members, audit, aiCreditsUsed, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -64,7 +64,7 @@ export function DashboardPage() {
   const projectLimit = getLimit(org.plan, 'projects');
   const reposTotal = projects.reduce((sum, p) => sum + p.repos, 0);
   const aiLimit = getLimit(org.plan, 'aiGenerationsPerMonth');
-  const aiUsed = 18;
+  const aiUsed = aiCreditsUsed;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';

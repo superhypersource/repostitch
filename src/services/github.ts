@@ -6,6 +6,7 @@ import type {
 } from '../types/repostitch';
 import { analyzeRepoStack } from './stackAnalyzer';
 import { extractRepoDossierSignals } from './slashGraphDossier';
+import { fetchWithResilience } from './httpResilience';
 
 export const GITHUB_TOKEN_STORAGE_KEY = 'repostitch_github_token';
 
@@ -182,7 +183,7 @@ export async function validateGitHubToken(token: string): Promise<GitHubUser> {
   if (!trimmed) {
     throw new Error('Please enter a GitHub Personal Access Token.');
   }
-  const res = await fetch('https://api.github.com/user', {
+  const res = await fetchWithResilience('https://api.github.com/user', {
     headers: buildGitHubHeaders(trimmed),
   });
   if (!res.ok) {
@@ -205,7 +206,7 @@ export async function fetchUserPrivateRepos(token?: string | null): Promise<Repo
   const activeToken = token !== undefined ? token : getStoredGitHubToken();
   if (!activeToken) return [];
 
-  const res = await fetch(
+  const res = await fetchWithResilience(
     'https://api.github.com/user/repos?visibility=private&affiliation=owner,collaborator&sort=updated&per_page=10',
     {
       headers: buildGitHubHeaders(activeToken),
@@ -281,7 +282,7 @@ export async function fetchGitHubRepo(
   const { owner, repo, displaySlug } = parsed;
   const headers = buildGitHubHeaders(options?.token);
 
-  const repoRes = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers });
+  const repoRes = await fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}`, { headers });
   if (!repoRes.ok) {
     if (repoRes.status === 404) {
       throw new Error(
@@ -300,8 +301,8 @@ export async function fetchGitHubRepo(
   const targetBranch = options?.branchOverride || repoJson.default_branch || 'main';
 
   const [branchesRes, treeRes] = await Promise.allSettled([
-    fetch(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, { headers }),
-    fetch(
+    fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, { headers }),
+    fetchWithResilience(
       `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
       { headers }
     ),
@@ -481,7 +482,7 @@ export async function fetchRepoComponentSource(
     repo
   )}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
 
-  const res = await fetch(contentsUrl, {
+  const res = await fetchWithResilience(contentsUrl, {
     headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
   });
 
@@ -495,7 +496,7 @@ export async function fetchRepoComponentSource(
     const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(
       repo
     )}/${encodeURIComponent(branch)}/${encodedPath}`;
-    const rawRes = await fetch(rawUrl);
+    const rawRes = await fetchWithResilience(rawUrl);
     if (rawRes.ok) {
       return await rawRes.text();
     }
@@ -510,10 +511,10 @@ export async function fetchRepoContextForSynthesis(
   token?: string | null
 ): Promise<{ description: string; topics: string[]; readmeExcerpt: string }> {
   const [metaRes, readmeRes] = await Promise.allSettled([
-    fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+    fetchWithResilience(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
       headers: buildGitHubHeaders(token),
     }),
-    fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, {
+    fetchWithResilience(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, {
       headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
     }),
   ]);
@@ -1083,19 +1084,23 @@ export async function pushProjectToNewGitHubRepo(params: {
     throw new Error('Enter a valid GitHub repository name.');
   }
 
-  const createRes = await fetch('https://api.github.com/user/repos', {
-    method: 'POST',
-    headers: {
-      ...buildGitHubHeaders(token),
-      'Content-Type': 'application/json',
+  const createRes = await fetchWithResilience(
+    'https://api.github.com/user/repos',
+    {
+      method: 'POST',
+      headers: {
+        ...buildGitHubHeaders(token),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: cleanName,
+        description: description.slice(0, 300),
+        private: isPrivate,
+        auto_init: false,
+      }),
     },
-    body: JSON.stringify({
-      name: cleanName,
-      description: description.slice(0, 300),
-      private: isPrivate,
-      auto_init: false,
-    }),
-  });
+    { maxRetries: 0 }
+  );
 
   const created = (await createRes.json().catch(() => ({}))) as {
     html_url?: string;
@@ -1113,7 +1118,7 @@ export async function pushProjectToNewGitHubRepo(params: {
   }
 
   for (const file of files) {
-    const putRes = await fetch(
+    const putRes = await fetchWithResilience(
       `https://api.github.com/repos/${created.full_name}/contents/${file.path}`,
       {
         method: 'PUT',
@@ -1125,7 +1130,8 @@ export async function pushProjectToNewGitHubRepo(params: {
           message: `chore: scaffold ${file.path} from RepoStitch`,
           content: encodeUtf8ToBase64(file.content),
         }),
-      }
+      },
+      { maxRetries: 0 }
     );
     if (!putRes.ok) {
       const errBody = (await putRes.json().catch(() => ({}))) as { message?: string };
