@@ -77,20 +77,70 @@ export const TEMPLATE_LIST = [
   },
 ];
 
-export function createSeedState() {
-  return {
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isDemoSeedingEnabled(options = {}) {
+  const env = options.env || process.env;
+  if (typeof options.demoMode === 'boolean') {
+    return options.demoMode;
+  }
+  const demoFlag = String(env.REPOSTITCH_DEMO_MODE || '').trim().toLowerCase() === 'true';
+  if (demoFlag) return true;
+  const nodeEnv = String(env.NODE_ENV || '').trim().toLowerCase();
+  return nodeEnv !== 'production';
+}
+
+function applyEnvAdminBootstrap(state, env) {
+  if (!state || state.users.length > 0 || state.members.some((m) => m.role === 'owner')) {
+    return false;
+  }
+  const email = String(env?.REPOSTITCH_ADMIN_EMAIL || '').trim().toLowerCase();
+  const password = String(env?.REPOSTITCH_ADMIN_PASSWORD || '');
+  if (!EMAIL_REGEX.test(email) || password.length < 8) {
+    return false;
+  }
+  const name = String(env?.REPOSTITCH_ADMIN_NAME || '').trim() || email.split('@')[0] || 'Workspace Owner';
+  const createdAt = nowIso();
+  state.users.push({
+    id: uid('acct'),
+    name,
+    email,
+    passwordHash: hashPasswordScrypt(password),
+    provider: 'email',
+    plan: state.org.plan,
+    createdAt,
+  });
+  state.members.push({
+    id: uid('mem'),
+    name,
+    email,
+    role: 'owner',
+    status: 'active',
+    joinedAt: createdAt,
+    lastActiveAt: createdAt,
+  });
+  return true;
+}
+
+export function createSeedState(options = {}) {
+  const env = options.env || process.env;
+  const demoEnabled = isDemoSeedingEnabled(options);
+
+  const state = {
     version: 1,
-    users: [
-      {
-        id: 'acct_demo',
-        name: 'Demo Builder',
-        email: 'demo@repostitch.dev',
-        passwordHash: hashPasswordScrypt('demo1234'),
-        provider: 'email',
-        plan: 'team',
-        createdAt: daysAgo(120),
-      },
-    ],
+    users: demoEnabled
+      ? [
+          {
+            id: 'acct_demo',
+            name: 'Demo Builder',
+            email: 'demo@repostitch.dev',
+            passwordHash: hashPasswordScrypt('demo1234'),
+            provider: 'email',
+            plan: 'team',
+            createdAt: daysAgo(120),
+          },
+        ]
+      : [],
     sessions: {},
     org: {
       id: 'org_acme',
@@ -99,7 +149,7 @@ export function createSeedState() {
       plan: 'team',
       billingCycle: 'annual',
       seats: 25,
-      region: process.env.REPOSTITCH_REGION || 'us-east-1',
+      region: env.REPOSTITCH_REGION || 'us-east-1',
       createdAt: daysAgo(210),
       sso: {
         enabled: false,
@@ -113,121 +163,132 @@ export function createSeedState() {
         endpoint: '/api/v1/scim/v2',
       },
     },
-    members: [
-      {
-        id: 'mem_1',
-        name: 'Demo Builder',
-        email: 'demo@repostitch.dev',
-        role: 'owner',
-        status: 'active',
-        joinedAt: daysAgo(210),
-        lastActiveAt: nowIso(),
-      },
-      {
-        id: 'mem_2',
-        name: 'Maya Chen',
-        email: 'maya@acme.dev',
-        role: 'admin',
-        status: 'active',
-        joinedAt: daysAgo(140),
-        lastActiveAt: daysAgo(0.2),
-      },
-      {
-        id: 'mem_3',
-        name: 'Sofia Ramos',
-        email: 'sofia@acme.dev',
-        role: 'member',
-        status: 'active',
-        joinedAt: daysAgo(96),
-        lastActiveAt: daysAgo(1),
-      },
-    ],
-    projects: [
-      {
-        id: 'proj_1',
-        name: 'AI Agent Studio',
-        slug: 'ai-agent-studio',
-        description: 'Streaming chat, tool calls and a visual canvas stitched from 3 repos.',
-        repos: 3,
-        repoSlugs: ['shadcn/ui', 'open-webui', 'excalidraw'],
-        presetId: 'framer',
-        status: 'live',
-        hue: 258,
-        updatedAt: daysAgo(0.3),
-        createdAt: daysAgo(52),
-      },
-      {
-        id: 'proj_2',
-        name: 'Billing Portal',
-        slug: 'billing-portal',
-        description: 'Customer-facing billing portal with role-based access and invoices.',
-        repos: 2,
-        repoSlugs: ['shadcn/ui', 'better-auth'],
-        presetId: 'webflow',
-        status: 'live',
-        hue: 189,
-        updatedAt: daysAgo(2),
-        createdAt: daysAgo(30),
-      },
-      {
-        id: 'proj_3',
-        name: 'Docs Playground',
-        slug: 'docs-playground',
-        description: 'MDX documentation with an interactive component playground.',
-        repos: 2,
-        repoSlugs: ['radix-ui', 'fumadocs'],
-        presetId: 'obsidian',
-        status: 'draft',
-        hue: 142,
-        updatedAt: daysAgo(6),
-        createdAt: daysAgo(14),
-      },
-    ],
+    members: demoEnabled
+      ? [
+          {
+            id: 'mem_1',
+            name: 'Demo Builder',
+            email: 'demo@repostitch.dev',
+            role: 'owner',
+            status: 'active',
+            joinedAt: daysAgo(210),
+            lastActiveAt: nowIso(),
+          },
+          {
+            id: 'mem_2',
+            name: 'Maya Chen',
+            email: 'maya@acme.dev',
+            role: 'admin',
+            status: 'active',
+            joinedAt: daysAgo(140),
+            lastActiveAt: daysAgo(0.2),
+          },
+          {
+            id: 'mem_3',
+            name: 'Sofia Ramos',
+            email: 'sofia@acme.dev',
+            role: 'member',
+            status: 'active',
+            joinedAt: daysAgo(96),
+            lastActiveAt: daysAgo(1),
+          },
+        ]
+      : [],
+    projects: demoEnabled
+      ? [
+          {
+            id: 'proj_1',
+            name: 'AI Agent Studio',
+            slug: 'ai-agent-studio',
+            description: 'Streaming chat, tool calls and a visual canvas stitched from 3 repos.',
+            repos: 3,
+            repoSlugs: ['shadcn/ui', 'open-webui', 'excalidraw'],
+            presetId: 'framer',
+            status: 'live',
+            hue: 258,
+            updatedAt: daysAgo(0.3),
+            createdAt: daysAgo(52),
+          },
+          {
+            id: 'proj_2',
+            name: 'Billing Portal',
+            slug: 'billing-portal',
+            description: 'Customer-facing billing portal with role-based access and invoices.',
+            repos: 2,
+            repoSlugs: ['shadcn/ui', 'better-auth'],
+            presetId: 'webflow',
+            status: 'live',
+            hue: 189,
+            updatedAt: daysAgo(2),
+            createdAt: daysAgo(30),
+          },
+          {
+            id: 'proj_3',
+            name: 'Docs Playground',
+            slug: 'docs-playground',
+            description: 'MDX documentation with an interactive component playground.',
+            repos: 2,
+            repoSlugs: ['radix-ui', 'fumadocs'],
+            presetId: 'obsidian',
+            status: 'draft',
+            hue: 142,
+            updatedAt: daysAgo(6),
+            createdAt: daysAgo(14),
+          },
+        ]
+      : [],
     builds: [],
-    apiKeys: [
-      {
-        id: 'key_1',
-        name: 'CI / GitHub Actions',
-        prefix: 'rsk_live_7f2a',
-        tokenHash: crypto.createHash('sha256').update('rsk_live_demo_ci_token').digest('hex'),
-        scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
-        createdAt: daysAgo(40),
-        lastUsedAt: daysAgo(0.5),
-        revoked: false,
-      },
-    ],
-    audit: [
-      {
-        id: 'aud_1',
-        actor: 'maya@acme.dev',
-        action: 'project.created',
-        target: 'billing-portal',
-        ip: '203.0.113.24',
-        severity: 'info',
-        at: daysAgo(2),
-      },
-      {
-        id: 'aud_2',
-        actor: 'demo@repostitch.dev',
-        action: 'apikey.created',
-        target: 'CI / GitHub Actions',
-        ip: '198.51.100.7',
-        severity: 'info',
-        at: daysAgo(0.5),
-      },
-      {
-        id: 'aud_3',
-        actor: 'system',
-        action: 'stitch.completed',
-        target: 'ai-agent-studio',
-        ip: '10.0.0.12',
-        severity: 'info',
-        at: daysAgo(0.3),
-      },
-    ],
+    apiKeys: demoEnabled
+      ? [
+          {
+            id: 'key_1',
+            name: 'CI / GitHub Actions',
+            prefix: 'rsk_live_7f2a',
+            tokenHash: crypto.createHash('sha256').update('rsk_live_demo_ci_token').digest('hex'),
+            scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
+            createdAt: daysAgo(40),
+            lastUsedAt: daysAgo(0.5),
+            revoked: false,
+          },
+        ]
+      : [],
+    audit: demoEnabled
+      ? [
+          {
+            id: 'aud_1',
+            actor: 'maya@acme.dev',
+            action: 'project.created',
+            target: 'billing-portal',
+            ip: '203.0.113.24',
+            severity: 'info',
+            at: daysAgo(2),
+          },
+          {
+            id: 'aud_2',
+            actor: 'demo@repostitch.dev',
+            action: 'apikey.created',
+            target: 'CI / GitHub Actions',
+            ip: '198.51.100.7',
+            severity: 'info',
+            at: daysAgo(0.5),
+          },
+          {
+            id: 'aud_3',
+            actor: 'system',
+            action: 'stitch.completed',
+            target: 'ai-agent-studio',
+            ip: '10.0.0.12',
+            severity: 'info',
+            at: daysAgo(0.3),
+          },
+        ]
+      : [],
     contacts: [],
     webhooks: [],
   };
+
+  applyEnvAdminBootstrap(state, env);
+  return state;
 }
 
 const DEFAULT_KEY_FLUSH_MS = 60_000;
@@ -249,9 +310,14 @@ function resolveFlushIntervalMs(optionValue) {
 export class RepoStitchDb {
   constructor(options = {}) {
     this.inMemory = Boolean(options.inMemory);
+    this.seedOptions = {
+      env: options.env,
+      demoMode: options.demoMode,
+    };
+    const env = options.env || process.env;
     this.filePath =
       options.filePath ||
-      process.env.REPOSTITCH_DATA_FILE ||
+      env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
     this.flushIntervalMs = resolveFlushIntervalMs(options.flushIntervalMs);
     this.dirty = false;
@@ -260,21 +326,26 @@ export class RepoStitchDb {
   }
 
   #load() {
+    const env = this.seedOptions.env || process.env;
     if (this.inMemory) {
-      return createSeedState();
+      return createSeedState(this.seedOptions);
     }
     try {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1) {
+          if (applyEnvAdminBootstrap(parsed, env)) {
+            this.data = parsed;
+            this.save();
+          }
           return parsed;
         }
       }
     } catch {
       // Fall back to clean seed state if file is unreadable/corrupted
     }
-    const seed = createSeedState();
+    const seed = createSeedState(this.seedOptions);
     this.data = seed;
     this.save();
     return seed;
@@ -317,6 +388,30 @@ export class RepoStitchDb {
     fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
     fs.renameSync(tmpPath, this.filePath);
     this.dirty = false;
+  }
+
+  checkWritable() {
+    if (this.inMemory) {
+      return { ok: true, mode: 'memory' };
+    }
+    const dir = path.dirname(this.filePath);
+    try {
+      const stat = fs.statSync(dir);
+      if (!stat.isDirectory()) {
+        return { ok: false, mode: 'file', error: `Storage parent path is not a directory: ${dir}` };
+      }
+      fs.accessSync(dir, fs.constants.W_OK);
+      if (fs.existsSync(this.filePath)) {
+        fs.accessSync(this.filePath, fs.constants.W_OK);
+      }
+      return { ok: true, mode: 'file' };
+    } catch (err) {
+      return {
+        ok: false,
+        mode: 'file',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
