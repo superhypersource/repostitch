@@ -228,7 +228,7 @@ export interface CardTitleProps extends HTMLAttributes<HTMLHeadingElement> {
 export const CardTitle = forwardRef<HTMLHeadingElement, CardTitleProps>(
   ({ children, className = '', size = 'md', ...props }, ref) => {
     const sizeStyles = {
-      sm: 'font-headline text-title-md text-on-surface',
+      sm: 'font-headline text-label-lg text-on-surface',
       md: 'font-headline text-title-md text-on-surface',
       lg: 'font-headline text-headline-md text-on-surface',
     };
@@ -287,20 +287,34 @@ export interface CardDescriptionProps extends HTMLAttributes<HTMLParagraphElemen
   lines?: number;
 }
 
+const lineClampStyles: Record<number, string> = {
+  1: 'line-clamp-1',
+  2: 'line-clamp-2',
+  3: 'line-clamp-3',
+  4: 'line-clamp-4',
+  5: 'line-clamp-5',
+  6: 'line-clamp-6',
+};
+
 export const CardDescription = forwardRef<HTMLParagraphElement, CardDescriptionProps>(
-  ({ children, className = '', lines, ...props }, ref) => (
-    <p
-      ref={ref}
-      className={cn(
-        'text-body-md text-on-surface-muted',
-        lines && `line-clamp-${lines}`,
-        className
-      )}
-      {...props}
-    >
-      {children}
-    </p>
-  )
+  ({ children, className = '', lines, ...props }, ref) => {
+    const clampClass =
+      lines && lines > 0 ? (lineClampStyles[lines] ?? 'line-clamp-6') : undefined;
+
+    return (
+      <p
+        ref={ref}
+        className={cn(
+          'text-body-md text-on-surface-muted',
+          clampClass,
+          className
+        )}
+        {...props}
+      >
+        {children}
+      </p>
+    );
+  }
 );
 
 CardDescription.displayName = 'CardDescription';

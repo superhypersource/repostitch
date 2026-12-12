@@ -190,12 +190,15 @@ motion:
 
 ## Components
 
-Component implementations live as individual HTML sticker sheet files in
-`components/`. Each file contains the canonical, styled HTML components with
-`<!-- COMPONENT: name -->` comment markers. Read each file before use.
+Component primitives live in `src/design-system/components/` and are re-exported
+from the public barrel `src/design-system/index.ts`. Every primitive is also
+rendered live in the `/design` style guide (see `docs/design-system.md` for full
+usage and accessibility details):
 
-- **Badge** → `@components/badge.html` — `badge-numeric`, `badge-dot`
-- **Button** → `@components/button.html` — `button-primary`, `button-icon`, `button-with-icon`
-- **Card** → `@components/card.html` — `card-elevated`, `card-action`, `card-interactive`, `card-interactive-2`
-- **Chip** → `@components/chip.html` — `chip-action`, `chip-input`, `chip-with-icon`
-- **Input Field** → `@components/input-field.html` — `input-field-text`, `input-field-icon`
+- **Badge / StatusDot** → `src/design-system/components/Badge.tsx` — `numeric`, `dot`, `soft`, `outline`
+- **Button / IconButton** → `src/design-system/components/Button.tsx` — `primary`, `secondary`, `outline`, `ghost`, `danger` · `sm`/`md`/`lg`
+- **Card** (`Card`, `CardHeader`, `CardTitle`, `CardSubtitle`, `CardDescription`, `CardFooter`) → `src/design-system/components/Card.tsx` — `elevated`, `interactive`, `action`, `preview`, `minimal`
+- **Chip** → `src/design-system/components/Chip.tsx` — `repo`, `filter` (`aria-pressed`), `action`
+- **Input / InputBar / BareInput** → `src/design-system/components/Input.tsx` — labeled inputs, hint/error states, compound repo bar
+- **Dialog / DialogSection** → `src/design-system/components/Dialog.tsx` — WAI-ARIA `role="dialog"`, focus trap, Escape-to-close, scroll lock
+- **Layout & Typography** (`Container`, `Section`, `SectionHeader`, `Display`, `Headline`, `Title`, `Body`, `Mono`) → `src/design-system/components/Layout.tsx`
