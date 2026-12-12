@@ -876,3 +876,354 @@ describe('useStitchStore canvas undo/redo history', () => {
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
 });
+
+describe('useStitchStore run controller, cancellation, iteration cap, and fallback halting', () => {
+  it('locks controls continuously during generateAllSelectedScreens, rejects overlapping runs, and completes in local mode', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+    const { sharedRunController } = await import('../services/runController');
+    sharedRunController.reset();
+
+    isolatedStore.setState({
+      geminiApiKey: null,
+      openRouterApiKey: null,
+      consoleLogs: [],
+      productBrief: {
+        ...isolatedStore.getState().productBrief,
+        selectedScreens: ['landing', 'dashboard', 'landing', 'mobile'],
+      },
+    });
+
+    const lockStatesDuringRun: boolean[] = [];
+    const unsubscribe = isolatedStore.subscribe((state) => {
+      if (state.activeRun) {
+        lockStatesDuringRun.push(state.isGeneratingDesign || state.isSynthesizing);
+      }
+    });
+
+    const run1 = isolatedStore.getState().generateAllSelectedScreens();
+    // Overlapping autoStitch and generateAllSelectedScreens must be rejected as no-ops
+    const overlappingAuto = isolatedStore.getState().autoStitch();
+    const overlappingMulti = isolatedStore.getState().generateAllSelectedScreens();
+
+    await Promise.all([run1, overlappingAuto, overlappingMulti]);
+    unsubscribe();
+
+    const finalState = isolatedStore.getState();
+    expect(finalState.activeRun).toBeNull();
+    expect(finalState.isGeneratingDesign).toBe(false);
+    expect(finalState.isSynthesizing).toBe(false);
+    expect(finalState.lastRunStopReason).toBe('completed');
+    expect(finalState.lastRunSummary?.stopReason).toBe('completed');
+    expect(finalState.lastRunSummary?.usedFallback).toBe(false);
+    // Every observation while activeRun was set had generation controls locked
+    expect(lockStatesDuringRun.length).toBeGreaterThan(0);
+    expect(lockStatesDuringRun.every(Boolean)).toBe(true);
+    // Deduplicated: 1 synthesis + 3 unique screens = 4 completed steps (duplicate 'landing' ran once)
+    expect(finalState.lastRunSummary?.completedSteps).toBe(4);
+    expect(finalState.lastRunSummary?.totalSteps).toBe(4);
+    // Overlapping calls logged a warning notice
+    expect(
+      finalState.consoleLogs.some((l) => l.message.includes('Ignoring autoStitch'))
+    ).toBe(true);
+    expect(
+      finalState.consoleLogs.some((l) => l.message.includes('Ignoring generateAllSelectedScreens'))
+    ).toBe(true);
+  });
+
+  it('caps screen iterations cleanly with stopReason iteration_cap', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+    const { sharedRunController } = await import('../services/runController');
+    sharedRunController.reset();
+
+    isolatedStore.setState({
+      geminiApiKey: null,
+      openRouterApiKey: null,
+      consoleLogs: [],
+      productBrief: {
+        ...isolatedStore.getState().productBrief,
+        selectedScreens: ['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'],
+      },
+    });
+
+    await isolatedStore.getState().generateAllSelectedScreens({ maxIterations: 2 });
+
+    const finalState = isolatedStore.getState();
+    expect(finalState.lastRunStopReason).toBe('iteration_cap');
+    expect(finalState.lastRunSummary?.stopReason).toBe('iteration_cap');
+    // 1 synthesis + 2 capped screens = 3 steps
+    expect(finalState.lastRunSummary?.completedSteps).toBe(3);
+    expect(
+      finalState.consoleLogs.some((l) => l.message.includes('Reached iteration cap (2 screens)'))
+    ).toBe(true);
+  });
+
+  it('aborts in-flight HTTP request on cancelActiveRun, skips remaining screens, preserves completed versions, and reports cancelled', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+    const { sharedRunController } = await import('../services/runController');
+    sharedRunController.reset();
+
+    let llmCalls = 0;
+    let secondScreenSignalAborted = false;
+    let releaseSecondScreenStarted: (() => void) | null = null;
+    const secondScreenStarted = new Promise<void>((resolve) => {
+      releaseSecondScreenStarted = resolve;
+    });
+
+    const validBlueprintJson = JSON.stringify({
+      productName: 'CancelTestApp',
+      tagline: 'Unified multi-repo workspace for AI builders',
+      targetAudience: 'Developers',
+      coreProblemSolved: 'Testing cancellation',
+      repoRoleMap: [
+        { slug: 'shadcn/ui', role: 'UI', contribution: 'Design system components' },
+        { slug: 'vercel/ai-chatbot', role: 'Chat', contribution: 'Streaming AI chat runtime' },
+        { slug: 'tldraw/tldraw', role: 'Canvas', contribution: 'Infinite visual canvas' },
+      ],
+      landing: {
+        heroHeadline: 'Build faster with CancelTestApp',
+        heroSubheadline: 'Stitches shadcn/ui, vercel/ai-chatbot, and tldraw/tldraw together',
+        primaryCta: 'Start',
+        secondaryCta: 'Docs',
+        features: [
+          { title: 'UI System', description: 'Powered by shadcn/ui', sourceRepo: 'shadcn/ui' },
+          { title: 'AI Chat', description: 'Powered by vercel/ai-chatbot', sourceRepo: 'vercel/ai-chatbot' },
+          { title: 'Canvas', description: 'Powered by tldraw/tldraw', sourceRepo: 'tldraw/tldraw' },
+        ],
+        pricingTiers: [{ name: 'Free', price: '$0', summary: 'Starter' }],
+      },
+      dashboard: {
+        navItems: ['Overview', 'Modules', 'Telemetry', 'Settings'],
+        kpis: [{ label: 'Active', value: '10', delta: '+1%' }],
+        primaryActionLabel: 'Run',
+        modules: [
+          { title: 'M1', repoSlug: 'shadcn/ui', summary: 'UI primitives', metric: '99%' },
+          { title: 'M2', repoSlug: 'vercel/ai-chatbot', summary: 'Chat orchestration', metric: '120ms' },
+          { title: 'M3', repoSlug: 'tldraw/tldraw', summary: 'Canvas engine', metric: '60fps' },
+        ],
+      },
+      mobile: {
+        tabs: ['Home', 'Workspace', 'Activity', 'Profile'],
+        greeting: 'Hi',
+        quickActions: ['Go'],
+        cards: [
+          { title: 'C1', subtitle: 'UI', badge: 'New', repoSlug: 'shadcn/ui' },
+          { title: 'C2', subtitle: 'Chat', badge: 'Live', repoSlug: 'vercel/ai-chatbot' },
+          { title: 'C3', subtitle: 'Canvas', badge: 'Sync', repoSlug: 'tldraw/tldraw' },
+        ],
+      },
+    });
+
+    const validHtml = `<!DOCTYPE html>
+<html lang="en"><head><title>CancelTestApp</title></head>
+<body>
+  <main>
+    <h1>CancelTestApp</h1>
+    <p>Integrates shadcn/ui, vercel/ai-chatbot, and tldraw/tldraw</p>
+    <button id="go" type="button">Launch</button>
+  </main>
+  <script>document.getElementById('go').addEventListener('click', function(){});</script>
+</body></html>`;
+
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (!String(url).includes('openrouter.ai')) {
+        return new Response('{}', { status: 404 });
+      }
+      const bodyStr = String(init?.body ?? '');
+      llmCalls += 1;
+      if (bodyStr.includes('json_object')) {
+        return new Response(
+          JSON.stringify({
+            model: 'nvidia/nemotron-3-nano-30b-a3b:free',
+            choices: [{ message: { content: validBlueprintJson } }],
+          }),
+          { status: 200 }
+        );
+      }
+      if (bodyStr.includes('Target Surface: LANDING')) {
+        // Screen 1 ('landing') succeeds
+        return new Response(
+          JSON.stringify({
+            model: 'nvidia/nemotron-3-nano-30b-a3b:free',
+            choices: [{ message: { content: validHtml } }],
+          }),
+          { status: 200 }
+        );
+      }
+      // Screen 2 ('dashboard') hangs until aborted by cancelActiveRun
+      releaseSecondScreenStarted?.();
+      return new Promise<Response>((_resolve, reject) => {
+        const sig = init?.signal;
+        if (sig?.aborted) {
+          secondScreenSignalAborted = true;
+          reject(sig.reason ?? new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        sig?.addEventListener(
+          'abort',
+          () => {
+            secondScreenSignalAborted = true;
+            reject(sig.reason ?? new DOMException('Aborted', 'AbortError'));
+          },
+          { once: true }
+        );
+      });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    isolatedStore.setState({
+      llmProvider: 'openrouter',
+      openRouterApiKey: 'test-key',
+      openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
+      consoleLogs: [],
+      productBrief: {
+        ...isolatedStore.getState().productBrief,
+        selectedScreens: ['landing', 'dashboard', 'mobile'],
+      },
+    });
+
+    const runPromise = isolatedStore.getState().generateAllSelectedScreens();
+    await secondScreenStarted;
+
+    const landingVersionsBeforeCancel = isolatedStore.getState().htmlVersions.landing.length;
+    isolatedStore.getState().cancelActiveRun();
+    await runPromise;
+
+    vi.unstubAllGlobals();
+
+    const finalState = isolatedStore.getState();
+    expect(secondScreenSignalAborted).toBe(true);
+    // Screen 3 ('mobile') was never started
+    expect(llmCalls).toBe(3);
+    expect(finalState.lastRunStopReason).toBe('cancelled');
+    expect(finalState.lastRunSummary?.stopReason).toBe('cancelled');
+    expect(finalState.activeRun).toBeNull();
+    // Already completed screen 1 versions were preserved
+    expect(finalState.htmlVersions.landing.length).toBe(landingVersionsBeforeCancel);
+    expect(
+      finalState.htmlVersions.landing[finalState.htmlVersions.landing.length - 1]?.source
+    ).toBe('openrouter');
+  });
+
+  it('halts with fallback_halted and logs warning instead of success banner when LLM synthesis fails', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+    const { sharedRunController } = await import('../services/runController');
+    sharedRunController.reset();
+
+    let llmCalls = 0;
+    const mockFetch = vi.fn(async (url: string) => {
+      if (!String(url).includes('openrouter.ai')) {
+        return new Response('{}', { status: 404 });
+      }
+      llmCalls += 1;
+      return new Response('Unauthorized', { status: 401 });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    isolatedStore.setState({
+      llmProvider: 'openrouter',
+      openRouterApiKey: 'bad-key',
+      openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
+      consoleLogs: [],
+      productBrief: {
+        ...isolatedStore.getState().productBrief,
+        selectedScreens: ['landing', 'dashboard'],
+      },
+    });
+
+    await isolatedStore.getState().generateAllSelectedScreens();
+    vi.unstubAllGlobals();
+
+    const finalState = isolatedStore.getState();
+    expect(finalState.lastRunStopReason).toBe('fallback_halted');
+    expect(finalState.lastRunSummary?.stopReason).toBe('fallback_halted');
+    expect(finalState.lastRunSummary?.usedFallback).toBe(true);
+    // Stopped after synthesis; did not proceed to screen generation
+    expect(llmCalls).toBe(1);
+    expect(
+      finalState.consoleLogs.some(
+        (l) => l.type === 'warning' && l.message.includes('fallback_halted')
+      )
+    ).toBe(true);
+    expect(
+      finalState.consoleLogs.some(
+        (l) => l.type === 'success' && l.message.includes('Built all')
+      )
+    ).toBe(false);
+  });
+
+  it('halts autoStitch with fallback_halted when screen generation falls back under an active LLM key', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+    const { sharedRunController } = await import('../services/runController');
+    sharedRunController.reset();
+
+    let callNum = 0;
+    const validBlueprintJson = JSON.stringify({
+      productName: 'FallbackHaltApp',
+      tagline: 'Test tagline',
+      targetAudience: 'Developers',
+      coreProblemSolved: 'Testing fallback halt',
+      repoRoleMap: [],
+      landing: {
+        heroHeadline: 'Hello',
+        heroSubheadline: 'Sub',
+        primaryCta: 'Start',
+        secondaryCta: 'Docs',
+        features: [{ title: 'F1', description: 'D1', sourceRepo: 'shadcn/ui' }],
+        pricingTiers: [{ name: 'Free', price: '$0', summary: 'Starter' }],
+      },
+      dashboard: {
+        navItems: ['Overview'],
+        kpis: [{ label: 'Active', value: '10', delta: '+1%' }],
+        primaryActionLabel: 'Run',
+        modules: [{ title: 'M1', repoSlug: 'shadcn/ui', summary: 'S1', metric: '99%' }],
+      },
+      mobile: {
+        tabs: ['Home', 'Workspace', 'Activity', 'Profile'],
+        greeting: 'Hi',
+        quickActions: ['Go'],
+        cards: [{ title: 'C1', subtitle: 'S1', badge: 'New', repoSlug: 'shadcn/ui' }],
+      },
+    });
+
+    const mockFetch = vi.fn(async () => {
+      callNum += 1;
+      if (callNum === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'nvidia/nemotron-3-nano-30b-a3b:free',
+            choices: [{ message: { content: validBlueprintJson } }],
+          }),
+          { status: 200 }
+        );
+      }
+      // Screen generation fails with 401 -> triggers fallbackReason
+      return new Response('Invalid API key', { status: 401 });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    isolatedStore.setState({
+      llmProvider: 'openrouter',
+      openRouterApiKey: 'test-key',
+      openRouterModel: 'nvidia/nemotron-3-nano-30b-a3b:free',
+      consoleLogs: [],
+    });
+
+    await isolatedStore.getState().autoStitch();
+    vi.unstubAllGlobals();
+
+    const finalState = isolatedStore.getState();
+    expect(finalState.lastRunStopReason).toBe('fallback_halted');
+    expect(finalState.lastRunSummary?.stopReason).toBe('fallback_halted');
+    expect(finalState.lastRunSummary?.usedFallback).toBe(true);
+    expect(
+      finalState.consoleLogs.some(
+        (l) => l.type === 'warning' && l.message.includes('fallback_halted')
+      )
+    ).toBe(true);
+  });
+});

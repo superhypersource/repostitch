@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ensureBaseAndServerWithInstance,
+  stitchAndRunInWebContainer,
+  streamReadableToLogs,
   type SpawnedWebContainerProcess,
   type WebContainerLike,
 } from './webcontainer';
@@ -133,5 +135,123 @@ describe('webcontainer timeout and cleanup guards', () => {
     });
     expect(res.url).toBe('https://recovered.local');
     expect(devCalls).toBe(2);
+  });
+});
+
+describe('stitchAndRunInWebContainer latest-wins bounded queue', () => {
+  beforeEach(() => {
+    delete (globalThis as { __REPOSTITCH_WC_STATE__?: unknown }).__REPOSTITCH_WC_STATE__;
+  });
+
+  it('executes at most the active run plus the final queued run across 5 rapid triggers and settles superseded runs as cancelled', async () => {
+    const executedIds: number[] = [];
+    let releaseFirstRun: () => void = () => {};
+    const firstRunGate = new Promise<void>((resolve) => {
+      releaseFirstRun = resolve;
+    });
+
+    const onLog = vi.fn();
+    const onPhase = vi.fn();
+    const onServerReady = vi.fn();
+
+    const makeCall = (id: number) =>
+      stitchAndRunInWebContainer({
+        projectTitle: `Run ${id}`,
+        repos: [],
+        onLog,
+        onPhase,
+        onServerReady,
+        runOverride: async () => {
+          executedIds.push(id);
+          if (id === 1) {
+            await firstRunGate;
+          }
+          return `https://preview-${id}.local`;
+        },
+      });
+
+    const p1 = makeCall(1);
+    const p2 = makeCall(2);
+    const p3 = makeCall(3);
+    const p4 = makeCall(4);
+    const p5 = makeCall(5);
+
+    releaseFirstRun?.();
+
+    const [r1, r2, r3, r4, r5] = await Promise.all([p1, p2, p3, p4, p5]);
+
+    expect(executedIds).toEqual([1, 5]);
+    expect(r1).toEqual({ status: 'completed', url: 'https://preview-1.local' });
+    expect(r2.status).toBe('cancelled');
+    expect(r2.url).toBeNull();
+    expect(r3.status).toBe('cancelled');
+    expect(r3.url).toBeNull();
+    expect(r4.status).toBe('cancelled');
+    expect(r4.url).toBeNull();
+    expect(r5).toEqual({ status: 'completed', url: 'https://preview-5.local' });
+  });
+});
+
+describe('streamReadableToLogs bounded streaming and reader lock cleanup', () => {
+  it('exits and releases the reader lock when aborted', async () => {
+    const stalledStream = new ReadableStream<string>({
+      start() {
+        // intentionally never enqueues or closes
+      },
+    });
+    const controller = new AbortController();
+    const onLog = vi.fn();
+
+    const promise = streamReadableToLogs(stalledStream, 'info', onLog, {
+      signal: controller.signal,
+      idleTimeoutMs: 5_000,
+      maxLines: 50,
+    });
+
+    setTimeout(() => controller.abort(), 15);
+    const result = await promise;
+
+    expect(result.stopReason).toBe('aborted');
+    expect(stalledStream.locked).toBe(false);
+  });
+
+  it('exits and releases the reader lock when idle timeout expires', async () => {
+    const stalledStream = new ReadableStream<string>({
+      start(controller) {
+        controller.enqueue('first line\n');
+        // then stalls indefinitely
+      },
+    });
+    const onLog = vi.fn();
+
+    const result = await streamReadableToLogs(stalledStream, 'info', onLog, {
+      idleTimeoutMs: 30,
+      maxLines: 50,
+    });
+
+    expect(result.stopReason).toBe('idle_timeout');
+    expect(result.linesEmitted).toBe(1);
+    expect(stalledStream.locked).toBe(false);
+    expect(onLog).toHaveBeenCalledWith('info', 'first line');
+    expect(onLog).toHaveBeenCalledWith('warning', expect.stringContaining('idle timeout'));
+  });
+
+  it('exits and releases the reader lock when max line cap is reached', async () => {
+    const noisyStream = new ReadableStream<string>({
+      start(controller) {
+        controller.enqueue('line 1\nline 2\nline 3\nline 4\nline 5\n');
+      },
+    });
+    const onLog = vi.fn();
+
+    const result = await streamReadableToLogs(noisyStream, 'info', onLog, {
+      idleTimeoutMs: 5_000,
+      maxLines: 3,
+    });
+
+    expect(result.stopReason).toBe('line_cap');
+    expect(result.linesEmitted).toBe(3);
+    expect(noisyStream.locked).toBe(false);
+    expect(onLog).toHaveBeenCalledWith('warning', expect.stringContaining('reached cap (3 lines)'));
   });
 });

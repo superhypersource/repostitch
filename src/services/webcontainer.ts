@@ -12,13 +12,41 @@ export type LogLevel = 'info' | 'success' | 'warning' | 'error';
 export type LogCallback = (level: LogLevel, message: string) => void;
 export type PhaseCallback = (phase: WebContainerPhase) => void;
 
+export interface StitchRunResult {
+  status: 'completed' | 'cancelled';
+  url: string | null;
+  reason?: string;
+}
+
+export interface StitchAndRunParams {
+  projectTitle: string;
+  repos: RepoItem[];
+  blueprint?: ProductBlueprint | null;
+  token?: string | null;
+  onLog: LogCallback;
+  onPhase: PhaseCallback;
+  onServerReady: (url: string) => void;
+  signal?: AbortSignal;
+  /** Optional override for deterministic unit tests without booting WebContainer */
+  runOverride?: (signal: AbortSignal) => Promise<string>;
+}
+
+interface QueuedStitchRequest {
+  params: StitchAndRunParams;
+  controller: AbortController;
+  resolve: (result: StitchRunResult) => void;
+  reject: (err: unknown) => void;
+  cleanupCallerSignal: () => void;
+}
+
 interface WebContainerGlobalState {
   baseMounted: boolean;
   depsInstalled: boolean;
   installPromise: Promise<void> | null;
   devServerUrl: string | null;
   devServerPromise: Promise<string> | null;
-  stitchChain: Promise<string>;
+  activeStitch: QueuedStitchRequest | null;
+  pendingStitch: QueuedStitchRequest | null;
 }
 
 declare global {
@@ -35,7 +63,8 @@ function getWcState(): WebContainerGlobalState {
       installPromise: null,
       devServerUrl: null,
       devServerPromise: null,
-      stitchChain: Promise.resolve(''),
+      activeStitch: null,
+      pendingStitch: null,
     };
   }
   return globalThis.__REPOSTITCH_WC_STATE__;
@@ -603,37 +632,179 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   };
 }
 
-function streamReadableToLogs(
+export const DEFAULT_LOG_STREAM_IDLE_TIMEOUT_MS = 30_000;
+export const DEFAULT_LOG_STREAM_MAX_LINES = 500;
+
+export interface StreamReadableToLogsOptions {
+  signal?: AbortSignal;
+  idleTimeoutMs?: number;
+  maxLines?: number;
+}
+
+export type StreamLogStopReason = 'eof' | 'aborted' | 'idle_timeout' | 'line_cap' | 'error';
+
+export interface StreamReadableToLogsResult {
+  linesEmitted: number;
+  stopReason: StreamLogStopReason;
+}
+
+type GuardedReadOutcome =
+  | { kind: 'chunk'; value: string | undefined; done: boolean }
+  | { kind: 'aborted' }
+  | { kind: 'idle_timeout' };
+
+function readChunkWithGuards(
+  reader: ReadableStreamDefaultReader<string>,
+  signal: AbortSignal | undefined,
+  idleTimeoutMs: number
+): Promise<GuardedReadOutcome> {
+  if (signal?.aborted) {
+    return Promise.resolve({ kind: 'aborted' });
+  }
+
+  return new Promise<GuardedReadOutcome>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      signal?.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ kind: 'aborted' });
+    };
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    if (Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0) {
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ kind: 'idle_timeout' });
+      }, idleTimeoutMs);
+    }
+
+    reader
+      .read()
+      .then((res) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ kind: 'chunk', value: res.value, done: res.done });
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      });
+  });
+}
+
+export async function streamReadableToLogs(
   readable: ReadableStream<string>,
   level: LogLevel,
-  onLog: LogCallback
-): Promise<void> {
+  onLog: LogCallback,
+  options: StreamReadableToLogsOptions = {}
+): Promise<StreamReadableToLogsResult> {
+  const {
+    signal,
+    idleTimeoutMs = DEFAULT_LOG_STREAM_IDLE_TIMEOUT_MS,
+    maxLines = DEFAULT_LOG_STREAM_MAX_LINES,
+  } = options;
+  const resolvedMaxLines =
+    typeof maxLines === 'number' && Number.isFinite(maxLines) && maxLines > 0
+      ? Math.floor(maxLines)
+      : DEFAULT_LOG_STREAM_MAX_LINES;
+
   const reader = readable.getReader();
   let buffer = '';
+  let linesEmitted = 0;
+  let stopReason: StreamLogStopReason = 'eof';
 
-  return (async () => {
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        buffer += stripAnsi(value);
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
-          const clean = line.trim();
-          if (clean && !/^[\\|/\-]+$/.test(clean)) {
-            onLog(level, clean);
+  try {
+    while (true) {
+      if (signal?.aborted) {
+        stopReason = 'aborted';
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      if (linesEmitted >= resolvedMaxLines) {
+        stopReason = 'line_cap';
+        await reader.cancel().catch(() => {});
+        break;
+      }
+
+      const outcome = await readChunkWithGuards(reader, signal, idleTimeoutMs);
+      if (outcome.kind === 'aborted') {
+        stopReason = 'aborted';
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      if (outcome.kind === 'idle_timeout') {
+        stopReason = 'idle_timeout';
+        onLog(
+          'warning',
+          `[webcontainer] Log stream idle timeout (${idleTimeoutMs}ms) reached; closing reader.`
+        );
+        await reader.cancel().catch(() => {});
+        break;
+      }
+
+      if (outcome.done) {
+        stopReason = 'eof';
+        break;
+      }
+      if (!outcome.value) continue;
+
+      buffer += stripAnsi(outcome.value);
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const clean = line.trim();
+        if (clean && !/^[\\|/\-]+$/.test(clean)) {
+          onLog(level, clean);
+          linesEmitted += 1;
+          if (linesEmitted >= resolvedMaxLines) {
+            onLog(
+              'warning',
+              `[webcontainer] Log stream reached cap (${resolvedMaxLines} lines); pausing further output.`
+            );
+            stopReason = 'line_cap';
+            await reader.cancel().catch(() => {});
+            break;
           }
         }
       }
-      if (buffer.trim()) {
-        onLog(level, buffer.trim());
+      if (stopReason === 'line_cap') {
+        break;
       }
-    } finally {
-      reader.releaseLock();
     }
-  })();
+
+    if (stopReason === 'eof' && buffer.trim() && linesEmitted < resolvedMaxLines) {
+      onLog(level, buffer.trim());
+      linesEmitted += 1;
+    }
+  } catch {
+    stopReason = signal?.aborted ? 'aborted' : 'error';
+    await reader.cancel().catch(() => {});
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore if already released
+    }
+  }
+
+  return { linesEmitted, stopReason };
 }
 
 export async function bootWebContainerSingleton(
@@ -709,11 +880,13 @@ export async function ensureBaseAndServerWithInstance(
       state.installPromise = new Promise<void>((resolve, reject) => {
         let settled = false;
         let installProc: SpawnedWebContainerProcess | null = null;
+        const installLogController = new AbortController();
 
         const finishResolve = () => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          installLogController.abort();
           resolve();
         };
 
@@ -721,6 +894,7 @@ export async function ensureBaseAndServerWithInstance(
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          installLogController.abort();
           reject(err);
         };
 
@@ -749,7 +923,11 @@ export async function ensureBaseAndServerWithInstance(
               }
               return;
             }
-            void streamReadableToLogs(proc.output, 'info', onLog);
+            void streamReadableToLogs(proc.output, 'info', onLog, {
+              signal: installLogController.signal,
+              idleTimeoutMs: Math.min(installTimeoutMs, DEFAULT_LOG_STREAM_IDLE_TIMEOUT_MS),
+              maxLines: DEFAULT_LOG_STREAM_MAX_LINES,
+            });
             return proc.exit.then((exitCode) => {
               if (settled) return;
               if (exitCode !== 0) {
@@ -781,6 +959,7 @@ export async function ensureBaseAndServerWithInstance(
     state.devServerPromise = new Promise<string>((resolve, reject) => {
       let settled = false;
       let devProc: SpawnedWebContainerProcess | null = null;
+      const devLogController = new AbortController();
 
       const unsubscribe = wc.on('server-ready', (_port, url) => {
         if (settled) return;
@@ -798,6 +977,7 @@ export async function ensureBaseAndServerWithInstance(
         settled = true;
         clearTimeout(timer);
         unsubscribe();
+        devLogController.abort();
         reject(err);
       };
 
@@ -823,8 +1003,13 @@ export async function ensureBaseAndServerWithInstance(
             }
             return;
           }
-          void streamReadableToLogs(proc.output, 'info', onLog);
+          void streamReadableToLogs(proc.output, 'info', onLog, {
+            signal: devLogController.signal,
+            idleTimeoutMs: DEFAULT_LOG_STREAM_IDLE_TIMEOUT_MS,
+            maxLines: DEFAULT_LOG_STREAM_MAX_LINES,
+          });
           return proc.exit.then((code) => {
+            devLogController.abort();
             if (!settled) {
               fail(new Error(`Vite dev server exited unexpectedly (code ${code})`));
             }
@@ -1731,127 +1916,254 @@ export function generateStandaloneThreeSurfaceAppTsx(
   });
 }
 
-export function stitchAndRunInWebContainer(params: {
-  projectTitle: string;
-  repos: RepoItem[];
-  blueprint?: ProductBlueprint | null;
-  token?: string | null;
-  onLog: LogCallback;
-  onPhase: PhaseCallback;
-  onServerReady: (url: string) => void;
-}): Promise<string> {
-  const state = getWcState();
-  state.stitchChain = state.stitchChain
-    .catch(() => '')
-    .then(async () => {
-      const { projectTitle, repos, blueprint, token, onLog, onPhase, onServerReady } = params;
-      const { wc, url } = await ensureBaseAndServer(onLog, onPhase, onServerReady);
+async function executeStitchRun(
+  params: StitchAndRunParams,
+  signal: AbortSignal
+): Promise<StitchRunResult> {
+  if (signal.aborted) {
+    return {
+      status: 'cancelled',
+      url: null,
+      reason: typeof signal.reason === 'string' ? signal.reason : 'Cancelled',
+    };
+  }
 
-      onPhase('stitching');
-      const selectedEntries = repos.flatMap((repo) =>
-        repo.components
-          .filter((c) => c.selected && !c.isPlaceholder)
-          .map((comp) => ({ repo, comp }))
-      );
+  if (params.runOverride) {
+    const url = await params.runOverride(signal);
+    if (signal.aborted) {
+      return {
+        status: 'cancelled',
+        url: null,
+        reason: typeof signal.reason === 'string' ? signal.reason : 'Cancelled',
+      };
+    }
+    return { status: 'completed', url };
+  }
 
-      onLog(
-        'info',
-        `[stitch] Fetching raw source for ${selectedEntries.length} selected components...`
-      );
+  const { projectTitle, repos, blueprint, token, onLog, onPhase, onServerReady } = params;
+  const { wc, url } = await ensureBaseAndServer(onLog, onPhase, onServerReady);
 
-      const preparedModules: PreparedModule[] = await Promise.all(
-        selectedEntries.map(async ({ repo, comp }, idx) => {
-          let rawSource: string | null = null;
-          try {
-            rawSource = await fetchRepoComponentSource(
-              repo.owner,
-              repo.repo,
-              repo.selectedBranch || repo.defaultBranch,
-              comp.filePath,
-              token
-            );
-            onLog('success', `✓ Fetched raw ${repo.slug}/${comp.filePath}`);
-          } catch {
-            onLog(
-              'info',
-              `[adapter] Using interactive sandbox widget for ${repo.slug}/${comp.filePath}`
-            );
-          }
+  if (signal.aborted) {
+    return { status: 'cancelled', url: null, reason: 'Cancelled before stitching' };
+  }
 
-          if (rawSource) {
-            const liveModule = tryPrepareLiveSource(repo, comp, rawSource, idx);
-            if (liveModule) {
-              return liveModule;
-            }
-          }
+  onPhase('stitching');
+  const selectedEntries = repos.flatMap((repo) =>
+    repo.components
+      .filter((c) => c.selected && !c.isPlaceholder)
+      .map((comp) => ({ repo, comp }))
+  );
 
-          return buildInteractiveSandboxAdapter(repo, comp, rawSource, idx);
-        })
-      );
+  onLog(
+    'info',
+    `[stitch] Fetching raw source for ${selectedEntries.length} selected components...`
+  );
 
-      for (const dir of ['src/stitched', 'src/mocks/stubs', 'src/styles']) {
-        try {
-          const existingFiles = await wc.fs.readdir(dir);
-          if (dir !== 'src/styles') {
-            await Promise.all(existingFiles.map((f) => wc.fs.rm(`${dir}/${f}`, { force: true })));
-          }
-        } catch {
-          await wc.fs.mkdir(dir, { recursive: true });
+  const preparedModules: PreparedModule[] = await Promise.all(
+    selectedEntries.map(async ({ repo, comp }, idx) => {
+      let rawSource: string | null = null;
+      try {
+        rawSource = await fetchRepoComponentSource(
+          repo.owner,
+          repo.repo,
+          repo.selectedBranch || repo.defaultBranch,
+          comp.filePath,
+          token
+        );
+        onLog('success', `✓ Fetched raw ${repo.slug}/${comp.filePath}`);
+      } catch {
+        onLog(
+          'info',
+          `[adapter] Using interactive sandbox widget for ${repo.slug}/${comp.filePath}`
+        );
+      }
+
+      if (rawSource) {
+        const liveModule = tryPrepareLiveSource(repo, comp, rawSource, idx);
+        if (liveModule) {
+          return liveModule;
         }
       }
 
-      // Ensure ~/styles and @/styles fallback stubs exist even on pre-booted containers
-      await Promise.all([
-        wc.fs.writeFile('src/styles.ts', '// Fallback stub for ~/styles or @/styles imports\nexport default {};\n'),
-        wc.fs.writeFile('src/styles.css', '/* Fallback stylesheet for ~/styles.css imports */\n'),
-        wc.fs.writeFile('src/styles/index.ts', '// Fallback directory index stub for ~/styles imports\nexport default {};\n'),
-        wc.fs.writeFile('src/styles/index.css', '/* Fallback stylesheet for ~/styles/index.css imports */\n'),
-      ]);
+      return buildInteractiveSandboxAdapter(repo, comp, rawSource, idx);
+    })
+  );
 
-      const allStubs = preparedModules.flatMap((m) => m.stubs);
-      await Promise.all(
-        allStubs.map((stub) => wc.fs.writeFile(`src/mocks/stubs/${stub.fileName}`, stub.code))
-      );
+  if (signal.aborted) {
+    return { status: 'cancelled', url: null, reason: 'Cancelled before writing stitched files' };
+  }
 
-      await Promise.all(
-        preparedModules.map((mod) => wc.fs.writeFile(`src/stitched/${mod.fileName}`, mod.code))
-      );
+  for (const dir of ['src/stitched', 'src/mocks/stubs', 'src/styles']) {
+    try {
+      const existingFiles = await wc.fs.readdir(dir);
+      if (dir !== 'src/styles') {
+        await Promise.all(existingFiles.map((f) => wc.fs.rm(`${dir}/${f}`, { force: true })));
+      }
+    } catch {
+      await wc.fs.mkdir(dir, { recursive: true });
+    }
+  }
 
-      const activeBlueprint =
-        blueprint ??
-        buildLocalBlueprint(
-          projectTitle,
-          repos.map((r) => ({
-            slug: r.slug,
-            description: r.description,
-            topics: r.topics ?? [],
-            readmeExcerpt: '',
-            selectedComponents: r.components
-              .filter((c) => c.selected && !c.isPlaceholder)
-              .map((c) => c.name),
-            framework: r.framework,
-          }))
-        );
+  // Ensure ~/styles and @/styles fallback stubs exist even on pre-booted containers
+  await Promise.all([
+    wc.fs.writeFile('src/styles.ts', '// Fallback stub for ~/styles or @/styles imports\nexport default {};\n'),
+    wc.fs.writeFile('src/styles.css', '/* Fallback stylesheet for ~/styles.css imports */\n'),
+    wc.fs.writeFile('src/styles/index.ts', '// Fallback directory index stub for ~/styles imports\nexport default {};\n'),
+    wc.fs.writeFile('src/styles/index.css', '/* Fallback stylesheet for ~/styles/index.css imports */\n'),
+  ]);
 
-      const appSource = buildThreeSurfaceAppCode({
-        projectTitle,
-        repos,
-        blueprint: activeBlueprint,
-        modules: preparedModules,
-        standalone: false,
-      });
-      await wc.fs.writeFile('src/App.tsx', appSource);
+  const allStubs = preparedModules.flatMap((m) => m.stubs);
+  await Promise.all(
+    allStubs.map((stub) => wc.fs.writeFile(`src/mocks/stubs/${stub.fileName}`, stub.code))
+  );
 
-      const liveCount = preparedModules.filter((m) => m.mode === 'live-source').length;
-      const adapterCount = preparedModules.length - liveCount;
-      onLog(
-        'success',
-        `✓ Stitched 3-Surface App (${activeBlueprint.productName} · ${liveCount} live, ${adapterCount} adapters)`
-      );
-      onPhase('ready');
-      onServerReady(url);
-      return url;
+  await Promise.all(
+    preparedModules.map((mod) => wc.fs.writeFile(`src/stitched/${mod.fileName}`, mod.code))
+  );
+
+  const activeBlueprint =
+    blueprint ??
+    buildLocalBlueprint(
+      projectTitle,
+      repos.map((r) => ({
+        slug: r.slug,
+        description: r.description,
+        topics: r.topics ?? [],
+        readmeExcerpt: '',
+        selectedComponents: r.components
+          .filter((c) => c.selected && !c.isPlaceholder)
+          .map((c) => c.name),
+        framework: r.framework,
+      }))
+    );
+
+  const appSource = buildThreeSurfaceAppCode({
+    projectTitle,
+    repos,
+    blueprint: activeBlueprint,
+    modules: preparedModules,
+    standalone: false,
+  });
+  await wc.fs.writeFile('src/App.tsx', appSource);
+
+  const liveCount = preparedModules.filter((m) => m.mode === 'live-source').length;
+  const adapterCount = preparedModules.length - liveCount;
+  onLog(
+    'success',
+    `✓ Stitched 3-Surface App (${activeBlueprint.productName} · ${liveCount} live, ${adapterCount} adapters)`
+  );
+  onPhase('ready');
+  onServerReady(url);
+  return { status: 'completed', url };
+}
+
+function drainStitchQueue(state: WebContainerGlobalState): void {
+  if (state.activeStitch || !state.pendingStitch) {
+    return;
+  }
+
+  const next = state.pendingStitch;
+  state.pendingStitch = null;
+
+  if (next.controller.signal.aborted) {
+    next.cleanupCallerSignal();
+    next.resolve({
+      status: 'cancelled',
+      url: null,
+      reason: 'Cancelled before execution',
     });
+    return;
+  }
 
-  return state.stitchChain;
+  state.activeStitch = next;
+
+  void executeStitchRun(next.params, next.controller.signal)
+    .then((result) => {
+      next.resolve(result);
+    })
+    .catch((err) => {
+      if (next.controller.signal.aborted) {
+        next.resolve({
+          status: 'cancelled',
+          url: null,
+          reason: err instanceof Error ? err.message : 'Cancelled',
+        });
+      } else {
+        next.reject(err);
+      }
+    })
+    .finally(() => {
+      next.cleanupCallerSignal();
+      if (state.activeStitch === next) {
+        state.activeStitch = null;
+      }
+      drainStitchQueue(state);
+    });
+}
+
+export function stitchAndRunInWebContainer(
+  params: StitchAndRunParams
+): Promise<StitchRunResult> {
+  const state = getWcState();
+
+  if (params.signal?.aborted) {
+    return Promise.resolve({
+      status: 'cancelled',
+      url: null,
+      reason: 'Cancelled by caller',
+    });
+  }
+
+  return new Promise<StitchRunResult>((resolve, reject) => {
+    const controller = new AbortController();
+
+    const onCallerAbort = () => {
+      controller.abort('Cancelled by caller');
+      if (state.pendingStitch?.controller === controller) {
+        const cancelledReq = state.pendingStitch;
+        state.pendingStitch = null;
+        cancelledReq.cleanupCallerSignal();
+        cancelledReq.resolve({
+          status: 'cancelled',
+          url: null,
+          reason: 'Cancelled by caller',
+        });
+      }
+    };
+
+    params.signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+    const request: QueuedStitchRequest = {
+      params,
+      controller,
+      resolve,
+      reject,
+      cleanupCallerSignal: () => {
+        params.signal?.removeEventListener('abort', onCallerAbort);
+      },
+    };
+
+    if (!state.activeStitch) {
+      state.pendingStitch = request;
+      drainStitchQueue(state);
+      return;
+    }
+
+    if (state.pendingStitch) {
+      const superseded = state.pendingStitch;
+      superseded.controller.abort('Superseded by newer WebContainer stitch request');
+      superseded.cleanupCallerSignal();
+      superseded.params.onLog(
+        'info',
+        '[webcontainer] Superseded queued rebuild with newer stitch request.'
+      );
+      superseded.resolve({
+        status: 'cancelled',
+        url: null,
+        reason: 'Superseded by newer WebContainer stitch request',
+      });
+    }
+
+    state.pendingStitch = request;
+  });
 }

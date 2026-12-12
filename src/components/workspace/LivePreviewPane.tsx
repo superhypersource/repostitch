@@ -12,6 +12,7 @@ import {
   getOrBuildRepoDossier,
 } from '../../services/slashGraphDossier';
 import { useShallow } from 'zustand/react/shallow';
+import { formatRunStopReason } from '../../services/runController';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -38,7 +39,9 @@ export function LivePreviewPane() {
     isGeneratingDesign,
     generateDesign,
     refineDesign,
-    cancelActiveAiRun,
+    cancelActiveRun,
+    activeRun,
+    lastRunSummary,
     handlePreviewRuntimeError,
     productBlueprint,
     productBrief,
@@ -72,7 +75,9 @@ export function LivePreviewPane() {
       isGeneratingDesign: s.isGeneratingDesign,
       generateDesign: s.generateDesign,
       refineDesign: s.refineDesign,
-      cancelActiveAiRun: s.cancelActiveAiRun,
+      cancelActiveRun: s.cancelActiveRun,
+      activeRun: s.activeRun,
+      lastRunSummary: s.lastRunSummary,
       handlePreviewRuntimeError: s.handlePreviewRuntimeError,
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
@@ -251,9 +256,11 @@ export function LivePreviewPane() {
     [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode]
   );
 
+  const isRunActive = Boolean(activeRun) || isGeneratingDesign || isSynthesizing;
+
   const handleRefineSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!refinePrompt.trim() || isGeneratingDesign) return;
+    if (!refinePrompt.trim() || isRunActive) return;
     const text = refinePrompt;
     setRefinePrompt('');
     await refineDesign(text);
@@ -551,7 +558,7 @@ export function LivePreviewPane() {
 
           <button
             type="button"
-            disabled={isGeneratingDesign || isSynthesizing}
+            disabled={isRunActive}
             onClick={() => void generateDesign()}
             title="Generate bespoke interactive UI for current surface"
             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
@@ -559,18 +566,29 @@ export function LivePreviewPane() {
             <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
               auto_fix_high
             </span>
-            <span>{isGeneratingDesign ? 'Designing...' : 'Generate Design'}</span>
+            <span>{isRunActive ? 'Designing...' : 'Generate Design'}</span>
           </button>
 
           <button
             type="button"
-            disabled={isGeneratingDesign || isSynthesizing}
+            disabled={isRunActive}
             onClick={() => void generateAllSelectedScreens()}
             title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
           >
             <span>Build All ({productBrief.selectedScreens.length})</span>
           </button>
+
+          {isRunActive && (
+            <button
+              type="button"
+              onClick={cancelActiveRun}
+              title="Cancel active autonomous run"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-error/60 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
+            >
+              <span>Cancel</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -596,6 +614,26 @@ export function LivePreviewPane() {
             <span className="font-label text-label-md text-on-background truncate">
               {productBlueprint.productName}
             </span>
+            {!isRunActive && lastRunSummary && (
+              <span
+                role="status"
+                title={
+                  lastRunSummary.errorMessage
+                    ? `Stop reason: ${lastRunSummary.stopReason} — ${lastRunSummary.errorMessage}`
+                    : `Stop reason: ${lastRunSummary.stopReason} (${lastRunSummary.completedSteps}/${lastRunSummary.totalSteps} steps)`
+                }
+                className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] shrink-0 ${
+                  lastRunSummary.stopReason === 'completed'
+                    ? 'bg-success/10 border-success/40 text-success'
+                    : lastRunSummary.stopReason === 'cancelled' ||
+                        lastRunSummary.stopReason === 'iteration_cap'
+                      ? 'bg-warning/10 border-warning/40 text-warning'
+                      : 'bg-error/10 border-error/40 text-error'
+                }`}
+              >
+                {formatRunStopReason(lastRunSummary.stopReason)}
+              </span>
+            )}
             {(activeVersion?.fallbackReason || productBlueprint.synthesisError) && (
               <span
                 title={activeVersion?.fallbackReason || productBlueprint.synthesisError}
@@ -685,7 +723,7 @@ export function LivePreviewPane() {
             </button>
             <button
               type="button"
-              disabled={isSynthesizing}
+              disabled={isRunActive}
               onClick={() => void inventProduct()}
               title="Re-synthesize product blueprint"
               className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
@@ -1188,19 +1226,21 @@ export function LivePreviewPane() {
           <div
             className={`${deviceWidthClass} flex-1 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
           >
-            {(isGeneratingDesign || isSynthesizing) && (
+            {isRunActive && (
               <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 text-center p-4">
                 <span className="material-symbols-outlined text-[24px] text-primary animate-spin" aria-hidden="true">
                   progress_activity
                 </span>
                 <span className="font-mono text-mono-sm text-on-surface">
-                  {isSynthesizing
-                    ? 'Running bounded blueprint synthesis & audit...'
-                    : `Running bounded ${surfaceMode} refinement & rubric audit...`}
+                  {activeRun
+                    ? `${activeRun.currentStepLabel} (${activeRun.completedSteps}/${activeRun.totalSteps})`
+                    : isSynthesizing
+                      ? 'Running bounded blueprint synthesis & audit...'
+                      : `Running bounded ${surfaceMode} refinement & rubric audit...`}
                 </span>
                 <button
                   type="button"
-                  onClick={cancelActiveAiRun}
+                  onClick={cancelActiveRun}
                   className="px-3 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
                 >
                   Cancel Run
@@ -1396,7 +1436,7 @@ export function LivePreviewPane() {
                 <button
                   key={chip.label}
                   type="button"
-                  disabled={isGeneratingDesign}
+                  disabled={isRunActive}
                   onClick={() => void refineDesign(chip.cmd)}
                   className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
                 >
@@ -1421,10 +1461,10 @@ export function LivePreviewPane() {
               />
               <button
                 type="submit"
-                disabled={isGeneratingDesign || !refinePrompt.trim()}
+                disabled={isRunActive || !refinePrompt.trim()}
                 className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors disabled:opacity-45 shrink-0"
               >
-                {isGeneratingDesign ? 'Refining...' : 'Refine'}
+                {isRunActive ? 'Refining...' : 'Refine'}
               </button>
             </form>
           </div>

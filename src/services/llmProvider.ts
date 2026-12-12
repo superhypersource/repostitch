@@ -287,6 +287,9 @@ export async function callLlmCompletion(
 
     // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
     if (res.status === 400 && jsonMode) {
+      if (signal?.aborted) {
+        throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      }
       const retryPayload: Record<string, unknown> = {
         model,
         messages: normalizedMessages,
