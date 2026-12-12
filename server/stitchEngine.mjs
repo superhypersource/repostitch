@@ -1055,6 +1055,23 @@ export async function analyzeRepositories(repoInputs, options = {}) {
   };
 }
 
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function serializeJsValue(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 export async function stitchRepositories(
   {
     projectName = 'RepoStitch App',
@@ -1189,11 +1206,15 @@ export async function stitchRepositories(
 import manifest from '../repostitch.manifest.json';
 
 export default function App() {
+  const title = ${serializeJsValue(projectName)};
+  const preset = ${serializeJsValue(preset)};
+  const buildId = ${serializeJsValue(buildId)};
   return (
     <main style={{ minHeight: '100vh', background: '#09090B', color: '#FAFAFA', padding: '48px', fontFamily: 'Inter, system-ui, sans-serif' }}>
-      <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>{manifest.projectName}</h1>
-      <p style={{ color: '#A1A1AA', marginBottom: '24px' }}>
-        Preset: {manifest.preset} · Build {manifest.buildId} · {manifest.stats.fetchedFileCount} fetched source files
+      <h1 style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>{title}</h1>
+      <p style={{ color: '#A1A1AA', marginBottom: '8px' }}>Preset: {preset} · Build {buildId}</p>
+      <p style={{ color: '#71717A', marginBottom: '24px', fontSize: '0.85rem' }}>
+        {manifest.stats.fetchedFileCount} fetched source files
       </p>
       <section style={{ display: 'grid', gap: '16px', maxWidth: '880px' }}>
         {manifest.repos.map((repo) => (
@@ -1257,7 +1278,7 @@ export default function App() {
     },
     {
       path: 'index.html',
-      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${projectName.replace(/</g, '&lt;')}</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>\n`,
+      content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(projectName)}</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>\n`,
     },
     {
       path: 'src/main.tsx',
@@ -1311,7 +1332,16 @@ export async function extractZipBufferSafe(buffer, outDir) {
     if (relPath.includes('\0')) {
       throw new Error(`Unsafe archive entry path: ${relPath}`);
     }
-    const dest = path.resolve(resolvedRoot, relPath);
+    if (
+      path.isAbsolute(relPath) ||
+      relPath.startsWith('/') ||
+      relPath.startsWith('\\') ||
+      /^[a-zA-Z]:/.test(relPath)
+    ) {
+      throw new Error(`Archive entry escapes output directory: ${relPath}`);
+    }
+    const normalizedRelPath = relPath.replace(/\\/g, '/');
+    const dest = path.resolve(resolvedRoot, normalizedRelPath);
     const relative = path.relative(resolvedRoot, dest);
     if (
       relative === '..' ||
