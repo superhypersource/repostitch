@@ -19,14 +19,19 @@ vi.stubGlobal('localStorage', localStorageStub);
 vi.stubGlobal('window', { localStorage: localStorageStub });
 
 const {
-  buildInvoicesForPlan,
   DEFAULT_AI_CREDITS_USED,
   getPeakReposPerProject,
   useOrgStore,
 } = await import('./orgStore');
+const { setApiSessionToken } = await import('../services/apiClient');
 const baseline = useOrgStore.getState();
 
 beforeEach(() => {
+  memory.clear();
+  setApiSessionToken(null);
+  vi.unstubAllGlobals();
+  vi.stubGlobal('localStorage', localStorageStub);
+  vi.stubGlobal('window', { localStorage: localStorageStub });
   useOrgStore.setState(baseline, true);
 });
 
@@ -203,36 +208,129 @@ describe('plan changes', () => {
   });
 });
 
-describe('billing usage and plan-aware invoices', () => {
-  it('seeds aiCreditsUsed and derives consistent annual team invoices', () => {
+describe('billing usage, honest invoices, and backend persistence', () => {
+  it('seeds aiCreditsUsed with zero fabricated invoices', () => {
     const s = useOrgStore.getState();
     expect(s.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
-    expect(s.invoices).toHaveLength(2);
-    expect(s.invoices.every((inv) => inv.amount === '$390.00')).toBe(true);
-    expect(s.invoices.every((inv) => inv.plan === 'team' && inv.billingCycle === 'annual')).toBe(true);
+    expect(s.invoices).toEqual([]);
   });
 
-  it('updates invoices consistently when toggling billing cycle and switching plans', () => {
-    useOrgStore.getState().setBillingCycle('monthly');
-    let invoices = useOrgStore.getState().invoices;
-    expect(invoices).toHaveLength(3);
-    expect(invoices.every((inv) => inv.amount === '$39.00')).toBe(true);
-
-    useOrgStore.getState().setPlan('pro');
-    invoices = useOrgStore.getState().invoices;
-    expect(invoices).toHaveLength(3);
-    expect(invoices.every((inv) => inv.amount === '$19.00')).toBe(true);
-
-    useOrgStore.getState().setBillingCycle('annual');
-    invoices = useOrgStore.getState().invoices;
-    expect(invoices).toHaveLength(2);
-    expect(invoices.every((inv) => inv.amount === '$190.00')).toBe(true);
-
+  it('records one real invoice on confirmed paid upgrade and schedules downgrades for period end', async () => {
     useOrgStore.getState().setPlan('free');
     expect(useOrgStore.getState().invoices).toEqual([]);
 
-    useOrgStore.getState().setPlan('enterprise');
+    const upgrade = await useOrgStore.getState().commitBillingChange({
+      plan: 'pro',
+      billingCycle: 'monthly',
+      couponCode: 'SAVE20',
+      paymentMethodLast4: '4242',
+    });
+    expect(upgrade.ok).toBe(true);
+    expect(upgrade.scheduled).toBe(false);
+    expect(useOrgStore.getState().org.plan).toBe('pro');
+    expect(useOrgStore.getState().org.billingCycle).toBe('monthly');
+    expect(useOrgStore.getState().invoices).toHaveLength(1);
+    expect(useOrgStore.getState().invoices[0]?.amount).toBe('$15.20');
+    expect(useOrgStore.getState().invoices[0]?.id).not.toBe('INV-2026-012');
+
+    // Downgrade keeps Pro active and schedules Free at period end without adding invoices
+    const downgrade = await useOrgStore.getState().commitBillingChange({
+      plan: 'free',
+      billingCycle: 'monthly',
+    });
+    expect(downgrade.ok).toBe(true);
+    expect(downgrade.scheduled).toBe(true);
+    expect(useOrgStore.getState().org.plan).toBe('pro');
+    expect(useOrgStore.getState().org.pendingPlan).toBe('free');
+    expect(useOrgStore.getState().invoices).toHaveLength(1);
+
+    // Canceling pending downgrade clears pendingPlan
+    const canceled = await useOrgStore.getState().cancelPendingDowngrade();
+    expect(canceled.ok).toBe(true);
+    expect(useOrgStore.getState().org.pendingPlan).toBeNull();
+    expect(useOrgStore.getState().org.plan).toBe('pro');
+
+    // Self-serve Enterprise upgrade is blocked
+    const enterprise = await useOrgStore.getState().commitBillingChange({
+      plan: 'enterprise',
+      billingCycle: 'annual',
+    });
+    expect(enterprise.ok).toBe(false);
+    expect(useOrgStore.getState().org.plan).toBe('pro');
+  });
+
+  it('persists via PATCH /api/v1/org when an API session is active and preserves previous plan on error', async () => {
+    setApiSessionToken('tok_test_session');
+    useOrgStore.getState().setPlan('free');
+
+    // Simulate backend 403 error -> must NOT mutate org.plan
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          error: { code: 'forbidden', message: 'Billing update rejected by server.' },
+        }),
+      })
+    );
+
+    const failed = await useOrgStore.getState().commitBillingChange({
+      plan: 'pro',
+      billingCycle: 'monthly',
+    });
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toContain('rejected by server');
+    expect(useOrgStore.getState().org.plan).toBe('free');
     expect(useOrgStore.getState().invoices).toEqual([]);
+
+    // Simulate backend 200 OK -> updates org and invoices from server
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: {
+            ...baseline.org,
+            plan: 'pro',
+            billingCycle: 'annual',
+            pendingPlan: null,
+            pendingBillingCycle: null,
+          },
+          invoices: [
+            {
+              id: 'INV-2026-0001-9F2A',
+              date: '2026-12-11',
+              amount: '$190.00',
+              status: 'Paid',
+              plan: 'pro',
+              billingCycle: 'annual',
+            },
+          ],
+          invoice: {
+            id: 'INV-2026-0001-9F2A',
+            date: '2026-12-11',
+            amount: '$190.00',
+            status: 'Paid',
+            plan: 'pro',
+            billingCycle: 'annual',
+          },
+        }),
+      })
+    );
+
+    const succeeded = await useOrgStore.getState().commitBillingChange({
+      plan: 'pro',
+      billingCycle: 'annual',
+      paymentMethodLast4: '4242',
+    });
+    expect(succeeded.ok).toBe(true);
+    expect(succeeded.mode).toBe('api');
+    expect(useOrgStore.getState().org.plan).toBe('pro');
+    expect(useOrgStore.getState().org.billingCycle).toBe('annual');
+    expect(useOrgStore.getState().invoices).toHaveLength(1);
+    expect(useOrgStore.getState().invoices[0]?.id).toBe('INV-2026-0001-9F2A');
   });
 
   it('computes peak repos per project from stored projects', () => {
@@ -247,7 +345,7 @@ describe('billing usage and plan-aware invoices', () => {
     expect(getPeakReposPerProject(useOrgStore.getState().projects)).toBe(5);
   });
 
-  it('migrates legacy persisted storage without aiCreditsUsed or invoices cleanly', async () => {
+  it('migrates legacy persisted storage cleanly and strips fabricated historical invoices', async () => {
     const legacyState = {
       state: {
         org: {
@@ -259,6 +357,16 @@ describe('billing usage and plan-aware invoices', () => {
         apiKeys: baseline.apiKeys,
         projects: baseline.projects,
         audit: baseline.audit,
+        invoices: [
+          {
+            id: 'INV-2026-012',
+            date: '2026-12-01',
+            amount: '$19.00',
+            status: 'Paid',
+            plan: 'pro',
+            billingCycle: 'monthly',
+          },
+        ],
       },
       version: 0,
     };
@@ -269,6 +377,6 @@ describe('billing usage and plan-aware invoices', () => {
     expect(migrated.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
     expect(migrated.org.plan).toBe('pro');
     expect(migrated.org.billingCycle).toBe('monthly');
-    expect(migrated.invoices).toEqual(buildInvoicesForPlan('pro', 'monthly'));
+    expect(migrated.invoices).toEqual([]);
   });
 });

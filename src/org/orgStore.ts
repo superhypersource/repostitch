@@ -11,7 +11,10 @@ import { checkSeatLimit, PLANS } from '../business/plans';
 import {
   createBackendProject,
   deleteBackendProject,
+  fetchBackendOrg,
   fetchBackendProjects,
+  getApiSessionToken,
+  updateBackendOrg,
 } from '../services/apiClient';
 import type { DesignPresetId } from '../types/repostitch';
 
@@ -73,6 +76,23 @@ export interface Invoice {
   status: 'Paid';
   plan: PlanId;
   billingCycle: BillingCycle;
+  couponCode?: string;
+  paymentMethodLast4?: string;
+}
+
+export interface BillingChangeInput {
+  plan: PlanId;
+  billingCycle: BillingCycle;
+  couponCode?: string;
+  paymentMethodLast4?: string;
+}
+
+export interface BillingChangeResult {
+  ok: boolean;
+  error?: string;
+  invoice?: Invoice;
+  scheduled?: boolean;
+  mode?: 'api' | 'simulated';
 }
 
 export interface SsoConfig {
@@ -96,6 +116,9 @@ export interface Organization {
   slug: string;
   plan: PlanId;
   billingCycle: BillingCycle;
+  currentPeriodEnd: string;
+  pendingPlan: PlanId | null;
+  pendingBillingCycle: BillingCycle | null;
   seats: number;
   region: string;
   createdAt: string;
@@ -115,6 +138,9 @@ interface OrgState {
   // Org & billing
   setPlan: (plan: PlanId) => void;
   setBillingCycle: (cycle: BillingCycle) => void;
+  commitBillingChange: (input: BillingChangeInput) => Promise<BillingChangeResult>;
+  cancelPendingDowngrade: () => Promise<{ ok: boolean; error?: string }>;
+  hydrateOrgFromServer: () => Promise<boolean>;
 
   // Members
   inviteMember: (input: { name: string; email: string; role: Role }) => { ok: boolean; error?: string };
@@ -153,6 +179,33 @@ interface OrgState {
 
 const nowIso = () => new Date().toISOString();
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const daysFromNow = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+
+export const PLAN_RANK: Record<PlanId, number> = {
+  free: 0,
+  pro: 1,
+  team: 2,
+  enterprise: 3,
+};
+
+export const COUPON_DISCOUNTS: Record<string, number> = {
+  LAUNCH10: 0.1,
+  SAVE20: 0.2,
+  STITCH25: 0.25,
+};
+
+export function resolveCouponDiscount(code?: string): { code?: string; discountRate: number } {
+  const normalized = code?.trim().toUpperCase();
+  if (!normalized) return { discountRate: 0 };
+  const discountRate = COUPON_DISCOUNTS[normalized] ?? 0;
+  return discountRate > 0 ? { code: normalized, discountRate } : { discountRate: 0 };
+}
+
+export function isPlanDowngrade(currentPlan: PlanId, targetPlan: PlanId): boolean {
+  return PLAN_RANK[targetPlan] < PLAN_RANK[currentPlan];
+}
+
+const LEGACY_FABRICATED_INVOICE_IDS = new Set(['INV-2026-012', 'INV-2026-011', 'INV-2026-010']);
 
 function slugify(name: string): string {
   return (
@@ -174,6 +227,9 @@ const SEED_ORG: Organization = {
   slug: 'acme-labs',
   plan: 'team',
   billingCycle: 'annual',
+  currentPeriodEnd: daysFromNow(30),
+  pendingPlan: null,
+  pendingBillingCycle: null,
   seats: 25,
   region: 'us-east-1',
   createdAt: daysAgo(210),
@@ -330,36 +386,6 @@ const SEED_AUDIT: AuditEntry[] = [
 
 export const DEFAULT_AI_CREDITS_USED = 18;
 
-export function buildInvoicesForPlan(plan: PlanId, billingCycle: BillingCycle): Invoice[] {
-  const catalogPlan = PLANS[plan];
-  const price = billingCycle === 'monthly' ? catalogPlan.priceMonthly : catalogPlan.priceAnnual;
-  if (price === null || price <= 0) {
-    return [];
-  }
-
-  const amount = `$${price.toFixed(2)}`;
-  const dates =
-    billingCycle === 'annual'
-      ? [
-          { id: 'INV-2026-012', date: '2026-12-01' },
-          { id: 'INV-2026-011', date: '2025-12-01' },
-        ]
-      : [
-          { id: 'INV-2026-012', date: '2026-12-01' },
-          { id: 'INV-2026-011', date: '2026-11-01' },
-          { id: 'INV-2026-010', date: '2026-10-01' },
-        ];
-
-  return dates.map((entry) => ({
-    id: entry.id,
-    date: entry.date,
-    amount,
-    status: 'Paid',
-    plan,
-    billingCycle,
-  }));
-}
-
 export function getPeakReposPerProject(projects: Project[]): number {
   return projects.reduce((max, project) => Math.max(max, project.repos), 0);
 }
@@ -382,12 +408,16 @@ export const useOrgStore = create<OrgState>()(
       projects: SEED_PROJECTS,
       audit: SEED_AUDIT,
       aiCreditsUsed: DEFAULT_AI_CREDITS_USED,
-      invoices: buildInvoicesForPlan(SEED_ORG.plan, SEED_ORG.billingCycle),
+      invoices: [],
 
       setPlan: (plan) => {
         set((state) => ({
-          org: { ...state.org, plan },
-          invoices: buildInvoicesForPlan(plan, state.org.billingCycle),
+          org: {
+            ...state.org,
+            plan,
+            pendingPlan: null,
+            pendingBillingCycle: null,
+          },
         }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
@@ -400,7 +430,6 @@ export const useOrgStore = create<OrgState>()(
       setBillingCycle: (billingCycle) => {
         set((state) => ({
           org: { ...state.org, billingCycle },
-          invoices: buildInvoicesForPlan(state.org.plan, billingCycle),
         }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
@@ -408,6 +437,199 @@ export const useOrgStore = create<OrgState>()(
           target: billingCycle,
           severity: 'info',
         });
+      },
+
+      commitBillingChange: async ({ plan, billingCycle, couponCode, paymentMethodLast4 }) => {
+        if (plan === 'enterprise') {
+          return {
+            ok: false,
+            error: 'Enterprise plans require sales approval. Contact sales at /contact?intent=enterprise.',
+          };
+        }
+
+        const safeLast4 =
+          paymentMethodLast4 && /^\d{4}$/.test(paymentMethodLast4.trim())
+            ? paymentMethodLast4.trim()
+            : undefined;
+        const normalizedCoupon = couponCode?.trim() ? couponCode.trim().toUpperCase() : undefined;
+
+        const hasApiSession = Boolean(getApiSessionToken());
+        if (hasApiSession) {
+          const result = await updateBackendOrg({
+            plan,
+            billingCycle,
+            ...(normalizedCoupon ? { couponCode: normalizedCoupon } : {}),
+            ...(safeLast4 ? { paymentMethodLast4: safeLast4 } : {}),
+          });
+
+          if (!result.ok) {
+            return { ok: false, error: result.error };
+          }
+
+          const remoteOrg = result.data.data;
+          const remoteInvoices = Array.isArray(result.data.invoices)
+            ? result.data.invoices
+            : get().invoices;
+
+          set((state) => ({
+            org: {
+              ...state.org,
+              plan: remoteOrg.plan,
+              billingCycle: remoteOrg.billingCycle,
+              currentPeriodEnd: remoteOrg.currentPeriodEnd ?? state.org.currentPeriodEnd,
+              pendingPlan: remoteOrg.pendingPlan ?? null,
+              pendingBillingCycle: remoteOrg.pendingBillingCycle ?? null,
+              seats: remoteOrg.seats ?? state.org.seats,
+            },
+            invoices: remoteInvoices,
+          }));
+
+          const scheduled = Boolean(remoteOrg.pendingPlan);
+          get().appendAudit({
+            actor: 'demo@repostitch.dev',
+            action: scheduled ? 'billing.downgrade_scheduled' : 'billing.plan_changed',
+            target: scheduled
+              ? `${remoteOrg.plan} -> ${remoteOrg.pendingPlan}`
+              : `${remoteOrg.plan} (${remoteOrg.billingCycle})`,
+            severity: 'warning',
+          });
+
+          return {
+            ok: true,
+            invoice: result.data.invoice,
+            scheduled,
+            mode: 'api',
+          };
+        }
+
+        // Static/offline demo mode: explicit checkout confirmed, mutate locally without fabricated history.
+        const current = get().org;
+        const downgrade = isPlanDowngrade(current.plan, plan);
+        if (downgrade) {
+          const periodEnd =
+            current.currentPeriodEnd ||
+            daysFromNow(current.billingCycle === 'annual' ? 365 : 30);
+          set((state) => ({
+            org: {
+              ...state.org,
+              currentPeriodEnd: periodEnd,
+              pendingPlan: plan,
+              pendingBillingCycle: billingCycle,
+            },
+          }));
+          get().appendAudit({
+            actor: 'demo@repostitch.dev',
+            action: 'billing.downgrade_scheduled',
+            target: `${current.plan} -> ${plan} (${periodEnd.slice(0, 10)})`,
+            severity: 'warning',
+          });
+          return { ok: true, scheduled: true, mode: 'simulated' };
+        }
+
+        const catalogPlan = PLANS[plan];
+        const basePrice =
+          (billingCycle === 'monthly' ? catalogPlan.priceMonthly : catalogPlan.priceAnnual) ?? 0;
+        const { code: appliedCoupon, discountRate } = resolveCouponDiscount(normalizedCoupon);
+        const finalPrice = Math.max(0, Number((basePrice * (1 - discountRate)).toFixed(2)));
+
+        let createdInvoice: Invoice | undefined;
+        if (basePrice > 0) {
+          const now = new Date();
+          const seq = String(get().invoices.length + 1).padStart(4, '0');
+          const suffix = Math.random().toString(16).slice(2, 6).toUpperCase().padEnd(4, '0');
+          createdInvoice = {
+            id: `INV-${now.getUTCFullYear()}-${seq}-${suffix}`,
+            date: now.toISOString().slice(0, 10),
+            amount: `$${finalPrice.toFixed(2)}`,
+            status: 'Paid',
+            plan,
+            billingCycle,
+            ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
+            ...(safeLast4 ? { paymentMethodLast4: safeLast4 } : {}),
+          };
+        }
+
+        const nextPeriodEnd = daysFromNow(billingCycle === 'annual' ? 365 : 30);
+        set((state) => ({
+          org: {
+            ...state.org,
+            plan,
+            billingCycle,
+            currentPeriodEnd: nextPeriodEnd,
+            pendingPlan: null,
+            pendingBillingCycle: null,
+          },
+          invoices: createdInvoice ? [createdInvoice, ...state.invoices] : state.invoices,
+        }));
+        get().appendAudit({
+          actor: 'demo@repostitch.dev',
+          action: plan !== current.plan ? 'billing.plan_changed' : 'billing.cycle_changed',
+          target: `${plan} (${billingCycle})`,
+          severity: plan !== current.plan ? 'warning' : 'info',
+        });
+
+        return { ok: true, invoice: createdInvoice, scheduled: false, mode: 'simulated' };
+      },
+
+      cancelPendingDowngrade: async () => {
+        const hasApiSession = Boolean(getApiSessionToken());
+        if (hasApiSession) {
+          const result = await updateBackendOrg({ cancelPendingDowngrade: true });
+          if (!result.ok) {
+            return { ok: false, error: result.error };
+          }
+          const remoteOrg = result.data.data;
+          set((state) => ({
+            org: {
+              ...state.org,
+              plan: remoteOrg.plan,
+              billingCycle: remoteOrg.billingCycle,
+              currentPeriodEnd: remoteOrg.currentPeriodEnd ?? state.org.currentPeriodEnd,
+              pendingPlan: remoteOrg.pendingPlan ?? null,
+              pendingBillingCycle: remoteOrg.pendingBillingCycle ?? null,
+            },
+            ...(Array.isArray(result.data.invoices) ? { invoices: result.data.invoices } : {}),
+          }));
+        } else {
+          set((state) => ({
+            org: {
+              ...state.org,
+              pendingPlan: null,
+              pendingBillingCycle: null,
+            },
+          }));
+        }
+
+        get().appendAudit({
+          actor: 'demo@repostitch.dev',
+          action: 'billing.downgrade_canceled',
+          target: get().org.plan,
+          severity: 'info',
+        });
+        return { ok: true };
+      },
+
+      hydrateOrgFromServer: async () => {
+        const remote = await fetchBackendOrg();
+        if (!remote?.data) return false;
+        const remoteOrg = remote.data;
+        set((state) => ({
+          org: {
+            ...state.org,
+            id: remoteOrg.id ?? state.org.id,
+            name: remoteOrg.name ?? state.org.name,
+            slug: remoteOrg.slug ?? state.org.slug,
+            plan: remoteOrg.plan ?? state.org.plan,
+            billingCycle: remoteOrg.billingCycle ?? state.org.billingCycle,
+            currentPeriodEnd: remoteOrg.currentPeriodEnd ?? state.org.currentPeriodEnd,
+            pendingPlan: remoteOrg.pendingPlan ?? null,
+            pendingBillingCycle: remoteOrg.pendingBillingCycle ?? null,
+            seats: remoteOrg.seats ?? state.org.seats,
+            region: remoteOrg.region ?? state.org.region,
+          },
+          invoices: Array.isArray(remote.invoices) ? remote.invoices : [],
+        }));
+        return true;
       },
 
       inviteMember: ({ name, email, role }) => {
@@ -635,6 +857,9 @@ export const useOrgStore = create<OrgState>()(
         const mergedOrg: Organization = {
           ...currentState.org,
           ...(persisted.org ?? {}),
+          currentPeriodEnd: persisted.org?.currentPeriodEnd ?? currentState.org.currentPeriodEnd,
+          pendingPlan: persisted.org?.pendingPlan ?? null,
+          pendingBillingCycle: persisted.org?.pendingBillingCycle ?? null,
           sso: {
             ...currentState.org.sso,
             ...(persisted.org?.sso ?? {}),
@@ -648,7 +873,9 @@ export const useOrgStore = create<OrgState>()(
           typeof persisted.aiCreditsUsed === 'number' && Number.isFinite(persisted.aiCreditsUsed)
             ? persisted.aiCreditsUsed
             : DEFAULT_AI_CREDITS_USED;
-        const invoices = buildInvoicesForPlan(mergedOrg.plan, mergedOrg.billingCycle);
+        const invoices = Array.isArray(persisted.invoices)
+          ? persisted.invoices.filter((inv) => !LEGACY_FABRICATED_INVOICE_IDS.has(inv.id))
+          : [];
 
         return {
           ...currentState,

@@ -5,7 +5,7 @@ import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
 import { useStitchStore } from '../../store/useStitchStore';
 import { checkBackendHealth } from '../../services/apiClient';
-import { getLimit, isUnlimited, PLANS } from '../../business/plans';
+import { checkProjectLimit, getLimit, isUnlimited, PLANS } from '../../business/plans';
 import type { DesignPresetId } from '../../types/repostitch';
 import {
   Badge,
@@ -41,7 +41,17 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, aiCreditsUsed, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
+  const {
+    org,
+    projects,
+    members,
+    audit,
+    aiCreditsUsed,
+    addProject,
+    deleteProject,
+    hydrateProjectsFromServer,
+    hydrateOrgFromServer,
+  } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -56,12 +66,14 @@ export function DashboardPage() {
       setApiConnected(Boolean(health));
       if (health) {
         void hydrateProjectsFromServer();
+        void hydrateOrgFromServer();
       }
     });
-  }, [hydrateProjectsFromServer]);
+  }, [hydrateProjectsFromServer, hydrateOrgFromServer]);
 
   const plan = PLANS[org.plan];
   const projectLimit = getLimit(org.plan, 'projects');
+  const projectBlock = checkProjectLimit(org.plan, projects.length);
   const reposTotal = projects.reduce((sum, p) => sum + p.repos, 0);
   const aiLimit = getLimit(org.plan, 'aiGenerationsPerMonth');
   const aiUsed = aiCreditsUsed;
@@ -70,7 +82,7 @@ export function DashboardPage() {
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
   const createProject = () => {
-    if (!name.trim()) return;
+    if (!name.trim() || projectBlock) return;
     const repoSlugs = reposInput
       .split(',')
       .map((s) => s.trim())
@@ -145,6 +157,18 @@ export function DashboardPage() {
               Browse templates
             </Link>
           </div>
+
+          {projectBlock && (
+            <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-body-md text-warning">
+              <span>{projectBlock}</span>
+              <Link
+                to="/settings?tab=billing"
+                className="inline-flex items-center justify-center rounded px-3 py-1.5 font-label text-label-md bg-primary text-on-primary hover:bg-primary/90 transition-colors shrink-0"
+              >
+                Upgrade plan
+              </Link>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
             {projects.map((project) => (
@@ -282,13 +306,25 @@ export function DashboardPage() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button variant="primary" onClick={createProject} disabled={!name.trim()}>
+            <Button variant="primary" onClick={createProject} disabled={!name.trim() || Boolean(projectBlock)}>
               Create &amp; open canvas
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-3">
+          {projectBlock && (
+            <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-body-md text-warning">
+              <span>{projectBlock}</span>
+              <Link
+                to="/settings?tab=billing"
+                onClick={() => setDialogOpen(false)}
+                className="inline-flex items-center justify-center rounded px-3 py-1.5 font-label text-label-md bg-primary text-on-primary hover:bg-primary/90 transition-colors shrink-0"
+              >
+                Upgrade plan
+              </Link>
+            </div>
+          )}
           <Input label="Project name" placeholder="AI Agent Studio" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <Input
             label="What are you building?"

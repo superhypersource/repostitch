@@ -3,9 +3,56 @@
  * Gracefully falls back when running as a static-only deployment without a backend.
  */
 
+import type { BillingCycle, PlanId } from '../business/plans';
 import { fetchWithResilience } from './httpResilience';
 
 const SESSION_TOKEN_KEY = 'repostitch_api_token_v1';
+
+export interface BackendOrg {
+  id: string;
+  name: string;
+  slug: string;
+  plan: PlanId;
+  billingCycle: BillingCycle;
+  currentPeriodEnd?: string;
+  pendingPlan?: PlanId | null;
+  pendingBillingCycle?: BillingCycle | null;
+  seats: number;
+  region: string;
+  createdAt: string;
+}
+
+export interface BackendInvoice {
+  id: string;
+  date: string;
+  amount: string;
+  status: 'Paid';
+  plan: PlanId;
+  billingCycle: BillingCycle;
+  couponCode?: string;
+  paymentMethodLast4?: string;
+}
+
+export interface BackendOrgResponse {
+  data: BackendOrg;
+  invoices?: BackendInvoice[];
+  invoice?: BackendInvoice;
+}
+
+export interface UpdateBackendOrgInput {
+  name?: string;
+  slug?: string;
+  region?: string;
+  plan?: PlanId;
+  billingCycle?: BillingCycle;
+  couponCode?: string;
+  paymentMethodLast4?: string;
+  cancelPendingDowngrade?: boolean;
+}
+
+export type ApiMutationResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status?: number; code?: string; error: string; networkError?: boolean };
 
 export interface BackendHealth {
   status: string;
@@ -137,4 +184,59 @@ export async function submitContactToBackend(input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export async function fetchBackendOrg(): Promise<BackendOrgResponse | null> {
+  return apiFetch<BackendOrgResponse>('/org');
+}
+
+export async function updateBackendOrg(
+  input: UpdateBackendOrgInput
+): Promise<ApiMutationResult<BackendOrgResponse>> {
+  if (typeof fetch !== 'function') {
+    return { ok: false, networkError: true, error: 'Network fetch is unavailable.' };
+  }
+  try {
+    const token = getApiSessionToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const res = await fetchWithResilience('/api/v1/org', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(input),
+    });
+    const body = (await res.json().catch(() => null)) as
+      | (BackendOrgResponse & { error?: { code?: string; message?: string }; message?: string })
+      | null;
+    if (!res.ok) {
+      const message =
+        body?.error?.message ||
+        body?.message ||
+        `Unable to update billing settings (HTTP ${res.status}).`;
+      return {
+        ok: false,
+        status: res.status,
+        code: body?.error?.code,
+        error: message,
+      };
+    }
+    if (!body?.data) {
+      return {
+        ok: false,
+        status: res.status,
+        error: 'Unexpected response from billing server.',
+      };
+    }
+    return { ok: true, data: body };
+  } catch {
+    return {
+      ok: false,
+      networkError: true,
+      error: 'Unable to reach the billing server. Please try again.',
+    };
+  }
 }
