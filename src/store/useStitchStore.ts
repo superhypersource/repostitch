@@ -158,7 +158,6 @@ interface StitchState {
   allowRemix: boolean;
   previewRefreshKey: number;
   hmrLatencyMs: number;
-  lastStitchActionAt: number;
 
   // Actions
   setProjectTitle: (title: string) => void;
@@ -200,7 +199,6 @@ interface StitchState {
   selectHtmlVersion: (index: number) => void;
   importReposFromSheet: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
   addExternalContextUrls: (urls: ExternalContextUrl[]) => void;
-  clearExternalContextUrls: () => void;
   openInspector: (repoId: string) => void;
   closeInspector: () => void;
   openExportModal: () => void;
@@ -215,7 +213,6 @@ interface StitchState {
   closeBriefModal: () => void;
   updateProductBrief: (updates: Partial<ProductScreenBrief>) => void;
   proposeBriefFromRepos: () => ProductScreenBrief;
-  saveGeminiApiKey: (key: string | null) => void;
   saveLlmSettings: (settings: {
     provider: LlmProviderId;
     geminiApiKey: string | null;
@@ -657,7 +654,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   allowRemix: true,
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
-  lastStitchActionAt: Date.now(),
 
   setProjectTitle: (title) => {
     set({ projectTitle: title });
@@ -1292,7 +1288,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       previewMode: 'webcontainer',
       webContainerError: null,
       webContainerStatus: 'booting',
-      lastStitchActionAt: Date.now(),
       previewRefreshKey: state.previewRefreshKey + 1,
     });
 
@@ -1684,8 +1679,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       return { externalContextUrls: merged };
     }),
 
-  clearExternalContextUrls: () => set({ externalContextUrls: [] }),
-
   importReposFromSheet: async (slugs, webUrls = []) => {
     const cleanSlugs = slugs
       .slice(0, 12)
@@ -1901,14 +1894,6 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     });
     set({ productBrief: proposed });
     return proposed;
-  },
-  saveGeminiApiKey: (key) => {
-    setStoredGeminiKey(key);
-    set({ geminiApiKey: key });
-    get().appendLog(
-      'info',
-      key ? '[ai] Saved Gemini 2.5 Flash API key' : '[ai] Cleared Gemini API key'
-    );
   },
   saveLlmSettings: ({ provider, geminiApiKey, openRouterApiKey, openRouterModel }) => {
     setStoredLlmProvider(provider);

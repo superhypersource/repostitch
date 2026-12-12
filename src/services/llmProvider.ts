@@ -155,13 +155,6 @@ export function hasActiveLlmKey(config: LlmConfig): boolean {
   return Boolean(config.geminiApiKey?.trim());
 }
 
-export function getActiveModelLabel(config: LlmConfig): string {
-  if (config.provider === 'openrouter') {
-    return config.openRouterModel.trim() || DEFAULT_OPENROUTER_MODEL;
-  }
-  return DEFAULT_GEMINI_MODEL;
-}
-
 export function formatProviderModelBadge(
   provider?: LlmProviderId | 'local',
   model?: string
