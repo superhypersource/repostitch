@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import type { PaidPlanSummary } from '../../auth/authIntent';
 import { RepoStitchLogo, GitHubIcon } from '../../components/Logo';
 import { SkipLink } from '../../components/layout/SkipLink';
 import { Badge, Body, Card, Container, Mono, StatusDot, Title } from '../../design-system';
@@ -129,6 +130,29 @@ export function OrDivider() {
       <span className="h-px flex-1 bg-outline" />
       <span className="font-mono text-[11px] text-on-surface-muted">or</span>
       <span className="h-px flex-1 bg-outline" />
+    </div>
+  );
+}
+
+export function SelectedPlanBanner({ summary }: { summary: PaidPlanSummary }) {
+  return (
+    <div
+      className="mb-5 px-3.5 py-2 rounded-full bg-surface/90 border border-outline flex items-center justify-between gap-3 text-xs"
+      data-testid="selected-plan-banner"
+    >
+      <span className="text-on-surface font-medium tracking-tight">
+        {summary.plan.name}
+        <span className="text-on-surface-muted mx-1.5" aria-hidden="true">·</span>
+        {summary.price} {summary.priceSuffix}
+        <span className="text-on-surface-muted mx-1.5" aria-hidden="true">·</span>
+        <span className="text-on-surface-muted font-normal">{summary.cycleLabel}</span>
+      </span>
+      <Link
+        to="/pricing"
+        className="text-secondary hover:underline font-medium shrink-0"
+      >
+        Change
+      </Link>
     </div>
   );
 }
