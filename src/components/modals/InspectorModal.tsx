@@ -633,7 +633,14 @@ export function InspectorModal() {
             <button
               type="button"
               onClick={() => {
-                runStitch();
+                const res = runStitch();
+                if (res.requiresConfirmation && typeof window !== 'undefined') {
+                  const proceed = window.confirm(
+                    `${res.error ?? 'Overwrite active WebContainer files?'}\n\nExisting files will be backed up before overwriting.`
+                  );
+                  if (!proceed) return;
+                  runStitch({ confirmed: true, approvalToken: res.approvalToken });
+                }
                 closeInspector();
               }}
               className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]"

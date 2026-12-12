@@ -876,3 +876,123 @@ describe('useStitchStore canvas undo/redo history', () => {
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
 });
+
+describe('useStitchStore destructive overwrite confirmation and snapshot rollback', () => {
+  it('blocks unconfirmed autoStitch when state exists, proceeds with approvalToken, and restores snapshot on rollback', async () => {
+    vi.resetModules();
+
+    const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
+      '../services/productSynthesizer'
+    );
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+
+    vi.doMock('../services/productSynthesizer', () => ({
+      ...actualSynth,
+      synthesizeProductBlueprint: vi.fn(async () => ({
+        blueprint: actualSynth.buildLocalBlueprint('AutoStitched', []),
+        source: 'local' as const,
+      })),
+    }));
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      generateStitchHtml: vi.fn(async () => ({
+        html: '<html><body>overwritten</body></html>',
+        source: 'local' as const,
+      })),
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const initialRepos = isolatedStore.getState().workspaceRepos;
+      const customConnections = [
+        {
+          id: `edge-${initialRepos[0].id}-to-master`,
+          source: initialRepos[0].id,
+          target: 'stitched-frontend' as const,
+          accent: initialRepos[0].accent,
+        },
+      ];
+      isolatedStore.setState({
+        connections: customConnections,
+      });
+
+      // Unconfirmed call must be blocked and leave connections unchanged
+      const blocked = await isolatedStore.getState().autoStitch();
+      expect(blocked.ok).toBe(false);
+      expect(blocked.requiresConfirmation).toBe(true);
+      expect(blocked.approvalToken).toBeTruthy();
+      expect(isolatedStore.getState().connections).toEqual(customConnections);
+      expect(isolatedStore.getState().pendingOverwriteConfirmation?.action).toBe('autoStitch');
+
+      // Confirmed via approvalToken proceeds and saves a restorable snapshot
+      const approved = await isolatedStore
+        .getState()
+        .autoStitch({ approvalToken: blocked.approvalToken });
+      expect(approved.ok).toBe(true);
+      expect(isolatedStore.getState().connections.length).toBe(initialRepos.length);
+      expect(isolatedStore.getState().lastStitchSnapshot?.connections).toEqual(customConnections);
+
+      // Rollback restores the prior connections and state
+      const restored = await isolatedStore.getState().restoreLastStitchSnapshot();
+      expect(restored).toBe(true);
+      expect(isolatedStore.getState().connections).toEqual(customConnections);
+    } finally {
+      vi.doUnmock('../services/productSynthesizer');
+      vi.doUnmock('../services/generativeUiEngine');
+    }
+  });
+
+  it('blocks unconfirmed runStitch when WebContainer sandbox is live and restores snapshot on rollback', async () => {
+    vi.resetModules();
+
+    const stitchAndRunSpy = vi.fn(async () => 'https://sandbox.local');
+    const restoreLastWcSpy = vi.fn(async () => true);
+
+    vi.doMock('../services/webcontainer', () => ({
+      stitchAndRunInWebContainer: stitchAndRunSpy,
+      restoreLastWebContainerSnapshot: restoreLastWcSpy,
+      bootWebContainer: vi.fn(async () => {}),
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      isolatedStore.setState({
+        webContainerStatus: 'ready',
+        webContainerPhase: 'ready',
+        webContainerUrl: 'https://existing-sandbox.local',
+        previewMode: 'stitch',
+      });
+
+      // Unconfirmed runStitch against live sandbox is blocked
+      const blocked = isolatedStore.getState().runStitch();
+      expect(blocked.ok).toBe(false);
+      expect(blocked.requiresConfirmation).toBe(true);
+      expect(blocked.approvalToken).toBeTruthy();
+      expect(stitchAndRunSpy).not.toHaveBeenCalled();
+
+      // Confirmed runStitch proceeds and captures pre-run snapshot
+      const approved = isolatedStore
+        .getState()
+        .runStitch({ confirmed: true, approvalToken: blocked.approvalToken });
+      expect(approved.ok).toBe(true);
+      expect(isolatedStore.getState().lastStitchSnapshot?.webContainerUrl).toBe(
+        'https://existing-sandbox.local'
+      );
+
+      await vi.waitFor(() => {
+        expect(stitchAndRunSpy).toHaveBeenCalledTimes(1);
+      });
+
+      // Rollback restores prior workspace state and invokes WebContainer file rollback
+      const restored = await isolatedStore.getState().restoreLastStitchSnapshot();
+      expect(restored).toBe(true);
+      expect(isolatedStore.getState().previewMode).toBe('stitch');
+      expect(isolatedStore.getState().webContainerUrl).toBe('https://existing-sandbox.local');
+      expect(restoreLastWcSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock('../services/webcontainer');
+    }
+  });
+});

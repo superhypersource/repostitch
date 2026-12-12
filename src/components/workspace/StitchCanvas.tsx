@@ -394,7 +394,17 @@ export function StitchCanvasInner() {
           </button>
           <button
             type="button"
-            onClick={runStitch}
+            onClick={() => {
+              const res = runStitch();
+              if (res.requiresConfirmation && typeof window !== 'undefined') {
+                const proceed = window.confirm(
+                  `${res.error ?? 'Overwrite active WebContainer files?'}\n\nExisting files will be backed up before overwriting.`
+                );
+                if (proceed) {
+                  runStitch({ confirmed: true, approvalToken: res.approvalToken });
+                }
+              }
+            }}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-[0_0_16px_rgba(139,92,246,0.4)]"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
