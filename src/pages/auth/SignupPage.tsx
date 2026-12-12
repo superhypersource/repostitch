@@ -1,10 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import {
+  applyAuthBillingIntent,
+  buildAuthUrl,
+  getPaidPlanSummary,
+  isPaidSignupPlan,
+  parseAuthIntent,
+  resolvePostAuthDestination,
+} from '../../auth/authIntent';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore } from '../../org/orgStore';
-import type { PlanId } from '../../business/plans';
 import { Badge, Button, Input, Mono } from '../../design-system';
-import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
+import { AuthLayout, OAuthButtons, OrDivider, SelectedPlanBanner } from './AuthLayout';
 
 export function SignupPage() {
   const navigate = useNavigate();
@@ -16,10 +23,12 @@ export function SignupPage() {
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const plan = params.get('plan');
-  const selectedPlan: PlanId | null =
-    plan === 'free' || plan === 'pro' || plan === 'team' ? plan : null;
-  const planLabel = selectedPlan ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1) : null;
+  const intent = parseAuthIntent(params);
+  const paidSummary = isPaidSignupPlan(intent.plan)
+    ? getPaidPlanSummary(intent.plan, intent.cycle)
+    : null;
+  const destination = resolvePostAuthDestination(intent, 'signup');
+  const loginHref = buildAuthUrl('/login', intent);
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -32,37 +41,37 @@ export function SignupPage() {
       setError(result.error ?? 'Unable to create your account.');
       return;
     }
-    if (selectedPlan) {
-      useOrgStore.getState().setPlan(selectedPlan);
-    }
-    navigate('/dashboard', { replace: true });
+    applyAuthBillingIntent(intent, useOrgStore.getState());
+    navigate(destination, { replace: true });
   };
 
   const oauth = (provider: 'github' | 'google') => {
     signInOAuth(provider);
-    if (selectedPlan) {
-      useOrgStore.getState().setPlan(selectedPlan);
-    }
-    navigate('/dashboard', { replace: true });
+    applyAuthBillingIntent(intent, useOrgStore.getState());
+    navigate(destination, { replace: true });
   };
 
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Start free. Upgrade only when you ship."
+      subtitle={paidSummary ? paidSummary.subtitle : 'Start free. Upgrade only when you ship.'}
       footer={
         <span className="text-body-md text-on-surface-muted">
           Already have an account?{' '}
-          <Link to="/login" className="text-secondary hover:underline">
+          <Link to={loginHref} className="text-secondary hover:underline">
             Sign in
           </Link>
         </span>
       }
     >
-      {planLabel && (
-        <div className="mb-4">
-          <Badge variant="soft" tone="primary">Selected plan: {planLabel}</Badge>
-        </div>
+      {paidSummary ? (
+        <SelectedPlanBanner summary={paidSummary} />
+      ) : (
+        intent.plan === 'free' && (
+          <div className="mb-4">
+            <Badge variant="soft" tone="primary">Selected plan: Free</Badge>
+          </div>
+        )
       )}
       <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
         <OAuthButtons onOAuth={oauth} />
@@ -107,9 +116,11 @@ export function SignupPage() {
           </span>
         </label>
         <Button type="submit" variant="primary" size="md" fullWidth>
-          Create free account
+          {paidSummary ? paidSummary.ctaLabel : 'Create free account'}
         </Button>
-        <Mono className="text-[11px] text-center">No credit card required · cancel anytime</Mono>
+        <Mono className="text-[11px] text-center">
+          {paidSummary ? paidSummary.footnote : 'No credit card required · cancel anytime'}
+        </Mono>
       </form>
     </AuthLayout>
   );

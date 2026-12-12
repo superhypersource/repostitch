@@ -1,8 +1,17 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import {
+  applyAuthBillingIntent,
+  buildAuthUrl,
+  getPaidPlanSummary,
+  isPaidSignupPlan,
+  parseAuthIntent,
+  resolvePostAuthDestination,
+} from '../../auth/authIntent';
 import { DEMO_CREDENTIALS, useAuthStore } from '../../auth/authStore';
+import { useOrgStore } from '../../org/orgStore';
 import { Button, Input, Mono } from '../../design-system';
-import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
+import { AuthLayout, OAuthButtons, OrDivider, SelectedPlanBanner } from './AuthLayout';
 
 interface LocationState {
   from?: string;
@@ -11,12 +20,24 @@ interface LocationState {
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [params] = useSearchParams();
   const { signIn, signInOAuth } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const from = (location.state as LocationState | null)?.from ?? '/dashboard';
+  const stateFrom = (location.state as LocationState | null)?.from;
+  const intent = parseAuthIntent(params, stateFrom);
+  const paidSummary = isPaidSignupPlan(intent.plan)
+    ? getPaidPlanSummary(intent.plan, intent.cycle)
+    : null;
+  const destination = resolvePostAuthDestination(intent, 'login');
+  const signupHref = buildAuthUrl('/signup', intent);
+
+  const completeSignIn = () => {
+    applyAuthBillingIntent(intent, useOrgStore.getState());
+    navigate(destination, { replace: true });
+  };
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -25,18 +46,18 @@ export function LoginPage() {
       setError(result.error ?? 'Unable to sign in.');
       return;
     }
-    navigate(from, { replace: true });
+    completeSignIn();
   };
 
   const useDemo = () => {
     const result = signIn(DEMO_CREDENTIALS);
-    if (result.ok) navigate(from, { replace: true });
+    if (result.ok) completeSignIn();
     else setError(result.error ?? 'Demo sign-in failed.');
   };
 
   const oauth = (provider: 'github' | 'google') => {
     signInOAuth(provider);
-    navigate(from, { replace: true });
+    completeSignIn();
   };
 
   return (
@@ -46,12 +67,13 @@ export function LoginPage() {
       footer={
         <span className="text-body-md text-on-surface-muted">
           New to RepoStitch?{' '}
-          <Link to="/signup" className="text-secondary hover:underline">
+          <Link to={signupHref} className="text-secondary hover:underline">
             Create an account
           </Link>
         </span>
       }
     >
+      {paidSummary && <SelectedPlanBanner summary={paidSummary} />}
       <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
         <OAuthButtons onOAuth={oauth} />
         <OrDivider />
