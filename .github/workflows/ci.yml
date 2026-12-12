@@ -15,42 +15,23 @@ permissions:
 
 jobs:
   build:
-    name: Typecheck, test & build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    uses: superhypersource/.github/.github/workflows/reusable-node-ci-v1.yml@main
+    with:
+      node-version: '22'
+      install-command: 'npm ci'
+      cache-npm: true
+      typecheck-command: 'npm run typecheck'
+      test-command: 'npm run test'
+      build-command: 'npm run build'
+      extra-verify-command: 'npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md'
+      upload-dist-artifact: true
+      dist-path: 'dist'
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Unit tests
-        run: npm run test
-
-      - name: Production build
-        run: npm run build
-
-      - name: Verify license notices
-        run: npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: dist
-          retention-days: 7
-          if-no-files-found: error
+  security-hygiene:
+    uses: superhypersource/.github/.github/workflows/reusable-security-hygiene-v1.yml@main
+    with:
+      run-npm-audit: true
+      npm-audit-level: 'critical'
 
   docker:
     name: Build container
@@ -61,13 +42,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: false

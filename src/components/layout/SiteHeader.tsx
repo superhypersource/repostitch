@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { GitHubIcon, RepoStitchLogo } from '../Logo';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { useAuthStore } from '../../auth/authStore';
 import { Button, Container } from '../../design-system';
@@ -34,7 +35,17 @@ export function SiteHeader() {
   const navigate = useNavigate();
   const location = useLocation();
   const { githubUser, geminiApiKey, openRouterApiKey, llmProvider, openGitHubModal, openGeminiModal, hydrateGitHubSession } =
-    useStitchStore();
+    useStitchStore(
+      useShallow((s) => ({
+        githubUser: s.githubUser,
+        geminiApiKey: s.geminiApiKey,
+        openRouterApiKey: s.openRouterApiKey,
+        llmProvider: s.llmProvider,
+        openGitHubModal: s.openGitHubModal,
+        openGeminiModal: s.openGeminiModal,
+        hydrateGitHubSession: s.hydrateGitHubSession,
+      }))
+    );
   const { user, signOut } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);

@@ -8,6 +8,7 @@ import {
   buildFourZoneArchitecture,
   getOrBuildRepoDossier,
 } from '../../services/slashGraphDossier';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -41,9 +42,6 @@ export function LivePreviewPane() {
     swarmSteps,
     isSynthesizing,
     inventProduct,
-    consoleLogs,
-    isConsoleOpen,
-    toggleConsole,
     refreshPreview,
     previewRefreshKey,
     appendLog,
@@ -51,7 +49,40 @@ export function LivePreviewPane() {
     webContainerUrl,
     webContainerError,
     runStitch,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      workspaceRepos: s.workspaceRepos,
+      externalContextUrls: s.externalContextUrls,
+      previewMode: s.previewMode,
+      setPreviewMode: s.setPreviewMode,
+      surfaceMode: s.surfaceMode,
+      setSurfaceMode: s.setSurfaceMode,
+      previewDevice: s.previewDevice,
+      setPreviewDevice: s.setPreviewDevice,
+      designPresetId: s.designPresetId,
+      setDesignPreset: s.setDesignPreset,
+      htmlVersions: s.htmlVersions,
+      activeHtmlVersionIndex: s.activeHtmlVersionIndex,
+      selectHtmlVersion: s.selectHtmlVersion,
+      isGeneratingDesign: s.isGeneratingDesign,
+      generateDesign: s.generateDesign,
+      refineDesign: s.refineDesign,
+      productBlueprint: s.productBlueprint,
+      productBrief: s.productBrief,
+      openBriefModal: s.openBriefModal,
+      generateAllSelectedScreens: s.generateAllSelectedScreens,
+      swarmSteps: s.swarmSteps,
+      isSynthesizing: s.isSynthesizing,
+      inventProduct: s.inventProduct,
+      refreshPreview: s.refreshPreview,
+      previewRefreshKey: s.previewRefreshKey,
+      appendLog: s.appendLog,
+      webContainerPhase: s.webContainerPhase,
+      webContainerUrl: s.webContainerUrl,
+      webContainerError: s.webContainerError,
+      runStitch: s.runStitch,
+    }))
+  );
 
   const [blueprintExpanded, setBlueprintExpanded] = useState(false);
   const [isContractOpen, setIsContractOpen] = useState(false);
@@ -63,7 +94,6 @@ export function LivePreviewPane() {
   const [refinePrompt, setRefinePrompt] = useState('');
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
-  const logsEndRef = useRef<HTMLDivElement>(null);
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
@@ -128,12 +158,6 @@ export function LivePreviewPane() {
     setCopiedArchitecture(true);
     setTimeout(() => setCopiedArchitecture(false), 1600);
   };
-
-  useEffect(() => {
-    if (isConsoleOpen) {
-      logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [consoleLogs.length, isConsoleOpen]);
 
   useEffect(() => {
     const validSurfaces = new Set<SurfaceMode>([
@@ -238,9 +262,13 @@ export function LivePreviewPane() {
   const totalRetakes =
     (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
   const rawHtml = activeVersion?.html ?? '';
-  const activeHtml = rawHtml
-    ? injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos)
-    : '';
+  const activeHtml = useMemo(
+    () =>
+      rawHtml
+        ? injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos)
+        : '',
+    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos]
+  );
 
   const handleRefineSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1355,65 +1383,87 @@ export function LivePreviewPane() {
       </div>
 
       {/* Collapsible Bottom Drawer: In-Browser Console (WebContainer) */}
-      <div className="border-t border-outline bg-surface shrink-0">
-        <button
-          type="button"
-          onClick={toggleConsole}
-          aria-expanded={isConsoleOpen}
-          aria-controls="webcontainer-logs"
-          className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                webContainerPhase === 'error'
-                  ? 'bg-error'
-                  : webContainerPhase === 'installing' ||
-                      webContainerPhase === 'booting' ||
-                      webContainerPhase === 'stitching'
-                    ? 'bg-warning animate-pulse'
-                    : 'bg-success'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="font-mono text-mono-sm text-on-surface shrink-0">
-              Console ({consoleLogs.length})
-            </span>
-            {!isConsoleOpen && consoleLogs[consoleLogs.length - 1] && (
-              <span className="font-mono text-[11px] text-on-surface-muted truncate">
-                {consoleLogs[consoleLogs.length - 1].message}
-              </span>
-            )}
-          </div>
-          <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
-            {isConsoleOpen ? 'expand_more' : 'expand_less'}
-          </span>
-        </button>
-
-        {isConsoleOpen && (
-          <div
-            id="webcontainer-logs"
-            className="px-3 pb-3 pt-1.5 border-t border-outline bg-surface-muted font-mono text-mono-sm flex flex-col gap-1 max-h-32 overflow-y-auto"
-          >
-            {consoleLogs.map((entry) => {
-              const colorClass =
-                entry.type === 'success'
-                  ? 'text-success'
-                  : entry.type === 'warning'
-                    ? 'text-warning'
-                    : entry.type === 'error'
-                      ? 'text-error'
-                      : 'text-on-surface-muted';
-              return (
-                <div key={entry.id} className={`${colorClass} break-all`}>
-                  {entry.message}
-                </div>
-              );
-            })}
-            <div ref={logsEndRef} />
-          </div>
-        )}
-      </div>
+      <PreviewConsoleDrawer />
     </section>
+  );
+}
+
+export function PreviewConsoleDrawer() {
+  const { consoleLogs, isConsoleOpen, toggleConsole, webContainerPhase } = useStitchStore(
+    useShallow((s) => ({
+      consoleLogs: s.consoleLogs,
+      isConsoleOpen: s.isConsoleOpen,
+      toggleConsole: s.toggleConsole,
+      webContainerPhase: s.webContainerPhase,
+    }))
+  );
+  const logsEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isConsoleOpen) {
+      logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [consoleLogs.length, isConsoleOpen]);
+
+  return (
+    <div className="border-t border-outline bg-surface shrink-0">
+      <button
+        type="button"
+        onClick={toggleConsole}
+        aria-expanded={isConsoleOpen}
+        aria-controls="webcontainer-logs"
+        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              webContainerPhase === 'error'
+                ? 'bg-error'
+                : webContainerPhase === 'installing' ||
+                    webContainerPhase === 'booting' ||
+                    webContainerPhase === 'stitching'
+                  ? 'bg-warning animate-pulse'
+                  : 'bg-success'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="font-mono text-mono-sm text-on-surface shrink-0">
+            Console ({consoleLogs.length})
+          </span>
+          {!isConsoleOpen && consoleLogs[consoleLogs.length - 1] && (
+            <span className="font-mono text-[11px] text-on-surface-muted truncate">
+              {consoleLogs[consoleLogs.length - 1].message}
+            </span>
+          )}
+        </div>
+        <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
+          {isConsoleOpen ? 'expand_more' : 'expand_less'}
+        </span>
+      </button>
+
+      {isConsoleOpen && (
+        <div
+          id="webcontainer-logs"
+          className="px-3 pb-3 pt-1.5 border-t border-outline bg-surface-muted font-mono text-mono-sm flex flex-col gap-1 max-h-32 overflow-y-auto"
+        >
+          {consoleLogs.map((entry) => {
+            const colorClass =
+              entry.type === 'success'
+                ? 'text-success'
+                : entry.type === 'warning'
+                  ? 'text-warning'
+                  : entry.type === 'error'
+                    ? 'text-error'
+                    : 'text-on-surface-muted';
+            return (
+              <div key={entry.id} className={`${colorClass} break-all`}>
+                {entry.message}
+              </div>
+            );
+          })}
+          <div ref={logsEndRef} />
+        </div>
+      )}
+    </div>
   );
 }

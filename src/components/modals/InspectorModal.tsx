@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
+import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 
 export function InspectorModal() {
@@ -15,7 +16,20 @@ export function InspectorModal() {
     refreshRepoFromGitHub,
     openGitHubModal,
     runStitch,
-  } = useStitchStore();
+  } = useStitchStore(
+    useShallow((s) => ({
+      inspectedRepoId: s.inspectedRepoId,
+      workspaceRepos: s.workspaceRepos,
+      githubToken: s.githubToken,
+      closeInspector: s.closeInspector,
+      toggleComponentSelection: s.toggleComponentSelection,
+      setRepoBranch: s.setRepoBranch,
+      updateRepoSettings: s.updateRepoSettings,
+      refreshRepoFromGitHub: s.refreshRepoFromGitHub,
+      openGitHubModal: s.openGitHubModal,
+      runStitch: s.runStitch,
+    }))
+  );
 
   const repo = useMemo(
     () => workspaceRepos.find((r) => r.id === inspectedRepoId) ?? null,
