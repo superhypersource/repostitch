@@ -37,7 +37,7 @@ vi.mock('@xyflow/react', () => ({
   }),
 }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   Link: ({ children }: { children?: React.ReactNode }) => children ?? null,
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useNavigate: () => vi.fn(),

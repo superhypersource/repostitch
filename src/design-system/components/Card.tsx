@@ -31,11 +31,14 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   padding?: 'none' | 'sm' | 'md' | 'lg';
 }
 
+export const cardFocusRingStyles =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
 const baseStyles = 'rounded-md bg-surface/85 backdrop-blur-md border border-outline transition-colors duration-[150ms] ease-out';
 
 const variantStyles: Record<CardVariant, string> = {
   elevated: 'bg-surface/95 border-outline-strong shadow-[0_0_20px_rgba(139,92,246,0.1)]',
-  interactive: 'bg-surface/85 hover:border-outline-strong hover:bg-surface/95 cursor-pointer',
+  interactive: 'bg-surface/85 hover:border-outline-strong hover:bg-surface/95',
   action: 'bg-surface/85 border-outline flex flex-col',
   preview: 'bg-background border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)]',
   minimal: 'bg-surface/50 border-outline/70',
@@ -71,10 +74,9 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
           baseStyles,
           variantStyles[variant],
           paddingStyles[padding],
-          isInteractive && 'hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          isInteractive && 'hover:border-outline-strong',
           className
         )}
-        {...(isInteractive ? { tabIndex: 0, role: 'button' } : {})}
         {...props}
       >
         {header && (
@@ -96,6 +98,101 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
 );
 
 Card.displayName = 'Card';
+
+/**
+ * InteractiveCard - Accessible card pattern with a native button primary trigger
+ * and optional sibling leading/actions slots so interactive controls never nest.
+ */
+export interface InteractiveCardProps
+  extends Omit<HTMLAttributes<HTMLElement>, 'onClick' | 'children'> {
+  /** Primary activation handler wired to the native button trigger */
+  onActivate: () => void;
+  /** Accessible name for the primary native button trigger */
+  ariaLabel?: string;
+  /** Pressed state for toggleable/selectable card triggers */
+  pressed?: boolean;
+  /** Whether the primary button trigger is disabled */
+  disabled?: boolean;
+  /** Tooltip title applied to the primary button trigger */
+  triggerTitle?: string;
+  /** Additional CSS classes for the primary button trigger */
+  triggerClassName?: string;
+  /** Optional leading sibling control (e.g. checkbox) rendered outside the button */
+  leading?: ReactNode;
+  /** Optional trailing sibling actions (e.g. icon buttons) rendered outside the button */
+  actions?: ReactNode;
+  /** Semantic container element */
+  as?: 'div' | 'article';
+  /** Padding size applied to the card container */
+  padding?: 'none' | 'sm' | 'md' | 'lg';
+  /** Content rendered inside the primary native button trigger */
+  children: ReactNode;
+}
+
+export const InteractiveCard = forwardRef<HTMLButtonElement, InteractiveCardProps>(
+  (
+    {
+      onActivate,
+      ariaLabel,
+      pressed,
+      disabled = false,
+      triggerTitle,
+      triggerClassName = '',
+      leading,
+      actions,
+      as = 'div',
+      padding = 'none',
+      className = '',
+      children,
+      ...containerProps
+    },
+    ref
+  ) => {
+    const Container = as;
+
+    return (
+      <Container
+        className={cn(
+          'rounded border transition-colors duration-state-change ease-state-change',
+          !className && 'bg-surface border-outline',
+          paddingStyles[padding],
+          className
+        )}
+        {...containerProps}
+      >
+        {leading && (
+          <div className="shrink-0 flex items-center" data-card-part="leading">
+            {leading}
+          </div>
+        )}
+        <button
+          ref={ref}
+          type="button"
+          disabled={disabled}
+          aria-label={ariaLabel}
+          aria-pressed={pressed}
+          title={triggerTitle}
+          onClick={onActivate}
+          className={cn(
+            'min-w-0 flex-1 text-left rounded transition-colors duration-state-change ease-state-change',
+            cardFocusRingStyles,
+            'disabled:opacity-50 disabled:cursor-not-allowed',
+            triggerClassName
+          )}
+        >
+          {children}
+        </button>
+        {actions && (
+          <div className="shrink-0 flex items-center gap-1" data-card-part="actions">
+            {actions}
+          </div>
+        )}
+      </Container>
+    );
+  }
+);
+
+InteractiveCard.displayName = 'InteractiveCard';
 
 /**
  * CardHeader - Semantic header component
