@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   injectGuaranteedBaseStyles,
@@ -95,12 +102,137 @@ export function LivePreviewPane() {
   const [isContractOpen, setIsContractOpen] = useState(false);
   const [isDossierOpen, setIsDossierOpen] = useState(false);
   const [isArchitectureOpen, setIsArchitectureOpen] = useState(false);
+  const [isInspectOpen, setIsInspectOpen] = useState(false);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [copiedContract, setCopiedContract] = useState(false);
   const [copiedDossier, setCopiedDossier] = useState(false);
   const [copiedArchitecture, setCopiedArchitecture] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState('');
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
+
+  const inspectContainerRef = useRef<HTMLDivElement>(null);
+  const inspectTriggerRef = useRef<HTMLButtonElement>(null);
+  const inspectMenuRef = useRef<HTMLDivElement>(null);
+  const quickAddContainerRef = useRef<HTMLDivElement>(null);
+  const quickAddTriggerRef = useRef<HTMLButtonElement>(null);
+  const quickAddMenuRef = useRef<HTMLDivElement>(null);
+
+  const quickAddChips = useMemo(
+    () => [
+      { label: '+ Pricing Table', cmd: 'Add interactive pricing table' },
+      { label: '+ Agent Console', cmd: 'Add interactive agent console' },
+      { label: '+ Analytics', cmd: 'Add live analytics chart' },
+      { label: 'Light Mode', cmd: 'Switch to light mode' },
+    ],
+    []
+  );
+
+  const hasActiveInspectState =
+    blueprintExpanded || isContractOpen || isDossierOpen || isArchitectureOpen || swarmReplayActive;
+
+  useEffect(() => {
+    if (!isInspectOpen) return;
+    const focusTimer = window.requestAnimationFrame(() => {
+      const firstItem = inspectMenuRef.current?.querySelector<HTMLElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"]'
+      );
+      firstItem?.focus();
+    });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsInspectOpen(false);
+        inspectTriggerRef.current?.focus();
+      }
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || inspectContainerRef.current?.contains(target)) return;
+      const hadFocusInside = inspectContainerRef.current?.contains(document.activeElement);
+      setIsInspectOpen(false);
+      const isFocusableTarget = Boolean(
+        target.closest('button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      );
+      if (hadFocusInside && !isFocusableTarget) {
+        window.requestAnimationFrame(() => inspectTriggerRef.current?.focus());
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, [isInspectOpen]);
+
+  useEffect(() => {
+    if (!isQuickAddOpen) return;
+    const focusTimer = window.requestAnimationFrame(() => {
+      const firstItem = quickAddMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+      firstItem?.focus();
+    });
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsQuickAddOpen(false);
+        quickAddTriggerRef.current?.focus();
+      }
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || quickAddContainerRef.current?.contains(target)) return;
+      const hadFocusInside = quickAddContainerRef.current?.contains(document.activeElement);
+      setIsQuickAddOpen(false);
+      const isFocusableTarget = Boolean(
+        target.closest('button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      );
+      if (hadFocusInside && !isFocusableTarget) {
+        window.requestAnimationFrame(() => quickAddTriggerRef.current?.focus());
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, [isQuickAddOpen]);
+
+  const handleMenuListKeyDown = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    menuEl: HTMLDivElement | null
+  ) => {
+    if ((event.target as HTMLElement)?.tagName === 'SELECT') return;
+    const items = Array.from(
+      menuEl?.querySelectorAll<HTMLElement>(
+        '[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])'
+      ) ?? []
+    );
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[(currentIndex + 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(currentIndex - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  };
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
@@ -326,377 +458,490 @@ export function LivePreviewPane() {
       aria-label="Live Frontend Preview"
       className="flex-[45] min-w-0 lg:h-full lg:overflow-hidden bg-surface-muted flex flex-col justify-between"
     >
-      {/* Top Preview Frame Header */}
-      <div className="h-11 px-3 border-b border-outline bg-surface flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1 p-0.5 rounded bg-surface-muted border border-outline shrink-0">
-          {devices.map((dev) => {
-            const active = previewDevice === dev.key;
-            return (
-              <button
-                key={dev.key}
-                type="button"
-                aria-label={dev.label}
-                aria-pressed={active}
-                onClick={() => setPreviewDevice(dev.key)}
-                className={`p-1 rounded-sm transition-colors duration-state-change ease-state-change ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  {dev.icon}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Mode Toggle: AI Stitch Design vs WebContainer Live */}
-        <div
-          role="tablist"
-          aria-label="Preview runtime mode"
-          className="flex items-center p-0.5 rounded bg-surface-muted border border-outline min-w-0"
-        >
-          {previewModes.map((m) => {
-            const active = previewMode === m.key;
-            return (
-              <button
-                key={m.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setPreviewMode(m.key)}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    m.key === 'stitch'
-                      ? isGeneratingDesign
-                        ? 'bg-warning animate-pulse'
-                        : 'bg-primary'
-                      : webContainerUrl
-                        ? 'bg-success'
-                        : 'bg-secondary'
+      {/* Top Preview Frame Header (Two Clean Single-Line Rows) */}
+      <div className="border-b border-outline bg-surface shrink-0">
+        {/* Row 1: Device Icons | Runtime Mode Tabs | Inspect Dropdown + Download + Refresh */}
+        <div className="h-10 px-2 border-b border-outline/70 flex items-center justify-between gap-1">
+          <div className="flex items-center gap-0.5 p-0.5 rounded bg-surface-muted border border-outline shrink-0">
+            {devices.map((dev) => {
+              const active = previewDevice === dev.key;
+              return (
+                <button
+                  key={dev.key}
+                  type="button"
+                  aria-label={dev.label}
+                  aria-pressed={active}
+                  onClick={() => setPreviewDevice(dev.key)}
+                  className={`p-1 rounded-sm shrink-0 transition-colors duration-state-change ease-state-change ${
+                    active
+                      ? 'bg-surface-elevated text-on-surface'
+                      : 'text-on-surface-muted hover:text-on-surface'
                   }`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{m.label}</span>
-              </button>
-            );
-          })}
-        </div>
+                >
+                  <span className="material-symbols-outlined text-[15px] block" aria-hidden="true">
+                    {dev.icon}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            title="Download active HTML"
-            aria-label="Download generated HTML"
-            onClick={handleDownloadHtml}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+          {/* Mode Toggle: AI Stitch Design vs WebContainer Live */}
+          <div
+            role="tablist"
+            aria-label="Preview runtime mode"
+            className="flex items-center p-0.5 rounded bg-surface-muted border border-outline shrink-0"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              download
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label="Refresh preview"
-            onClick={() => {
-              refreshPreview();
-              appendLog('info', '[preview] Refreshed preview frame');
-            }}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              refresh
-            </span>
-          </button>
-          {webContainerUrl && (
-            <a
-              href={webContainerUrl}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Open WebContainer preview in New Tab"
-              className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                open_in_new
-              </span>
-            </a>
-          )}
-        </div>
-      </div>
+            {previewModes.map((m) => {
+              const active = previewMode === m.key;
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setPreviewMode(m.key)}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm font-label text-[11px] whitespace-nowrap shrink-0 transition-colors duration-state-change ease-state-change ${
+                    active
+                      ? 'bg-primary-soft/80 text-on-primary-soft border border-primary/50'
+                      : 'text-on-surface-muted hover:text-on-surface border border-transparent'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      m.key === 'stitch'
+                        ? isGeneratingDesign
+                          ? 'bg-warning animate-pulse'
+                          : 'bg-primary'
+                        : webContainerUrl
+                          ? 'bg-success'
+                          : 'bg-secondary'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{m.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-      {/* 3-Surface Switcher + Design System Preset + Version History */}
-      <div className="px-3 py-1.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div
-          role="tablist"
-          aria-label="Product surface switcher"
-          className="flex flex-wrap items-center gap-1 p-0.5 rounded bg-surface border border-outline"
-        >
-          {surfaces.map((s) => {
-            const active = surfaceMode === s.key;
-            return (
+          {/* Right: Inspect Dropdown + Download + Refresh */}
+          <div className="flex items-center gap-0.5 shrink-0">
+            <div ref={inspectContainerRef} className="relative shrink-0">
               <button
-                key={s.key}
+                ref={inspectTriggerRef}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSurfaceMode(s.key)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
-                  active
-                    ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
-                    : 'text-on-surface-muted hover:text-on-surface'
+                aria-expanded={isInspectOpen}
+                aria-haspopup="menu"
+                aria-controls="preview-inspect-menu"
+                onClick={() => {
+                  setIsInspectOpen((v) => !v);
+                  setIsQuickAddOpen(false);
+                }}
+                className={`inline-flex items-center gap-0.5 px-1.5 py-1 rounded border font-label text-[11px] whitespace-nowrap shrink-0 transition-colors ${
+                  isInspectOpen || hasActiveInspectState
+                    ? 'bg-surface-elevated border-primary/60 text-on-surface'
+                    : 'bg-surface-muted border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {s.icon}
+                {hasActiveInspectState && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" aria-hidden="true" />
+                )}
+                <span>Inspect</span>
+                <span className="material-symbols-outlined text-[14px] leading-none" aria-hidden="true">
+                  {isInspectOpen ? 'expand_less' : 'expand_more'}
                 </span>
-                <span>{s.label}</span>
               </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={openBriefModal}
-            title="Edit Product Goal, Target Audience & Screen Toggles"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
-          >
-            <span>+ Screens / Brief</span>
-          </button>
-        </div>
 
-        {/* Design System Preset Selector */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <select
-            aria-label="Select Design System Preset"
-            value={designPresetId}
-            onChange={(e) => void setDesignPreset(e.target.value as DesignPresetId)}
-            className="px-2 py-1 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-          >
-            {DESIGN_PRESET_LIST.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.name}
-              </option>
-            ))}
-          </select>
+              {isInspectOpen && (
+                <div
+                  id="preview-inspect-menu"
+                  ref={inspectMenuRef}
+                  role="menu"
+                  aria-label="Inspect preview panels and tools"
+                  onKeyDown={(e) => handleMenuListKeyDown(e, inspectMenuRef.current)}
+                  className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-md bg-surface border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.6)] p-2 space-y-2"
+                >
+                  {/* Design System Preset Picker */}
+                  <div className="space-y-1 px-1 pb-2 border-b border-outline/80">
+                    <label
+                      htmlFor="inspect-design-preset"
+                      className="block font-mono text-[10px] uppercase tracking-wider text-on-surface-muted"
+                    >
+                      Design Preset
+                    </label>
+                    <select
+                      id="inspect-design-preset"
+                      aria-label="Select Design System Preset"
+                      value={designPresetId}
+                      onChange={(e) => void setDesignPreset(e.target.value as DesignPresetId)}
+                      className="w-full px-2 py-1 rounded bg-surface-muted border border-outline font-mono text-[11px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                    >
+                      {DESIGN_PRESET_LIST.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsContractOpen((v) => !v);
-              setIsDossierOpen(false);
-              setIsArchitectureOpen(false);
-            }}
-            aria-expanded={isContractOpen}
-            title="Inspect OpenDesign System Contract"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
-              isContractOpen
-                ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
-                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              palette
-            </span>
-            <span>Contract</span>
-          </button>
+                  {/* Inspection Drawers */}
+                  <div className="space-y-0.5">
+                    <div className="px-1 pb-0.5 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                      Panels
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={blueprintExpanded}
+                      onClick={() => {
+                        setBlueprintExpanded((v) => !v);
+                        setIsContractOpen(false);
+                        setIsDossierOpen(false);
+                        setIsArchitectureOpen(false);
+                        setIsInspectOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left font-mono text-[11px] transition-colors focus:outline-none focus:bg-surface-elevated ${
+                        blueprintExpanded
+                          ? 'bg-primary-soft/70 text-on-primary-soft'
+                          : 'text-on-surface hover:bg-surface-elevated'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">
+                          description
+                        </span>
+                        <span className="truncate">Blueprint</span>
+                      </span>
+                      <span className="text-[10px] shrink-0 text-on-surface-muted">
+                        {blueprintExpanded ? 'Active' : productBlueprint.productName.slice(0, 12)}
+                      </span>
+                    </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsDossierOpen((v) => !v);
-              setIsContractOpen(false);
-              setIsArchitectureOpen(false);
-            }}
-            aria-expanded={isDossierOpen}
-            title="Inspect 4-Zone Architecture & Dense Repo Dossier"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
-              isDossierOpen
-                ? 'bg-secondary/15 border-secondary/60 text-secondary'
-                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              account_tree
-            </span>
-            <span>4-Zone</span>
-          </button>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={isContractOpen}
+                      onClick={() => {
+                        setIsContractOpen((v) => !v);
+                        setBlueprintExpanded(false);
+                        setIsDossierOpen(false);
+                        setIsArchitectureOpen(false);
+                        setIsInspectOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left font-mono text-[11px] transition-colors focus:outline-none focus:bg-surface-elevated ${
+                        isContractOpen
+                          ? 'bg-primary-soft/70 text-on-primary-soft'
+                          : 'text-on-surface hover:bg-surface-elevated'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          palette
+                        </span>
+                        <span>Contract</span>
+                      </span>
+                      {isContractOpen && (
+                        <span className="text-[10px] text-on-primary-soft font-semibold">Active</span>
+                      )}
+                    </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsArchitectureOpen((v) => !v);
-              setIsContractOpen(false);
-              setIsDossierOpen(false);
-            }}
-            aria-expanded={isArchitectureOpen}
-            title="Inspect Live Project File Tree, Repo Wiring & Shipping Checklist"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
-              isArchitectureOpen
-                ? 'bg-success/15 border-success/60 text-success'
-                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              folder_code
-            </span>
-            <span>Arch / Ship</span>
-          </button>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={isDossierOpen}
+                      onClick={() => {
+                        setIsDossierOpen((v) => !v);
+                        setBlueprintExpanded(false);
+                        setIsContractOpen(false);
+                        setIsArchitectureOpen(false);
+                        setIsInspectOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left font-mono text-[11px] transition-colors focus:outline-none focus:bg-surface-elevated ${
+                        isDossierOpen
+                          ? 'bg-secondary/15 text-secondary'
+                          : 'text-on-surface hover:bg-surface-elevated'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          account_tree
+                        </span>
+                        <span>4-Zone</span>
+                      </span>
+                      {isDossierOpen && (
+                        <span className="text-[10px] text-secondary font-semibold">Active</span>
+                      )}
+                    </button>
 
-          <button
-            type="button"
-            disabled={isGeneratingDesign || isSynthesizing}
-            onClick={() => void generateDesign()}
-            title="Generate bespoke interactive UI for current surface"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
-          >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              auto_fix_high
-            </span>
-            <span>{isGeneratingDesign ? 'Designing...' : 'Generate Design'}</span>
-          </button>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={isArchitectureOpen}
+                      onClick={() => {
+                        setIsArchitectureOpen((v) => !v);
+                        setBlueprintExpanded(false);
+                        setIsContractOpen(false);
+                        setIsDossierOpen(false);
+                        setIsInspectOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left font-mono text-[11px] transition-colors focus:outline-none focus:bg-surface-elevated ${
+                        isArchitectureOpen
+                          ? 'bg-success/15 text-success'
+                          : 'text-on-surface hover:bg-surface-elevated'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          folder_code
+                        </span>
+                        <span>Arch / Ship</span>
+                      </span>
+                      {isArchitectureOpen && (
+                        <span className="text-[10px] text-success font-semibold">Active</span>
+                      )}
+                    </button>
+                  </div>
 
-          <button
-            type="button"
-            disabled={isGeneratingDesign || isSynthesizing}
-            onClick={() => void generateAllSelectedScreens()}
-            title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
-          >
-            <span>Build All ({productBrief.selectedScreens.length})</span>
-          </button>
-        </div>
-      </div>
+                  {/* Swarm Actions */}
+                  <div className="pt-1.5 border-t border-outline/80 space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={swarmReplayActive}
+                      onClick={() => {
+                        if (swarmReplayActive) {
+                          setSwarmReplayActive(false);
+                        } else {
+                          startSwarmReplay();
+                        }
+                        setIsInspectOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left font-mono text-[11px] transition-colors focus:outline-none focus:bg-surface-elevated ${
+                        swarmReplayActive
+                          ? 'bg-secondary/15 text-secondary'
+                          : 'text-on-surface hover:bg-surface-elevated'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          {swarmReplayActive ? 'stop_circle' : 'replay'}
+                        </span>
+                        <span>Swarm Replay</span>
+                      </span>
+                      {swarmReplayActive && (
+                        <span className="text-[10px] text-secondary font-semibold">Playing</span>
+                      )}
+                    </button>
 
-      {/* Collapsible Product Blueprint Banner + Version Switcher */}
-      <div className="border-b border-outline bg-surface/80 shrink-0">
-        <div className="px-3 py-1.5 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setBlueprintExpanded((v) => !v)}
-            aria-expanded={blueprintExpanded}
-            className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
-          >
-            <span
-              className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
-              title="AI Provider & Model used for this screen"
-            >
-              {activeVersion?.source === 'openrouter' || activeVersion?.source === 'gemini'
-                ? formatProviderModelBadge(activeVersion.source, activeVersion.modelId)
-                : productBlueprint.synthesizedBy !== 'local'
-                  ? `${formatProviderModelBadge(productBlueprint.synthesizedBy, productBlueprint.synthesizedModel)} · Local UI`
-                  : 'Local Synthesizer'}
-            </span>
-            <span className="font-label text-label-md text-on-background truncate">
-              {productBlueprint.productName}
-            </span>
-            {(activeVersion?.fallbackReason || productBlueprint.synthesisError) && (
-              <span
-                title={activeVersion?.fallbackReason || productBlueprint.synthesisError}
-                className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/40 font-mono text-[10px] text-error truncate max-w-[180px]"
-              >
-                LLM Fallback: {activeVersion?.fallbackReason || productBlueprint.synthesisError}
-              </span>
-            )}
-            {totalRetakes > 0 && (
-              <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
-                {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
-              </span>
-            )}
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0" aria-hidden="true">
-              {blueprintExpanded ? 'expand_less' : 'expand_more'}
-            </span>
-          </button>
-
-          {/* Version History Switcher (v1, v2, v3) */}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              disabled={activeIdx <= 0}
-              onClick={() => selectHtmlVersion(activeIdx - 1)}
-              aria-label="Undo to previous version"
-              title="Undo to previous version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
-            >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                undo
-              </span>
-            </button>
-            <button
-              type="button"
-              disabled={activeIdx >= currentVersions.length - 1}
-              onClick={() => selectHtmlVersion(activeIdx + 1)}
-              aria-label="Redo to next version"
-              title="Redo to next version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
-            >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                redo
-              </span>
-            </button>
-            <div className="flex items-center gap-0.5 bg-surface-muted border border-outline rounded p-0.5">
-              {currentVersions.slice(-4).map((ver) => {
-                const realIdx = currentVersions.indexOf(ver);
-                const isActive = realIdx === activeIdx;
-                return (
-                  <button
-                    key={ver.id}
-                    type="button"
-                    onClick={() => selectHtmlVersion(realIdx)}
-                    title={ver.prompt}
-                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
-                      isActive
-                        ? 'bg-primary text-on-primary font-semibold'
-                        : 'text-on-surface-muted hover:text-on-surface'
-                    }`}
-                  >
-                    {ver.versionLabel}
-                  </button>
-                );
-              })}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isSynthesizing}
+                      onClick={() => {
+                        setIsInspectOpen(false);
+                        void inventProduct();
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left font-mono text-[11px] text-on-surface hover:bg-surface-elevated focus:outline-none focus:bg-surface-elevated transition-colors disabled:opacity-50"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          auto_awesome
+                        </span>
+                        <span>{isSynthesizing ? 'Synthesizing...' : 'Invent'}</span>
+                      </span>
+                      <span className="text-[10px] text-on-surface-muted">Re-run</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
+
             <button
               type="button"
-              onClick={() => {
-                if (swarmReplayActive) {
-                  setSwarmReplayActive(false);
-                } else {
-                  startSwarmReplay();
-                }
-              }}
-              aria-pressed={swarmReplayActive}
-              title="Toggle multiplayer agent cursor rebuild replay over preview"
-              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
-                swarmReplayActive
-                  ? 'bg-secondary/20 border-secondary text-secondary'
-                  : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
-              }`}
+              title="Download active HTML"
+              aria-label="Download generated HTML"
+              onClick={handleDownloadHtml}
+              className="p-1 rounded-sm shrink-0 text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
             >
-              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                {swarmReplayActive ? 'stop_circle' : 'replay'}
+              <span className="material-symbols-outlined text-[16px] block" aria-hidden="true">
+                download
               </span>
-              <span>Swarm Replay</span>
             </button>
             <button
               type="button"
-              disabled={isSynthesizing}
-              onClick={() => void inventProduct()}
-              title="Re-synthesize product blueprint"
-              className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
+              aria-label="Refresh preview"
+              onClick={() => {
+                refreshPreview();
+                appendLog('info', '[preview] Refreshed preview frame');
+              }}
+              className="p-1 rounded-sm shrink-0 text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
             >
-              {isSynthesizing ? '...' : 'Invent'}
+              <span className="material-symbols-outlined text-[16px] block" aria-hidden="true">
+                refresh
+              </span>
+            </button>
+            {webContainerUrl && (
+              <a
+                href={webContainerUrl}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Open WebContainer preview in New Tab"
+                className="p-1 rounded-sm shrink-0 text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+              >
+                <span className="material-symbols-outlined text-[16px] block" aria-hidden="true">
+                  open_in_new
+                </span>
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Surface Tabs | Version Pill + Undo + Pinned Generate & Build All */}
+        <div className="h-9 px-2 bg-surface-muted flex items-center justify-between gap-1">
+          <div
+            role="tablist"
+            aria-label="Product surface switcher"
+            className="flex items-center gap-0.5 min-w-0 overflow-x-auto"
+          >
+            {surfaces.map((s) => {
+              const active = surfaceMode === s.key;
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSurfaceMode(s.key)}
+                  className={`px-1.5 py-1 rounded-sm font-label text-[10.5px] whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
+                      : 'text-on-surface-muted hover:text-on-surface border border-transparent'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={openBriefModal}
+              title="Edit Product Goal, Target Audience & Screen Toggles"
+              className="px-1 py-1 rounded-sm font-label text-[10.5px] text-secondary hover:bg-surface-elevated whitespace-nowrap shrink-0 transition-colors"
+            >
+              + Brief
+            </button>
+          </div>
+
+          {/* Right: Version Pill + Undo + Pinned Generate + Build All */}
+          <div className="flex items-center gap-1 shrink-0">
+            <div className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-surface border border-outline shrink-0">
+              <button
+                type="button"
+                disabled={activeIdx <= 0}
+                onClick={() => selectHtmlVersion(activeIdx - 1)}
+                title="Undo to previous version"
+                aria-label="Undo to previous version"
+                className="p-0.5 rounded-full text-on-surface-muted hover:text-on-surface disabled:opacity-30 shrink-0"
+              >
+                <span className="material-symbols-outlined text-[12px] block" aria-hidden="true">
+                  undo
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={currentVersions.length <= 1}
+                onClick={() =>
+                  selectHtmlVersion((activeIdx + 1) % Math.max(1, currentVersions.length))
+                }
+                title={
+                  currentVersions.length > 1
+                    ? `${activeVersion?.prompt || 'Active version'} (click to cycle ${currentVersions.length} versions)`
+                    : activeVersion?.prompt || 'Active version'
+                }
+                className="px-0.5 rounded-full font-mono text-[10px] text-on-surface-muted hover:text-on-surface whitespace-nowrap shrink-0 disabled:cursor-default"
+              >
+                {activeVersion?.versionLabel || 'v1'}
+              </button>
+              <button
+                type="button"
+                disabled={activeIdx >= currentVersions.length - 1}
+                onClick={() => selectHtmlVersion(activeIdx + 1)}
+                title="Redo to next version"
+                aria-label="Redo to next version"
+                className="p-0.5 rounded-full text-on-surface-muted hover:text-on-surface disabled:opacity-30 shrink-0"
+              >
+                <span className="material-symbols-outlined text-[12px] block" aria-hidden="true">
+                  redo
+                </span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={isGeneratingDesign || isSynthesizing}
+              onClick={() => void generateDesign()}
+              title="Generate bespoke interactive UI for current surface"
+              className="inline-flex items-center px-1.5 py-1 rounded bg-surface border border-outline-strong font-label text-[11px] text-on-surface hover:border-secondary whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+            >
+              {isGeneratingDesign ? 'Designing...' : 'Generate'}
+            </button>
+
+            <button
+              type="button"
+              disabled={isGeneratingDesign || isSynthesizing}
+              onClick={() => void generateAllSelectedScreens()}
+              title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
+              className="inline-flex items-center px-1.5 py-1 rounded bg-primary text-on-primary font-label text-[11px] font-semibold hover:bg-on-primary-soft whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+            >
+              Build All ({productBrief.selectedScreens.length})
             </button>
           </div>
         </div>
 
+        {/* Collapsible Inspection Drawers (rendered below Row 2 when toggled via Inspect menu) */}
         {blueprintExpanded && (
-          <div className="px-3 pb-3 pt-1.5 border-t border-outline/70 space-y-2.5 text-xs max-h-56 overflow-y-auto">
+          <div className="px-3 pb-3 pt-2 border-t border-outline bg-surface/95 space-y-2.5 text-xs max-h-56 overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <span
+                  className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
+                  title="AI Provider & Model used for this screen"
+                >
+                  {activeVersion?.source === 'openrouter' || activeVersion?.source === 'gemini'
+                    ? formatProviderModelBadge(activeVersion.source, activeVersion.modelId)
+                    : productBlueprint.synthesizedBy !== 'local'
+                      ? `${formatProviderModelBadge(productBlueprint.synthesizedBy, productBlueprint.synthesizedModel)} · Local UI`
+                      : 'Local Synthesizer'}
+                </span>
+                <span className="font-label text-label-md text-on-background truncate">
+                  {productBlueprint.productName}
+                </span>
+                {(activeVersion?.fallbackReason || productBlueprint.synthesisError) && (
+                  <span
+                    title={activeVersion?.fallbackReason || productBlueprint.synthesisError}
+                    className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/40 font-mono text-[10px] text-error truncate max-w-[180px]"
+                  >
+                    LLM Fallback: {activeVersion?.fallbackReason || productBlueprint.synthesisError}
+                  </span>
+                )}
+                {totalRetakes > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
+                    {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Close Blueprint panel"
+                onClick={() => setBlueprintExpanded(false)}
+                className="p-0.5 rounded text-on-surface-muted hover:text-on-surface shrink-0"
+              >
+                <span className="material-symbols-outlined text-[15px] block" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
             <div className="font-mono text-[11px] text-on-surface">{productBlueprint.tagline}</div>
             <p className="text-on-surface-muted">{productBlueprint.coreProblemSolved}</p>
             <div className="font-mono text-[11px] text-secondary">
@@ -724,7 +969,9 @@ export function LivePreviewPane() {
                   type="button"
                   onClick={() => {
                     setIsDossierOpen(true);
+                    setBlueprintExpanded(false);
                     setIsContractOpen(false);
+                    setIsArchitectureOpen(false);
                   }}
                   className="font-mono text-[10px] text-secondary hover:underline"
                 >
@@ -857,13 +1104,25 @@ export function LivePreviewPane() {
                   {designContract.aesthetic}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopyContract()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
-              >
-                {copiedContract ? 'Copied!' : 'Copy Contract JSON'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyContract()}
+                  className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                >
+                  {copiedContract ? 'Copied!' : 'Copy Contract JSON'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close Contract panel"
+                  onClick={() => setIsContractOpen(false)}
+                  className="p-0.5 rounded text-on-surface-muted hover:text-on-surface shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px] block" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Palette Swatches */}
@@ -922,13 +1181,25 @@ export function LivePreviewPane() {
                   {Math.max(1, Math.ceil(combinedDossierSummary.length / 4))} est. tokens)
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopyDossier()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
-              >
-                {copiedDossier ? 'Copied!' : 'Copy Dossier'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDossier()}
+                  className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                >
+                  {copiedDossier ? 'Copied!' : 'Copy Dossier'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close 4-Zone panel"
+                  onClick={() => setIsDossierOpen(false)}
+                  className="p-0.5 rounded text-on-surface-muted hover:text-on-surface shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px] block" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* 4-Zone Architecture Grid */}
@@ -1074,13 +1345,25 @@ export function LivePreviewPane() {
                   {liveProjectArchitecture.summary}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopyArchitecture()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
-              >
-                {copiedArchitecture ? 'Copied!' : 'Copy Arch JSON'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyArchitecture()}
+                  className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                >
+                  {copiedArchitecture ? 'Copied!' : 'Copy Arch JSON'}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Close Arch / Ship panel"
+                  onClick={() => setIsArchitectureOpen(false)}
+                  className="p-0.5 rounded text-on-surface-muted hover:text-on-surface shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[15px] block" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Project Tree & Repo-to-Role Wiring */}
@@ -1183,10 +1466,10 @@ export function LivePreviewPane() {
       </div>
 
       {/* Preview Body: AI Stitch Design Iframe OR WebContainer Live Iframe */}
-      <div className="flex-1 p-3 overflow-hidden flex flex-col gap-2.5 min-h-[420px]">
+      <div className="flex-1 p-2.5 overflow-hidden flex flex-col gap-2 min-h-[360px] lg:min-h-0">
         {previewMode === 'stitch' ? (
           <div
-            className={`${deviceWidthClass} flex-1 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
+            className={`${deviceWidthClass} flex-1 min-h-0 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
           >
             {(isGeneratingDesign || isSynthesizing) && (
               <div className="absolute inset-0 z-10 bg-background/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 text-center p-4">
@@ -1213,7 +1496,7 @@ export function LivePreviewPane() {
               srcDoc={activeHtml}
               title={`AI Stitch Design — ${surfaceMode}`}
               sandbox="allow-scripts allow-forms allow-modals"
-              className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
+              className="w-full h-full flex-1 border-0 bg-background min-h-0"
             />
 
             {/* Real Swarm Iteration Telemetry Replay Inspector */}
@@ -1380,37 +1663,65 @@ export function LivePreviewPane() {
           </div>
         )}
 
-        {/* Floating Stitch-Style "Refine Design" Prompt Bar */}
+        {/* Floating Stitch-Style "Refine Design" Prompt Bar with on-demand Quick Add popover */}
         {previewMode === 'stitch' && (
-          <div className="flex flex-col gap-1.5 shrink-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
-                Quick add
-              </span>
-              {[
-                { label: '+ Pricing Table', cmd: 'Add interactive pricing table' },
-                { label: '+ Agent Console', cmd: 'Add interactive agent console' },
-                { label: '+ Analytics', cmd: 'Add live analytics chart' },
-                { label: 'Light Mode', cmd: 'Switch to light mode' },
-              ].map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  disabled={isGeneratingDesign}
-                  onClick={() => void refineDesign(chip.cmd)}
-                  className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
+          <div ref={quickAddContainerRef} className="relative shrink-0">
+            {isQuickAddOpen && (
+              <div
+                id="quick-add-popover"
+                ref={quickAddMenuRef}
+                role="menu"
+                aria-label="Quick add prompt suggestions"
+                onKeyDown={(e) => handleMenuListKeyDown(e, quickAddMenuRef.current)}
+                className="absolute bottom-full left-0 mb-2 z-30 w-56 rounded-md bg-surface border border-outline-strong shadow-[0_12px_28px_rgba(0,0,0,0.6)] p-1.5 space-y-0.5"
+              >
+                <div className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                  Quick Add
+                </div>
+                {quickAddChips.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    role="menuitem"
+                    disabled={isGeneratingDesign}
+                    onClick={() => {
+                      setIsQuickAddOpen(false);
+                      void refineDesign(chip.cmd);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left font-mono text-[11px] text-on-surface hover:bg-surface-elevated focus:outline-none focus:bg-surface-elevated transition-colors disabled:opacity-45"
+                  >
+                    <span>{chip.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <form
               onSubmit={(e) => void handleRefineSubmit(e)}
               className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
-              <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
-                auto_awesome
-              </span>
+              <button
+                ref={quickAddTriggerRef}
+                type="button"
+                aria-label="Quick add prompt suggestions"
+                aria-expanded={isQuickAddOpen}
+                aria-haspopup="menu"
+                aria-controls="quick-add-popover"
+                title="Quick add suggestions"
+                onClick={() => {
+                  setIsQuickAddOpen((v) => !v);
+                  setIsInspectOpen(false);
+                }}
+                className={`w-7 h-7 rounded border flex items-center justify-center shrink-0 transition-colors ${
+                  isQuickAddOpen
+                    ? 'bg-primary-soft border-primary/60 text-on-primary-soft'
+                    : 'bg-surface-elevated border-outline-strong text-on-surface hover:border-primary/60'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px] block" aria-hidden="true">
+                  add
+                </span>
+              </button>
               <input
                 type="text"
                 value={refinePrompt}
