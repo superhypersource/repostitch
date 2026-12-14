@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@webcontainer/api": "^1.5.1",
-    "@xyflow/react": "^13.0.3",
+    "@xyflow/react": "^13.1.0",
     "jszip": "^3.10.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
