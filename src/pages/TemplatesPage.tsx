@@ -49,7 +49,7 @@ export function TemplatesPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search templates, repos or categories…"
-              className="w-full rounded bg-background/70 border border-outline text-body-md text-on-surface pl-9 pr-3 py-2.5 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30 placeholder-on-surface-muted"
+              className="w-full rounded bg-background/70 border border-outline text-body-md text-on-surface pl-9 pr-3 py-2.5 focus:border-outline-strong focus:ring-2 focus:ring-primary/30 placeholder-on-surface-muted"
             />
           </label>
         }

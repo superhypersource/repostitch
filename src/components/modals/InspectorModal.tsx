@@ -188,7 +188,7 @@ export function InspectorModal() {
                 aria-label="Select branch"
                 value={repo.selectedBranch}
                 onChange={(e) => void setRepoBranch(repo.id, e.target.value)}
-                className="pl-7 pr-7 py-1 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="pl-7 pr-7 py-1 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
               >
                 {repo.branches.map((branch) => (
                   <option key={branch} value={branch}>
@@ -241,7 +241,7 @@ export function InspectorModal() {
                 onChange={(e) => setFilterQuery(e.target.value)}
                 aria-label="Filter detected components"
                 placeholder="Filter components..."
-                className="w-full pl-9 pr-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="w-full pl-9 pr-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary"
               />
             </div>
 

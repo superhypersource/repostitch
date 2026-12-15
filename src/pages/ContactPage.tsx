@@ -97,7 +97,7 @@ export function ContactPage() {
                     <select
                       value={teamSize}
                       onChange={(e) => setTeamSize(e.target.value)}
-                      className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30"
+                      className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:border-outline-strong focus:ring-2 focus:ring-primary/30"
                     >
                       {['1-10', '11-50', '51-200', '201-1000', '1000+'].map((s) => (
                         <option key={s} value={s}>{s}</option>
@@ -112,7 +112,7 @@ export function ContactPage() {
                     onChange={(e) => setMessage(e.target.value)}
                     rows={6}
                     placeholder="Tell us about your stack, timeline, and what you want to ship…"
-                    className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30 placeholder-on-surface-muted resize-y"
+                    className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:border-outline-strong focus:ring-2 focus:ring-primary/30 placeholder-on-surface-muted resize-y"
                   />
                 </label>
                 {error && <p className="font-label text-label-md text-error">{error}</p>}

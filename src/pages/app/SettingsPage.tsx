@@ -71,7 +71,7 @@ function Select({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+        className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:border-outline-strong focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -273,7 +273,7 @@ function TeamTab() {
                     <select
                       value={m.role}
                       onChange={(e) => updateMemberRole(m.id, e.target.value as Role)}
-                      className="bg-background/70 border border-outline rounded px-2 py-1 text-label-md text-on-surface focus:outline-none focus:border-outline-strong"
+                      className="bg-background/70 border border-outline rounded px-2 py-1 text-label-md text-on-surface focus:border-outline-strong"
                     >
                       {ROLES.map((r) => (
                         <option key={r} value={r}>{r}</option>

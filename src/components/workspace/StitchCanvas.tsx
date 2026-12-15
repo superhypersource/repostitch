@@ -267,7 +267,7 @@ export function StitchCanvasInner() {
                 if (e.key === 'Escape') setShowAddPopover(false);
               }}
               placeholder="owner/repo or github.com/..."
-              className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+              className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-primary focus:ring-1 focus:ring-primary"
             />
             <button
               type="button"

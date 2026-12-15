@@ -305,7 +305,7 @@ export function ImportSheetModal() {
                     if (e.key === 'Enter' && sheetUrl.trim()) void handleFetchGoogleSheet();
                   }}
                   placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0.../edit"
-                  className="flex-1 min-w-0 px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none"
+                  className="flex-1 min-w-0 px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-secondary focus:ring-1 focus:ring-secondary"
                 />
                 <button
                   type="button"
@@ -367,7 +367,7 @@ export function ImportSheetModal() {
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
                 placeholder="Paste messy lines containing github.com/owner/repo URLs, owner/repo slugs, or public website / OpenAPI spec URLs..."
-                className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary"
               />
               <div className="flex justify-end">
                 <button

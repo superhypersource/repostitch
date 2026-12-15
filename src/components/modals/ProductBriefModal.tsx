@@ -234,7 +234,7 @@ export function ProductBriefModal() {
                 })
               }
               placeholder="Describe the real-world .com product you want to invent from these repos..."
-              className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+              className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary"
             />
           </div>
 
@@ -249,7 +249,7 @@ export function ProductBriefModal() {
               value={productBrief.targetAudience}
               onChange={(e) => updateProductBrief({ targetAudience: e.target.value })}
               placeholder="e.g., AI builders, SaaS founders, ecommerce operators..."
-              className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+              className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-body text-body-md focus:border-primary focus:ring-1 focus:ring-primary"
             />
           </div>
 
@@ -384,7 +384,7 @@ export function ProductBriefModal() {
                 onChange={(e) =>
                   updateProductBrief({ designPresetId: e.target.value as DesignPresetId })
                 }
-                className="w-full px-2.5 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                className="w-full px-2.5 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary"
               >
                 {DESIGN_PRESET_LIST.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -406,7 +406,7 @@ export function ProductBriefModal() {
               value={productBrief.additionalNotes}
               onChange={(e) => updateProductBrief({ additionalNotes: e.target.value })}
               placeholder="e.g., Make it feel like Vercel + Linear, include INR/USD toggle, interactive workflow inspector..."
-              className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+              className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary"
             />
           </div>
 

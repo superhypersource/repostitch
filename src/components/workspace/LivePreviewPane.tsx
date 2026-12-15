@@ -477,7 +477,7 @@ export function LivePreviewPane() {
             aria-label="Select Design System Preset"
             value={designPresetId}
             onChange={(e) => void setDesignPreset(e.target.value as DesignPresetId)}
-            className="px-2 py-1 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+            className="px-2 py-1 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
           >
             {DESIGN_PRESET_LIST.map((preset) => (
               <option key={preset.id} value={preset.id}>
@@ -1406,7 +1406,7 @@ export function LivePreviewPane() {
             </div>
             <form
               onSubmit={(e) => void handleRefineSubmit(e)}
-              className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+              className="rounded-md bg-surface/95 border border-outline-strong focus-within:border-primary focus-within:ring-2 focus-within:ring-primary focus-within:outline focus-within:outline-2 focus-within:outline-transparent p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
               <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
                 auto_awesome
@@ -1417,7 +1417,7 @@ export function LivePreviewPane() {
                 onChange={(e) => setRefinePrompt(e.target.value)}
                 placeholder="Refine design: add pricing table, add agent console, switch to light mode..."
                 aria-label="Refine generated design prompt"
-                className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-sm focus:ring-0 focus:outline-none py-1"
+                className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-sm focus:ring-0 focus-visible:outline-none py-1"
               />
               <button
                 type="submit"
