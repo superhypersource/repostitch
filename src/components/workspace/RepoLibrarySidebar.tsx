@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { InteractiveCard } from '../../design-system';
+import { InteractiveCard, Tab, TabList, TabPanel, Tabs } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
@@ -154,31 +154,28 @@ export function RepoLibrarySidebar() {
         </div>
 
         {/* Tabs: Public, My Private, Trending */}
-        <div
-          role="tablist"
+        <Tabs
+          value={repoLibraryTab}
+          onValueChange={(v) => setRepoLibraryTab(v as RepoLibraryTab)}
+        >
+        <TabList
           aria-label="Repository source"
           className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline"
         >
-          {tabs.map((tab) => {
-            const active = repoLibraryTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setRepoLibraryTab(tab.key)}
-                className={`flex-1 px-2 py-1 rounded-sm font-label text-label-md whitespace-nowrap transition-colors duration-state-change ease-state-change ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+          {tabs.map((tab) => (
+            <Tab
+              key={tab.key}
+              value={tab.key}
+              className="flex-1 px-2 py-1 rounded-sm font-label text-label-md whitespace-nowrap transition-colors duration-state-change ease-state-change"
+              activeClassName="bg-surface-elevated text-on-surface border border-outline-strong"
+              inactiveClassName="text-on-surface-muted hover:text-on-surface"
+            >
+              {tab.label}
+            </Tab>
+          ))}
+        </TabList>
+
+        <TabPanel value={repoLibraryTab} className="flex flex-col gap-2.5 flex-1 min-h-0">
 
         {/* Private Tab Auth Prompt or Guidance */}
         {repoLibraryTab === 'private' && !githubUser && (
@@ -289,6 +286,8 @@ export function RepoLibrarySidebar() {
             </button>
           )}
         </div>
+        </TabPanel>
+        </Tabs>
       </div>
 
       {/* Bottom Import & Cleanup Actions */}

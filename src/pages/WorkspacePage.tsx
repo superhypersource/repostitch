@@ -15,6 +15,7 @@ import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
+import { Tab, TabList, TabPanel, Tabs } from '../design-system';
 import type { ViewMode } from '../types/repostitch';
 
 export function WorkspacePage() {
@@ -208,6 +209,7 @@ export function WorkspacePage() {
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-background text-on-background">
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
+      <Tabs value={viewMode} onValueChange={(v) => setViewMode(v as ViewMode)}>
       {/* Top Toolbar (two-row on mobile/tablet, 48px single-row on desktop >= 1024px) */}
       <header className="shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 py-2.5 lg:px-gutter-md lg:py-0 lg:h-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-gutter-md z-30">
         {/* Row 1 on mobile/tablet; flattened into header flex row on lg+ */}
@@ -464,35 +466,27 @@ export function WorkspacePage() {
         </div>
 
         {/* Row 2 on mobile/tablet; centered in single-row header on lg+ */}
-        <div
-          role="tablist"
+        <TabList
           aria-label="Workspace view mode"
           className="w-full grid grid-cols-3 lg:w-auto lg:flex lg:items-center p-0.5 rounded bg-surface-muted lg:bg-surface border border-outline shrink-0 lg:order-2"
         >
-          {viewTabs.map((tab) => {
-            const active = viewMode === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setViewMode(tab.key)}
-                className={`min-h-[36px] lg:min-h-0 px-2.5 py-1.5 lg:py-1 rounded-sm font-label text-[12px] lg:text-label-md text-center transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong shadow-sm'
-                    : 'text-on-surface-muted hover:text-on-surface border border-transparent'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+          {viewTabs.map((tab) => (
+            <Tab
+              key={tab.key}
+              value={tab.key}
+              className="min-h-[36px] lg:min-h-0 px-2.5 py-1.5 lg:py-1 rounded-sm font-label text-[12px] lg:text-label-md text-center transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              activeClassName="bg-surface-elevated text-on-surface border border-outline-strong shadow-sm"
+              inactiveClassName="text-on-surface-muted hover:text-on-surface border border-transparent"
+            >
+              {tab.label}
+            </Tab>
+          ))}
+        </TabList>
       </header>
 
       {/* Main 3-Pane Workspace */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">
+        <TabPanel value={viewMode} className="flex-1 flex flex-col lg:flex-row min-h-0">
         {viewMode !== 'preview' && <RepoLibrarySidebar />}
 
         {viewMode !== 'preview' && (
@@ -506,7 +500,9 @@ export function WorkspacePage() {
         )}
 
         {viewMode !== 'canvas' && <LivePreviewPane />}
+        </TabPanel>
       </main>
+      </Tabs>
 
       {/* Modals */}
       <InspectorModal />
