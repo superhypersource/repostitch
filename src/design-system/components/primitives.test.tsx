@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Button } from './Button';
+import { Button, IconButton } from './Button';
 import { CardDescription, CardTitle } from './Card';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
@@ -33,6 +33,33 @@ describe('Design system primitives', () => {
 
       expect(html).toContain('inline-flex items-center justify-center shrink-0 w-5 h-5');
       expect(html).not.toContain('style=');
+    });
+  });
+
+  describe('IconButton', () => {
+    it('supports compact xs size with 24x24px target-size floor classes', () => {
+      const xsHtml = renderToStaticMarkup(
+        <IconButton size="xs" aria-label="Undo">
+          <svg data-testid="undo" />
+        </IconButton>
+      );
+
+      expect(xsHtml).toContain('min-w-target');
+      expect(xsHtml).toContain('min-h-target');
+      expect(xsHtml).toContain('w-6 h-6');
+      expect(xsHtml).toContain('aria-label="Undo"');
+    });
+
+    it('applies target-size floor classes across sm, md, and lg sizes', () => {
+      for (const size of ['sm', 'md', 'lg'] as const) {
+        const html = renderToStaticMarkup(
+          <IconButton size={size} aria-label={`Action ${size}`}>
+            <svg />
+          </IconButton>
+        );
+        expect(html).toContain('min-w-target');
+        expect(html).toContain('min-h-target');
+      }
     });
   });
 
@@ -134,6 +161,20 @@ describe('Design system primitives', () => {
 
       expect(repoHtml).not.toContain('aria-pressed');
       expect(actionHtml).not.toContain('aria-pressed');
+    });
+
+    it('enforces 24px minimum target-size floor on action variant and dismiss button', () => {
+      const actionHtml = renderToStaticMarkup(<Chip variant="action">Quick Action</Chip>);
+      const removableHtml = renderToStaticMarkup(
+        <Chip variant="repo" onRemove={() => {}} removeLabel="Remove repo">
+          shadcn/ui
+        </Chip>
+      );
+
+      expect(actionHtml).toContain('min-h-target');
+      expect(removableHtml).toContain('min-w-target');
+      expect(removableHtml).toContain('min-h-target');
+      expect(removableHtml).not.toContain('w-5 h-5');
     });
   });
 });
