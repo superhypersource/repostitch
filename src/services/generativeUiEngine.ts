@@ -1367,11 +1367,15 @@ export function buildLocalStitchHtml(params: {
       });
     }
 
+    function getScrollBehavior() {
+      return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    }
+
     const landingDemoBtn = document.getElementById('landing-demo-btn');
     if (landingDemoBtn) {
       landingDemoBtn.addEventListener('click', () => {
         const target = document.getElementById('architecture-interactive');
-        if (target) target.scrollIntoView({ behavior: 'smooth' });
+        if (target) target.scrollIntoView({ behavior: getScrollBehavior() });
       });
     }
 

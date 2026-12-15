@@ -13,6 +13,7 @@ import {
 } from '../../services/slashGraphDossier';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { getScrollBehavior } from '../../lib/motion';
 import type {
   DesignPresetId,
   PreviewDevice,
@@ -1450,7 +1451,7 @@ export function PreviewConsoleDrawer() {
 
   useEffect(() => {
     if (isConsoleOpen) {
-      logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      logsEndRef.current?.scrollIntoView({ behavior: getScrollBehavior() });
     }
   }, [consoleLogs.length, isConsoleOpen]);
 
