@@ -676,6 +676,18 @@ function persistWorkspaceState(get: () => StitchState) {
   saveLocalWorkspaceSnapshot(buildWorkspaceSnapshot(get()));
 }
 
+export const DESKTOP_SPLIT_BREAKPOINT_PX = 1024;
+
+export function getDefaultViewMode(viewportWidth?: number): ViewMode {
+  const width =
+    typeof viewportWidth === 'number'
+      ? viewportWidth
+      : typeof window !== 'undefined' && typeof window.innerWidth === 'number'
+        ? window.innerWidth
+        : DESKTOP_SPLIT_BREAKPOINT_PX;
+  return width < DESKTOP_SPLIT_BREAKPOINT_PX ? 'canvas' : 'split';
+}
+
 export const useStitchStore = create<StitchState>((set, get) => ({
   projectTitle: 'My AI Workspace Stitch',
   landingRepos: ['shadcn/ui', 'open-webui', 'excalidraw'],
@@ -705,7 +717,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   llmProvider: getStoredLlmProvider(),
   openRouterModel: getStoredOpenRouterModel(),
   productBrief: INITIAL_BRIEF,
-  viewMode: 'split',
+  viewMode: getDefaultViewMode(),
   previewMode: 'stitch',
   surfaceMode: 'dashboard',
   previewDevice: 'desktop',
