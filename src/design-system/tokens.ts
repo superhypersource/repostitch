@@ -100,6 +100,11 @@ export const spacing = {
   pageMargin: { value: '24px', type: 'dimension' as const, description: 'Page horizontal margin' },
 } as const;
 
+// Size tokens
+export const size = {
+  targetMin: { value: '24px', type: 'dimension' as const, description: 'Minimum interactive pointer target size (WCAG 2.2 Level AA SC 2.5.8)' },
+} as const;
+
 // Typography tokens
 export const fontFamily = {
   display: { value: ['Inter', 'sans-serif'], type: 'fontFamily' as const, description: 'Display headlines' },
@@ -179,6 +184,7 @@ export const designTokens = {
   colors,
   borderRadius,
   spacing,
+  size,
   fontFamily,
   fontSize,
   motion,
@@ -193,6 +199,7 @@ export const designTokens = {
 export type ColorKey = keyof typeof colors;
 export type BorderRadiusKey = keyof typeof borderRadius;
 export type SpacingKey = keyof typeof spacing;
+export type SizeKey = keyof typeof size;
 export type FontFamilyKey = keyof typeof fontFamily;
 export type FontSizeKey = keyof typeof fontSize;
 export type MotionKey = keyof typeof motion;
@@ -255,6 +262,9 @@ export const cssVars = {
     '--spacing-gutterXl': 'var(--shs-spacing-xl)',
     '--spacing-section': 'var(--shs-spacing-section)',
     '--spacing-pageMargin': 'var(--shs-spacing-page-margin)',
+  },
+  size: {
+    '--size-targetMin': 'var(--shs-size-target-min)',
   },
   fontFamily: {
     '--font-display': 'var(--shs-typography-font-family-sans)',

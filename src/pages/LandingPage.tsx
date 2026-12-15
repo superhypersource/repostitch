@@ -581,7 +581,7 @@ export function LandingPage() {
                         role="tab"
                         aria-selected={previewSurface === s.key}
                         onClick={() => setPreviewSurface(s.key)}
-                        className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                        className={`min-h-target inline-flex items-center px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
                           previewSurface === s.key
                             ? 'bg-primary text-on-primary'
                             : 'text-on-surface-muted hover:text-on-surface'

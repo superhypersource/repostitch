@@ -20,6 +20,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run test && npm run build",
+    "check:targets": "node scripts/check-target-size.mjs",
     "assets": "node scripts/generate-assets.mjs",
     "licenses": "node scripts/licenses.mjs"
   },

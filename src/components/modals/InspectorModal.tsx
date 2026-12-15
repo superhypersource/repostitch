@@ -406,7 +406,7 @@ export function InspectorModal() {
                   <button
                     type="button"
                     onClick={() => setPreviewTab('render')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                    className={`min-h-target inline-flex items-center px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
                       previewTab === 'render'
                         ? 'bg-primary text-on-primary'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -417,7 +417,7 @@ export function InspectorModal() {
                   <button
                     type="button"
                     onClick={() => setPreviewTab('source')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                    className={`min-h-target inline-flex items-center px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
                       previewTab === 'source'
                         ? 'bg-primary text-on-primary'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -441,7 +441,7 @@ export function InspectorModal() {
                         setCopiedSource(true);
                         window.setTimeout(() => setCopiedSource(false), 1500);
                       }}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary"
+                      className="min-h-target min-w-target inline-flex items-center justify-center px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary"
                     >
                       {copiedSource ? 'Copied!' : 'Copy'}
                     </button>

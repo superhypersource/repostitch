@@ -54,7 +54,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             onClick={() => openInspector(repo.id)}
             aria-label={`Inspect ${repo.slug} components`}
             title={`Inspect ${repo.slug} components`}
-            className={`nodrag nopan w-full flex items-center gap-1.5 min-w-0 rounded-sm px-1 -mx-1 py-0.5 text-left transition-colors duration-state-change ease-state-change hover:bg-surface-elevated hover:text-on-background ${cardFocusRingStyles}`}
+            className={`nodrag nopan w-full min-h-target flex items-center gap-1.5 min-w-0 rounded-sm px-1 -mx-1 py-1 text-left transition-colors duration-state-change ease-state-change hover:bg-surface-elevated hover:text-on-background ${cardFocusRingStyles}`}
           >
             <span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />
             <span className="truncate">{repo.slug}</span>
@@ -70,7 +70,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             aria-label={`Remove ${repo.slug} from canvas`}
             title={`Remove ${repo.slug}`}
             onClick={() => removeRepoFromCanvas(repo.id)}
-            className={`nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
+            className={`nodrag nopan min-w-target min-h-target w-6 h-6 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
           >
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               close
@@ -117,7 +117,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             <button
               type="button"
               onClick={openGitHubModal}
-              className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-warning/50 font-mono text-mono-sm text-warning hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
+              className={`nodrag nopan min-h-target inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-warning/50 font-mono text-mono-sm text-warning hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
             >
               <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
                 key
@@ -127,7 +127,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             <button
               type="button"
               onClick={() => void retryRepoFetch(repo.id)}
-              className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface hover:border-outline-strong transition-colors ${cardFocusRingStyles}`}
+              className={`nodrag nopan min-h-target inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface hover:border-outline-strong transition-colors ${cardFocusRingStyles}`}
             >
               <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
                 refresh
@@ -152,7 +152,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
               <button
                 type="button"
                 onClick={() => void retryRepoFetch(repo.id)}
-                className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-elevated border border-error/50 font-mono text-mono-sm text-on-surface hover:border-error transition-colors ${cardFocusRingStyles}`}
+                className={`nodrag nopan min-h-target inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-elevated border border-error/50 font-mono text-mono-sm text-on-surface hover:border-error transition-colors ${cardFocusRingStyles}`}
               >
                 <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
                   refresh
@@ -163,7 +163,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                 <button
                   type="button"
                   onClick={openGitHubModal}
-                  className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-secondary hover:border-secondary/60 transition-colors ${cardFocusRingStyles}`}
+                  className={`nodrag nopan min-h-target inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-secondary hover:border-secondary/60 transition-colors ${cardFocusRingStyles}`}
                 >
                   <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
                     key
@@ -185,7 +185,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                 type="button"
                 aria-pressed={comp.selected}
                 onClick={() => toggleComponentSelection(repo.id, comp.id)}
-                className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border font-mono text-mono-sm transition-colors duration-state-change ease-state-change ${cardFocusRingStyles} ${
+                className={`nodrag nopan min-h-target inline-flex items-center gap-1 px-2 py-1 rounded-sm border font-mono text-mono-sm transition-colors duration-state-change ease-state-change ${cardFocusRingStyles} ${
                   comp.selected
                     ? pillActiveClass
                     : 'bg-surface-muted border-outline text-on-surface-muted hover:text-on-surface'

@@ -129,14 +129,25 @@ Button.displayName = 'Button';
 /**
  * Icon-only button variant
  */
-export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'startIcon' | 'endIcon'> {
+export type IconButtonSize = 'xs' | ButtonSize;
+
+export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'startIcon' | 'endIcon' | 'size'> {
   /** Accessible label for the icon button */
   'aria-label': string;
   /** Icon to display */
   children: ReactNode;
   /** Variant for icon button */
   variant?: Exclude<ButtonVariant, 'primary'>;
+  /** Size of the icon button (xs enforces 24x24px WCAG 2.2 SC 2.5.8 floor) */
+  size?: IconButtonSize;
 }
+
+const iconButtonSizeStyles: Record<IconButtonSize, string> = {
+  xs: 'min-w-target min-h-target w-6 h-6',
+  sm: 'min-w-target min-h-target w-8 h-8',
+  md: 'min-w-target min-h-target w-9 h-9',
+  lg: 'min-w-target min-h-target w-10 h-10',
+};
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
   ({ 'aria-label': ariaLabel, children, variant = 'outline', size = 'md', className = '', ...props }, ref) => {
@@ -144,8 +155,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
       <Button
         ref={ref}
         variant={variant}
-        size={size}
-        className={cn('p-0', size === 'sm' && 'w-8 h-8', size === 'md' && 'w-9 h-9', size === 'lg' && 'w-10 h-10', className)}
+        size={size === 'xs' ? 'sm' : size}
+        className={cn('!p-0', iconButtonSizeStyles[size], className)}
         aria-label={ariaLabel}
         {...props}
       >
