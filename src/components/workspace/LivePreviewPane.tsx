@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { useAuthStore } from '../../auth/authStore';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   injectGuaranteedBaseStyles,
@@ -21,6 +23,10 @@ import type {
 } from '../../types/repostitch';
 
 export function LivePreviewPane() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isEmbed = searchParams.get('embed') === '1';
+  const user = useAuthStore((s) => s.user);
   const {
     workspaceRepos,
     externalContextUrls,
@@ -50,6 +56,7 @@ export function LivePreviewPane() {
     refreshPreview,
     previewRefreshKey,
     appendLog,
+    persistWorkspaceSnapshot,
     webContainerPhase,
     webContainerUrl,
     webContainerError,
@@ -84,6 +91,7 @@ export function LivePreviewPane() {
       refreshPreview: s.refreshPreview,
       previewRefreshKey: s.previewRefreshKey,
       appendLog: s.appendLog,
+      persistWorkspaceSnapshot: s.persistWorkspaceSnapshot,
       webContainerPhase: s.webContainerPhase,
       webContainerUrl: s.webContainerUrl,
       webContainerError: s.webContainerError,
@@ -92,6 +100,7 @@ export function LivePreviewPane() {
   );
 
   const [blueprintExpanded, setBlueprintExpanded] = useState(false);
+  const [showDownloadSignupNotice, setShowDownloadSignupNotice] = useState(false);
   const [isContractOpen, setIsContractOpen] = useState(false);
   const [isDossierOpen, setIsDossierOpen] = useState(false);
   const [isArchitectureOpen, setIsArchitectureOpen] = useState(false);
@@ -274,6 +283,9 @@ export function LivePreviewPane() {
     a.click();
     URL.revokeObjectURL(url);
     appendLog('success', `✓ Downloaded ${slug}-${surfaceMode}.html`);
+    if (!user && !isEmbed) {
+      setShowDownloadSignupNotice(true);
+    }
   };
 
   const deviceWidthClass =
@@ -431,6 +443,53 @@ export function LivePreviewPane() {
           )}
         </div>
       </div>
+
+      {/* Post-HTML-download conversion notice for guests (hidden in embed mode) */}
+      {!user && !isEmbed && showDownloadSignupNotice && (
+        <div
+          role="region"
+          aria-label="Save stitch after HTML download"
+          className="px-3 py-2 border-b border-primary/40 bg-primary-soft/25 flex flex-wrap items-center justify-between gap-2 shrink-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+              bookmark_add
+            </span>
+            <span className="font-label text-[12px] text-on-background">
+              HTML downloaded — save this stitch to a free account to keep editing later.
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                persistWorkspaceSnapshot();
+                navigate('/signup?returnTo=/workspace&intent=save');
+              }}
+              className="px-2.5 py-1 rounded bg-primary text-on-primary font-label text-[11px] whitespace-nowrap hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+            >
+              Save to free account
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/pricing')}
+              className="px-2 py-1 rounded bg-surface border border-outline font-label text-[11px] text-on-surface whitespace-nowrap hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Pricing
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDownloadSignupNotice(false)}
+              aria-label="Dismiss download signup notice"
+              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 3-Surface Switcher + Design System Preset + Version History */}
       <div className="px-3 py-1.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-2 shrink-0">

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { GitHubIcon } from '../Logo';
+import { useAuthStore } from '../../auth/authStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import {
@@ -64,6 +66,10 @@ export function buildExportIndexHtml(productName: unknown): string {
 }
 
 export function ExportShareModal() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const isEmbed = searchParams.get('embed') === '1';
+  const user = useAuthStore((s) => s.user);
   const {
     isExportModalOpen,
     closeExportModal,
@@ -77,6 +83,7 @@ export function ExportShareModal() {
     setAllowRemix,
     appendLog,
     buildShareableUrl,
+    persistWorkspaceSnapshot,
     githubUser,
     githubToken,
     openGitHubModal,
@@ -94,6 +101,7 @@ export function ExportShareModal() {
       setAllowRemix: s.setAllowRemix,
       appendLog: s.appendLog,
       buildShareableUrl: s.buildShareableUrl,
+      persistWorkspaceSnapshot: s.persistWorkspaceSnapshot,
       githubUser: s.githubUser,
       githubToken: s.githubToken,
       openGitHubModal: s.openGitHubModal,
@@ -105,6 +113,32 @@ export function ExportShareModal() {
   const [liveDeployUrl, setLiveDeployUrl] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [activeExportPanel, setActiveExportPanel] = useState<'none' | 'deploy' | 'github'>('none');
+  const [completedGuestAction, setCompletedGuestAction] = useState<string | null>(null);
+  const [signupBannerDismissed, setSignupBannerDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!isExportModalOpen) {
+      setCompletedGuestAction(null);
+      setSignupBannerDismissed(false);
+    }
+  }, [isExportModalOpen]);
+
+  const notifyGuestActionComplete = (actionLabel: string) => {
+    if (!user && !isEmbed) {
+      setCompletedGuestAction(actionLabel);
+    }
+  };
+
+  const handleGuestSignupFromBanner = () => {
+    persistWorkspaceSnapshot();
+    closeExportModal();
+    navigate('/signup?returnTo=/workspace&intent=save');
+  };
+
+  const handleViewPricingFromBanner = () => {
+    closeExportModal();
+    navigate('/pricing');
+  };
 
   // GitHub New Repo & Pull Request state
   const [githubMode, setGithubMode] = useState<'new-repo' | 'pull-request'>('new-repo');
@@ -418,6 +452,7 @@ export function ExportShareModal() {
         ? `✓ Copied live deployment URL: ${liveDeployUrl}`
         : '✓ Generated shareable browser-state URL (#s=...)'
     );
+    notifyGuestActionComplete('Share link copied');
     setTimeout(() => setCopiedLink(false), 1800);
   };
 
@@ -441,6 +476,7 @@ export function ExportShareModal() {
       `Downloaded ${slugifiedTitle}.zip (Landing + Dashboard + Mobile prototype)`
     );
     appendLog('success', `✓ Exported 3-surface archive ${slugifiedTitle}.zip`);
+    notifyGuestActionComplete('ZIP archive downloaded');
   };
 
   const handleCopyIframe = async () => {
@@ -456,6 +492,7 @@ export function ExportShareModal() {
       // ignore
     }
     setFeedbackMessage('Iframe embed snippet copied');
+    notifyGuestActionComplete('Embed snippet copied');
   };
 
   const handleConfirmGitHubPush = async () => {
@@ -479,6 +516,7 @@ export function ExportShareModal() {
       setHandoffRepoUrlInput(result.htmlUrl);
       setFeedbackMessage(`Pushed ${files.length} files to ${result.fullName}`);
       appendLog('success', `✓ Pushed stitched project to https://github.com/${result.fullName}`);
+      notifyGuestActionComplete('Pushed to GitHub');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to push repository to GitHub.';
       setPushError(msg);
@@ -545,6 +583,7 @@ export function ExportShareModal() {
         `Opened PR #${result.prNumber} on ${result.fullName} (${result.branchName})`
       );
       appendLog('success', `✓ Opened GitHub PR #${result.prNumber}: ${result.prUrl}`);
+      notifyGuestActionComplete('Pull request opened');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to create pull request on GitHub.';
       setPrError(msg);
@@ -600,6 +639,7 @@ export function ExportShareModal() {
         'success',
         `✓ Deployed stitched app to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}: ${result.url}`
       );
+      notifyGuestActionComplete('Deployment live');
     } catch (err) {
       const msg =
         err instanceof Error
@@ -642,6 +682,7 @@ export function ExportShareModal() {
         'info',
         `↗ Launched ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git handoff for ${repoUrl}`
       );
+      notifyGuestActionComplete('Deploy handoff opened');
     } catch (err) {
       setDeployError(err instanceof Error ? err.message : 'Invalid GitHub repository URL.');
     }
@@ -654,6 +695,7 @@ export function ExportShareModal() {
       `Just stitched ${workspaceRepos.map((r) => r.slug).join(' + ')} into one live frontend with @RepoStitch: ${normalizedTarget}`
     );
     window.open(`https://twitter.com/intent/tweet?text=${text}`, '_blank', 'noopener,noreferrer');
+    notifyGuestActionComplete('Post to X opened');
   };
 
   return (
@@ -702,6 +744,54 @@ export function ExportShareModal() {
 
         {/* Body */}
         <div className="p-gutter-lg flex flex-col gap-6 overflow-y-auto">
+          {!user && !isEmbed && completedGuestAction && !signupBannerDismissed && (
+            <div
+              role="region"
+              aria-label="Save stitch to free account"
+              className="rounded-md bg-primary-soft/30 border border-primary/50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className="material-symbols-outlined text-[18px] text-secondary shrink-0 mt-0.5" aria-hidden="true">
+                  bookmark_add
+                </span>
+                <div className="min-w-0">
+                  <div className="font-label text-label-md text-on-background">
+                    {completedGuestAction} — keep this stitch in your free account
+                  </div>
+                  <p className="text-body-sm text-on-surface-muted">
+                    Save to your Dashboard to revisit, version, and ship anytime, or compare Pro &amp; Team plans.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleGuestSignupFromBanner}
+                  className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-sm whitespace-nowrap hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                >
+                  Save to free account
+                </button>
+                <button
+                  type="button"
+                  onClick={handleViewPricingFromBanner}
+                  className="px-2.5 py-1.5 rounded bg-surface border border-outline font-label text-label-sm text-on-surface whitespace-nowrap hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  Compare plans
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignupBannerDismissed(true)}
+                  aria-label="Dismiss signup prompt"
+                  className="p-1 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* 1. Instant Live Link */}
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">

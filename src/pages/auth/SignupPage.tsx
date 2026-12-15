@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useAuthStore } from '../../auth/authStore';
+import {
+  buildAuthSwitchUrl,
+  buildPostAuthRedirect,
+  normalizeAuthIntent,
+  validateReturnTo,
+} from '../../auth/returnTo';
 import { useOrgStore } from '../../org/orgStore';
 import type { PlanId } from '../../business/plans';
 import { Badge, Button, Input, Mono } from '../../design-system';
@@ -20,6 +26,11 @@ export function SignupPage() {
   const selectedPlan: PlanId | null =
     plan === 'free' || plan === 'pro' || plan === 'team' ? plan : null;
   const planLabel = selectedPlan ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1) : null;
+  const returnTo = params.get('returnTo');
+  const intent = normalizeAuthIntent(params.get('intent'));
+  const hasValidReturnTo = Boolean(validateReturnTo(returnTo, ''));
+  const redirectTarget = buildPostAuthRedirect(returnTo, intent, '/dashboard');
+  const loginHref = buildAuthSwitchUrl('/login', params);
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -35,7 +46,7 @@ export function SignupPage() {
     if (selectedPlan) {
       useOrgStore.getState().setPlan(selectedPlan);
     }
-    navigate('/dashboard', { replace: true });
+    navigate(redirectTarget, { replace: true });
   };
 
   const oauth = (provider: 'github' | 'google') => {
@@ -43,7 +54,7 @@ export function SignupPage() {
     if (selectedPlan) {
       useOrgStore.getState().setPlan(selectedPlan);
     }
-    navigate('/dashboard', { replace: true });
+    navigate(redirectTarget, { replace: true });
   };
 
   return (
@@ -53,15 +64,20 @@ export function SignupPage() {
       footer={
         <span className="text-body-md text-on-surface-muted">
           Already have an account?{' '}
-          <Link to="/login" className="text-secondary hover:underline">
+          <Link to={loginHref} className="text-secondary hover:underline">
             Sign in
           </Link>
         </span>
       }
     >
-      {planLabel && (
-        <div className="mb-4">
-          <Badge variant="soft" tone="primary">Selected plan: {planLabel}</Badge>
+      {(planLabel || (intent === 'save' && hasValidReturnTo)) && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {planLabel && (
+            <Badge variant="soft" tone="primary">Selected plan: {planLabel}</Badge>
+          )}
+          {intent === 'save' && hasValidReturnTo && (
+            <Badge variant="soft" tone="secondary">Your workspace stitch will be saved automatically</Badge>
+          )}
         </div>
       )}
       <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
