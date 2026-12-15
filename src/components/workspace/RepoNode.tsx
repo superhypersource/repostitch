@@ -1,5 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { cardFocusRingStyles } from '../../design-system';
+import { Alert, Spinner, Tooltip, cardFocusRingStyles } from '../../design-system';
 import type { RepoItem } from '../../types/repostitch';
 import { useStitchStore } from '../../store/useStitchStore';
 
@@ -49,33 +49,35 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
     >
       <header className="flex items-center justify-between gap-2">
         <h3 className="min-w-0 flex-1 font-mono text-mono-md text-on-surface">
-          <button
-            type="button"
-            onClick={() => openInspector(repo.id)}
-            aria-label={`Inspect ${repo.slug} components`}
-            title={`Inspect ${repo.slug} components`}
-            className={`nodrag nopan w-full flex items-center gap-1.5 min-w-0 rounded-sm px-1 -mx-1 py-0.5 text-left transition-colors duration-state-change ease-state-change hover:bg-surface-elevated hover:text-on-background ${cardFocusRingStyles}`}
-          >
-            <span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />
-            <span className="truncate">{repo.slug}</span>
-          </button>
+          <Tooltip content={`Inspect ${repo.slug} components`} wrapperClassName="w-full min-w-0">
+            <button
+              type="button"
+              onClick={() => openInspector(repo.id)}
+              aria-label={`Inspect ${repo.slug} components`}
+              className={`nodrag nopan w-full flex items-center gap-1.5 min-w-0 rounded-sm px-1 -mx-1 py-0.5 text-left transition-colors duration-state-change ease-state-change hover:bg-surface-elevated hover:text-on-background ${cardFocusRingStyles}`}
+            >
+              <span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />
+              <span className="truncate">{repo.slug}</span>
+            </button>
+          </Tooltip>
         </h3>
         <div className="flex items-center gap-1 shrink-0">
           {repo.fetchStatus === 'loading' && (
-            <span className="font-mono text-mono-sm text-secondary animate-pulse">sync</span>
+            <Spinner size="xs" tone="secondary" label={`Syncing ${repo.slug}`} />
           )}
           <span className="font-mono text-[11px] text-on-surface-muted">{repo.versionLabel}</span>
-          <button
-            type="button"
-            aria-label={`Remove ${repo.slug} from canvas`}
-            title={`Remove ${repo.slug}`}
-            onClick={() => removeRepoFromCanvas(repo.id)}
-            className={`nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
-          >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              close
-            </span>
-          </button>
+          <Tooltip content={`Remove ${repo.slug}`}>
+            <button
+              type="button"
+              aria-label={`Remove ${repo.slug} from canvas`}
+              onClick={() => removeRepoFromCanvas(repo.id)}
+              className={`nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </Tooltip>
         </div>
       </header>
 
@@ -87,31 +89,35 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
           {repo.architectureLayer}
         </span>
         {repo.licensePolicy === 'unlicensed' && repo.fetchStatus === 'live' ? (
-          <span
-            title="No permissive OSS license detected — verify before copying source"
-            className="px-1.5 py-0.5 rounded-sm bg-warning/15 border border-warning/40 font-mono text-[10px] text-warning"
-          >
-            No License
-          </span>
+          <Tooltip content="No permissive OSS license detected — verify before copying source">
+            <span
+              tabIndex={0}
+              className={`px-1.5 py-0.5 rounded-sm bg-warning/15 border border-warning/40 font-mono text-[10px] text-warning ${cardFocusRingStyles}`}
+            >
+              No License
+            </span>
+          </Tooltip>
         ) : repo.licenseSpdx ? (
-          <span
-            title={`License: ${repo.licenseSpdx}`}
-            className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] ${
-              repo.licensePolicy === 'copyleft'
-                ? 'bg-warning/15 border-warning/40 text-warning'
-                : 'bg-success/10 border-success/40 text-success'
-            }`}
-          >
-            {repo.licenseSpdx}
-          </span>
+          <Tooltip content={`License: ${repo.licenseSpdx}`}>
+            <span
+              tabIndex={0}
+              className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] ${cardFocusRingStyles} ${
+                repo.licensePolicy === 'copyleft'
+                  ? 'bg-warning/15 border-warning/40 text-warning'
+                  : 'bg-success/10 border-success/40 text-success'
+              }`}
+            >
+              {repo.licenseSpdx}
+            </span>
+          </Tooltip>
         ) : null}
       </div>
 
       <div className="flex flex-wrap gap-1.5">
         {repo.fetchStatus === 'loading' ? (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-secondary animate-pulse">
-            Analyzing stack &amp; modules...
-          </span>
+          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline">
+            <Spinner size="xs" tone="secondary" label="Analyzing stack & modules…" showLabel />
+          </div>
         ) : repo.isRateLimited ? (
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -137,17 +143,19 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
           </div>
         ) : repo.fetchStatus === 'error' ? (
           <div className="w-full flex flex-col gap-1.5">
-            <span
-              title={repo.fetchError || repo.statusNotice || 'GitHub fetch failed'}
-              className="inline-flex items-start gap-1 px-2 py-1 rounded-sm bg-error/10 border border-error/40 font-mono text-mono-sm text-error break-words"
+            <Alert
+              tone="error"
+              className="px-2 py-1.5 rounded-sm"
+              icon={
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  error
+                </span>
+              }
             >
-              <span className="material-symbols-outlined text-[13px] shrink-0 mt-0.5" aria-hidden="true">
-                error
-              </span>
               <span className="line-clamp-2">
                 {repo.fetchError || repo.statusNotice || 'GitHub fetch failed'}
               </span>
-            </span>
+            </Alert>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"

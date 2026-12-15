@@ -12,6 +12,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useShallow } from 'zustand/react/shallow';
+import { Tooltip } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import { RepoNode, type RepoFlowNode } from './RepoNode';
 import { MasterNode, type MasterFlowNode } from './MasterNode';
@@ -345,30 +346,32 @@ export function StitchCanvasInner() {
             </span>
           </button>
           <span className="w-px h-4 bg-outline mx-0.5" aria-hidden="true" />
-          <button
-            type="button"
-            aria-label="Undo canvas change"
-            title="Undo (Cmd/Ctrl+Z)"
-            disabled={!canUndo}
-            onClick={undoCanvas}
-            className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              undo
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label="Redo canvas change"
-            title="Redo (Cmd/Ctrl+Shift+Z)"
-            disabled={!canRedo}
-            onClick={redoCanvas}
-            className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              redo
-            </span>
-          </button>
+          <Tooltip content="Undo (Cmd/Ctrl+Z)" placement="top">
+            <button
+              type="button"
+              aria-label="Undo canvas change"
+              disabled={!canUndo}
+              onClick={undoCanvas}
+              className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                undo
+              </span>
+            </button>
+          </Tooltip>
+          <Tooltip content="Redo (Cmd/Ctrl+Shift+Z)" placement="top">
+            <button
+              type="button"
+              aria-label="Redo canvas change"
+              disabled={!canRedo}
+              onClick={redoCanvas}
+              className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                redo
+              </span>
+            </button>
+          </Tooltip>
         </div>
 
         <div className="inline-flex items-center gap-1.5 p-1.5 rounded-md bg-surface/95 border border-outline-strong shadow-[0_8px_24px_rgba(0,0,0,0.5)] pointer-events-auto">

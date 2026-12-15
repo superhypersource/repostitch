@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { InteractiveCard, cardFocusRingStyles } from '../../design-system';
+import { InteractiveCard, Tooltip, cardFocusRingStyles } from '../../design-system';
 import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
@@ -515,10 +515,20 @@ export function InspectorModal() {
                         <span className="font-mono text-[11px] text-secondary">Design Tokens</span>
                       </div>
                       <div className="grid grid-cols-4 gap-2 my-auto">
-                        <div className="h-10 rounded bg-background border border-outline" title="#09090B" />
-                        <div className="h-10 rounded bg-surface border border-outline-strong" title="#18181B" />
-                        <div className="h-10 rounded bg-primary" title="#8B5CF6" />
-                        <div className="h-10 rounded bg-secondary" title="#06B6D4" />
+                        {[
+                          { label: 'Void surface', hex: '#09090B', className: 'bg-background border border-outline' },
+                          { label: 'Card surface', hex: '#18181B', className: 'bg-surface border border-outline-strong' },
+                          { label: 'Primary accent', hex: '#8B5CF6', className: 'bg-primary' },
+                          { label: 'Secondary accent', hex: '#06B6D4', className: 'bg-secondary' },
+                        ].map((swatch) => (
+                          <Tooltip key={swatch.hex} content={`${swatch.label}: ${swatch.hex}`} wrapperClassName="w-full">
+                            <button
+                              type="button"
+                              aria-label={`${swatch.label} ${swatch.hex}`}
+                              className={`w-full h-10 rounded ${swatch.className} ${cardFocusRingStyles}`}
+                            />
+                          </Tooltip>
+                        ))}
                       </div>
                       <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
                     </div>

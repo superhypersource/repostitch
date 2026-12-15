@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Alert } from '../../design-system';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -185,12 +186,9 @@ export function ConnectGitHubModal() {
           </div>
 
           {errorMsg && (
-            <div
-              role="alert"
-              className="px-3 py-2 rounded bg-surface border border-error/50 font-mono text-mono-sm text-error"
-            >
+            <Alert tone="error">
               {errorMsg}
-            </div>
+            </Alert>
           )}
 
           <div className="flex items-center justify-end gap-gutter-sm pt-2 border-t border-outline">
