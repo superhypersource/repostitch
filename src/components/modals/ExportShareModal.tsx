@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Portal } from '../../design-system';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -657,12 +658,13 @@ export function ExportShareModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeExportModal();
-      }}
-    >
+    <Portal>
+      <div
+        className="fixed inset-0 z-modal bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeExportModal();
+        }}
+      >
       <section
         role="dialog"
         aria-modal="true"
@@ -1418,6 +1420,7 @@ export function ExportShareModal() {
           )}
         </div>
       </section>
-    </div>
+      </div>
+    </Portal>
   );
 }

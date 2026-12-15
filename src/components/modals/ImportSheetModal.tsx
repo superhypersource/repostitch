@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router';
+import { Portal } from '../../design-system';
 import {
   extractGitHubReposFromText,
   extractWebContextUrlsFromText,
@@ -194,12 +195,13 @@ export function ImportSheetModal() {
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeImportSheetModal();
-      }}
-    >
+    <Portal>
+      <div
+        className="fixed inset-0 z-modal bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeImportSheetModal();
+        }}
+      >
       <section
         role="dialog"
         aria-modal="true"
@@ -536,6 +538,7 @@ export function ImportSheetModal() {
           </div>
         </footer>
       </section>
-    </div>
+      </div>
+    </Portal>
   );
 }

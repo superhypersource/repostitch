@@ -4,6 +4,8 @@ import { Button } from './Button';
 import { CardDescription, CardTitle } from './Card';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
+import { Popover } from './Popover';
+import { zIndex } from '../tokens';
 
 describe('Design system primitives', () => {
   describe('Button', () => {
@@ -106,6 +108,47 @@ describe('Design system primitives', () => {
 
       expect(html).not.toContain('aria-labelledby');
       expect(html).not.toContain('aria-describedby');
+      expect(html).toContain('z-modal');
+      expect(html).not.toContain('z-50');
+    });
+  });
+
+  describe('Popover & zIndex tokens', () => {
+    it('renders Popover at canonical z-dropdown tier when open and nothing when closed', () => {
+      const anchorRef = { current: null };
+      const closedHtml = renderToStaticMarkup(
+        <Popover open={false} onClose={() => {}} anchorRef={anchorRef}>
+          Hidden menu
+        </Popover>
+      );
+      expect(closedHtml).toBe('');
+
+      const openHtml = renderToStaticMarkup(
+        <Popover
+          open
+          onClose={() => {}}
+          anchorRef={anchorRef}
+          id="test-popover"
+          role="menu"
+          ariaLabel="Test actions"
+        >
+          Visible menu
+        </Popover>
+      );
+      expect(openHtml).toContain('id="test-popover"');
+      expect(openHtml).toContain('role="menu"');
+      expect(openHtml).toContain('aria-label="Test actions"');
+      expect(openHtml).toContain('z-dropdown');
+      expect(openHtml).toContain('Visible menu');
+    });
+
+    it('exposes all five canonical zIndex tiers in ascending order', () => {
+      expect(Object.keys(zIndex)).toEqual(['sticky', 'dropdown', 'modal', 'tooltip', 'toast']);
+      expect(zIndex.sticky.value).toBe(30);
+      expect(zIndex.dropdown.value).toBe(40);
+      expect(zIndex.modal.value).toBe(50);
+      expect(zIndex.tooltip.value).toBe(60);
+      expect(zIndex.toast.value).toBe(70);
     });
   });
 

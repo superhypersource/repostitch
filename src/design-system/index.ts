@@ -94,6 +94,15 @@ export {
   type DialogSectionProps,
 } from './components/Dialog';
 
+// Portal & Popover
+export {
+  Portal,
+  Popover,
+  type PortalProps,
+  type PopoverProps,
+  type PopoverPlacement,
+} from './components/Popover';
+
 // Layout & typography
 export {
   Container,
