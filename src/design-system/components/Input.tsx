@@ -63,8 +63,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         )}
         <div
           className={cn(
-            'flex items-center gap-2 rounded bg-background/70 border transition-colors focus-within:ring-2 focus-within:ring-offset-0',
-            error ? 'border-error focus-within:ring-error/40' : 'border-outline focus-within:border-outline-strong focus-within:ring-primary/30',
+            'flex items-center gap-2 rounded bg-background/70 border transition-colors focus-within:ring-2 focus-within:ring-offset-0 focus-within:outline focus-within:outline-2 focus-within:outline-transparent',
+            error ? 'border-error focus-within:ring-error' : 'border-outline focus-within:border-primary focus-within:ring-primary',
             sizeStyles[controlSize],
             className
           )}
@@ -76,7 +76,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy}
             className={cn(
-              'flex-1 min-w-0 bg-transparent border-none focus:ring-0 focus:outline-none text-on-surface placeholder-on-surface-muted',
+              'flex-1 min-w-0 bg-transparent border-none focus:ring-0 focus-visible:outline-none text-on-surface placeholder-on-surface-muted',
               props.type === 'text' || !props.type ? 'font-body' : ''
             )}
             {...props}
@@ -107,7 +107,7 @@ export function InputBar({ children, className = '' }: InputBarProps) {
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2 px-2 py-1 rounded bg-background/50 border border-outline/70',
+        'flex flex-wrap items-center gap-2 px-2 py-1 rounded bg-background/50 border border-outline/70 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary focus-within:outline focus-within:outline-2 focus-within:outline-transparent',
         className
       )}
     >
@@ -128,7 +128,7 @@ export const BareInput = forwardRef<HTMLInputElement, BareInputProps>(
     <input
       ref={ref}
       className={cn(
-        'flex-1 min-w-[180px] bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-md focus:ring-0 focus:outline-none px-1 py-1',
+        'flex-1 min-w-[180px] bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-md focus:ring-0 focus-visible:outline-none px-1 py-1',
         className
       )}
       {...props}

@@ -415,7 +415,7 @@ export function LandingPage() {
               <div className="relative rounded-xl studio-glass border border-outline-strong p-4 md:p-5 flex flex-col gap-3.5 shadow-[0_24px_72px_rgba(0,0,0,0.6)]">
                 <div className="pointer-events-none absolute inset-x-8 top-0 h-px studio-top-highlight" aria-hidden="true" />
                 {/* Row 1: prompt */}
-                <div className="flex flex-col gap-2 px-3 py-2.5 rounded-lg bg-background/70 border border-outline focus-within:border-primary/70 transition-colors">
+                <div className="flex flex-col gap-2 px-3 py-2.5 rounded-lg bg-background/70 border border-outline focus-within:border-primary focus-within:ring-2 focus-within:ring-primary focus-within:outline focus-within:outline-2 focus-within:outline-transparent transition-colors">
                   <div className="flex items-center gap-2">
                     <span className="hidden sm:inline text-primary shrink-0" aria-hidden="true">
                       <SparklesIcon className="w-[18px] h-[18px]" />
@@ -433,7 +433,7 @@ export function LandingPage() {
                       }}
                       aria-label="Describe what product you want to build"
                       placeholder="Describe your product idea (e.g., AI agent studio, SaaS billing portal, creator tool)…"
-                      className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-body text-body-md focus:ring-0 focus:outline-none py-0.5"
+                      className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-body text-body-md focus:ring-0 focus-visible:outline-none py-0.5"
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">

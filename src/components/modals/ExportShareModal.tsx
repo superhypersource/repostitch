@@ -1002,7 +1002,7 @@ export function ExportShareModal() {
                             ? 'Vercel API token (stored in localStorage)'
                             : 'Netlify Personal Access Token (stored in localStorage)'
                         }
-                        className="w-full pl-3 pr-9 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-secondary focus:outline-none"
+                        className="w-full pl-3 pr-9 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-secondary"
                       />
                       <button
                         type="button"
@@ -1091,7 +1091,7 @@ export function ExportShareModal() {
                       onChange={(e) => setHandoffRepoUrlInput(e.target.value)}
                       aria-label="GitHub repository URL for zero-token deploy"
                       placeholder="https://github.com/owner/repo"
-                      className="flex-1 min-w-0 px-3 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-secondary focus:outline-none"
+                      className="flex-1 min-w-0 px-3 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-secondary"
                     />
                     <button
                       type="button"
@@ -1171,7 +1171,7 @@ export function ExportShareModal() {
                           onChange={(e) => setRepoNameInput(e.target.value)}
                           aria-label="New GitHub repository name"
                           placeholder="my-stitched-app"
-                          className="flex-1 min-w-0 px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                          className="flex-1 min-w-0 px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary"
                         />
                         <button
                           type="button"
@@ -1231,7 +1231,7 @@ export function ExportShareModal() {
                             value={prTargetRepoInput}
                             onChange={(e) => handleSelectPrRepo(e.target.value)}
                             placeholder="owner/repository"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary"
                           />
                           <datalist id="pr-repo-candidates">
                             {prRepoCandidates.map((candidate) => (
@@ -1255,7 +1255,7 @@ export function ExportShareModal() {
                             value={prBaseBranchInput}
                             onChange={(e) => setPrBaseBranchInput(e.target.value)}
                             placeholder="main"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary"
                           />
                         </div>
                       </div>
@@ -1296,7 +1296,7 @@ export function ExportShareModal() {
                             value={prBranchNameInput}
                             onChange={(e) => setPrBranchNameInput(e.target.value)}
                             placeholder="repostitch/my-feature"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary"
                           />
                         </div>
 
@@ -1313,7 +1313,7 @@ export function ExportShareModal() {
                             value={prTitleInput}
                             onChange={(e) => setPrTitleInput(e.target.value)}
                             placeholder="feat: add stitched app from RepoStitch"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary"
                           />
                         </div>
                       </div>
