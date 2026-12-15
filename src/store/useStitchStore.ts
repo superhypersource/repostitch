@@ -296,6 +296,7 @@ interface StitchState {
   bootWebContainer: () => Promise<void>;
   ensureWorkspaceInitialized: () => Promise<void>;
   buildShareableUrl: () => string;
+  persistWorkspaceSnapshot: () => void;
   restoreFromShareHashOrStorage: () => Promise<boolean>;
 }
 
@@ -2634,6 +2635,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     return fullUrl;
   },
 
+  persistWorkspaceSnapshot: () => {
+    persistWorkspaceState(get);
+  },
+
   restoreFromShareHashOrStorage: async () => {
     if (typeof window === 'undefined') return false;
     const hash = window.location.hash || '';
@@ -2662,6 +2667,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     if (saved && saved.repoSlugs.length > 0) {
       set({ projectTitle: saved.projectTitle, surfaceMode: saved.surfaceMode });
       await get().launchWorkspaceWithRepos(saved.repoSlugs, saved.externalContextUrls ?? [], {
+        projectTitle: saved.projectTitle,
         prompt: saved.productBrief?.productGoal,
         presetId: saved.designPresetId,
       });
