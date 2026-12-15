@@ -22,7 +22,9 @@ export interface RecursiveLoopOptions<T> {
   initialCandidate: T;
   maxIterations?: number;
   timeoutMs?: number;
+  deadlineMs?: number;
   tokenBudget?: number;
+  outputInstruction?: string;
   signal?: AbortSignal;
   surface?: SurfaceMode;
   agentName?: string;
@@ -702,7 +704,9 @@ export async function runBoundedRecursiveRefinement<T>(
     initialCandidate,
     maxIterations = DEFAULT_MAX_ITERATIONS,
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
+    deadlineMs,
     tokenBudget = DEFAULT_TOKEN_BUDGET,
+    outputInstruction,
     signal,
     surface,
     agentName = 'Tom/Jerry Retaker',
@@ -717,7 +721,7 @@ export async function runBoundedRecursiveRefinement<T>(
     HARD_MAX_ITERATIONS,
     Math.max(1, Math.floor(maxIterations))
   );
-  const startTime = Date.now();
+  const effectiveDeadlineMs = deadlineMs ?? Date.now() + timeoutMs;
   const swarmSteps: SwarmStepEntry[] = [];
   const retakeNotes: string[] = [];
 
@@ -774,8 +778,23 @@ export async function runBoundedRecursiveRefinement<T>(
   }
 
   const messages: LlmMessage[] = [...initialMessages];
+  const normalizedOutputInstruction = outputInstruction?.trim() ? outputInstruction : undefined;
 
-  if (repairWithLlm) {
+  if (signal?.aborted) {
+    stopReason = 'aborted';
+    retakeNotes.push('Stopped before repair: cancelled by user');
+    emitStep({
+      stage: 'retaker',
+      agentName,
+      status: 'done',
+      iteration: 0,
+      maxIterations: boundedMaxIterations,
+      defectScore: bestReport.score,
+      blockingDefects: bestReport.blockingCount,
+      stopReason: 'aborted',
+      summary: 'Cancelled before repair pass',
+    });
+  } else if (repairWithLlm) {
     for (let iteration = 1; iteration <= boundedMaxIterations; iteration += 1) {
       if (signal?.aborted) {
         stopReason = 'aborted';
@@ -794,8 +813,7 @@ export async function runBoundedRecursiveRefinement<T>(
         break;
       }
 
-      const elapsed = Date.now() - startTime;
-      const remainingTimeoutMs = timeoutMs - elapsed;
+      const remainingTimeoutMs = effectiveDeadlineMs - Date.now();
       if (remainingTimeoutMs <= 500) {
         stopReason = 'timeout';
         retakeNotes.push(`Stopped at pass ${iteration}: wall-clock timeout (${timeoutMs}ms) reached`);
@@ -813,7 +831,22 @@ export async function runBoundedRecursiveRefinement<T>(
         break;
       }
 
-      if (estimatedTokensUsed >= tokenBudget) {
+      const critiquePrompt = `Pass ${iteration}/${boundedMaxIterations} audit findings (${currentReport.summary}):\n${formatFindingsForPrompt(
+        currentReport
+      )}\n\nFix ALL blocking defects while preserving existing structure, styling, and user intent.`;
+      const outgoingMessages: LlmMessage[] = [
+        ...messages,
+        { role: 'user', content: critiquePrompt },
+        ...(normalizedOutputInstruction
+          ? [{ role: 'user' as const, content: normalizedOutputInstruction }]
+          : []),
+      ];
+      const outgoingRequestTokens = outgoingMessages.reduce(
+        (sum, m) => sum + estimateTokens(m.content),
+        0
+      );
+
+      if (estimatedTokensUsed + outgoingRequestTokens > tokenBudget) {
         stopReason = 'token_budget';
         retakeNotes.push(
           `Stopped at pass ${iteration}: token budget (~${tokenBudget} tokens) reached`
@@ -827,27 +860,23 @@ export async function runBoundedRecursiveRefinement<T>(
           defectScore: bestReport.score,
           blockingDefects: bestReport.blockingCount,
           stopReason: 'token_budget',
-          summary: `Token budget reached (~${estimatedTokensUsed}/${tokenBudget} tokens)`,
+          summary: `Token budget reached (~${estimatedTokensUsed + outgoingRequestTokens}/${tokenBudget} tokens)`,
         });
         break;
       }
 
       iterationsRun = iteration;
-      const critiquePrompt = `Pass ${iteration}/${boundedMaxIterations} audit findings (${currentReport.summary}):\n${formatFindingsForPrompt(
-        currentReport
-      )}\n\nFix ALL blocking defects while preserving existing structure, styling, and user intent.`;
-      messages.push({ role: 'user', content: critiquePrompt });
-      estimatedTokensUsed += estimateTokens(critiquePrompt);
 
       try {
         const repair = await repairWithLlm({
           candidate: currentCandidate,
           report: currentReport,
           iteration,
-          messages,
+          messages: outgoingMessages,
           signal,
           remainingTimeoutMs,
         });
+        estimatedTokensUsed += outgoingRequestTokens;
 
         if (!repair) {
           stopReason = 'provider_fallback';
@@ -869,12 +898,10 @@ export async function runBoundedRecursiveRefinement<T>(
         lastProvider = repair.provider ?? lastProvider;
         lastModel = repair.model ?? lastModel;
 
-        if (repair.assistantMessage) {
-          messages.push({ role: 'assistant', content: repair.assistantMessage });
-          estimatedTokensUsed += repair.estimatedTokens ?? estimateTokens(repair.assistantMessage);
-        } else if (repair.estimatedTokens) {
-          estimatedTokensUsed += repair.estimatedTokens;
-        }
+        const responseTokens =
+          repair.estimatedTokens ??
+          (repair.assistantMessage ? estimateTokens(repair.assistantMessage) : 0);
+        estimatedTokensUsed += responseTokens;
 
         const nextReport = evaluate(repair.candidate);
         const improved =
@@ -883,6 +910,10 @@ export async function runBoundedRecursiveRefinement<T>(
             nextReport.score <= bestReport.score);
 
         if (improved) {
+          messages.push({ role: 'user', content: critiquePrompt });
+          if (repair.assistantMessage) {
+            messages.push({ role: 'assistant', content: repair.assistantMessage });
+          }
           retakeNotes.push(
             `Pass ${iteration}: improved defect score ${bestReport.score} → ${nextReport.score} (${nextReport.blockingCount} blocking)`
           );
@@ -893,8 +924,8 @@ export async function runBoundedRecursiveRefinement<T>(
           noImprovementStreak = 0;
         } else {
           noImprovementStreak += 1;
-          currentCandidate = repair.candidate;
-          currentReport = nextReport;
+          currentCandidate = bestCandidate;
+          currentReport = bestReport;
           retakeNotes.push(
             `Pass ${iteration}: no score improvement (score ${nextReport.score}, best ${bestReport.score})`
           );
@@ -986,7 +1017,12 @@ export async function runBoundedRecursiveRefinement<T>(
   }
 
   // Final deterministic safety patch if blocking defects remain (and not user-aborted)
-  if (bestReport.blockingCount > 0 && deterministicPatch && stopReason !== 'aborted') {
+  if (
+    bestReport.blockingCount > 0 &&
+    deterministicPatch &&
+    stopReason !== 'aborted' &&
+    !signal?.aborted
+  ) {
     const patched = deterministicPatch(bestCandidate, bestReport);
     if (patched.notes.length > 0) {
       const patchedReport = evaluate(patched.candidate);
@@ -994,7 +1030,7 @@ export async function runBoundedRecursiveRefinement<T>(
         bestCandidate = patched.candidate;
         bestReport = patchedReport;
         retakeNotes.push(...patched.notes);
-        if (bestReport.passed && stopReason === 'provider_fallback') {
+        if (bestReport.passed) {
           stopReason = 'passed';
         }
         emitStep({
