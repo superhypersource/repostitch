@@ -855,7 +855,7 @@ export function ExportShareModal() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                    <span className="material-symbols-outlined text-[18px] text-secondary">
+                    <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
                       rocket_launch
                     </span>
                   </div>
@@ -907,7 +907,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-secondary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-secondary">
+                  <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
                     folder_zip
                   </span>
                 </div>
@@ -927,7 +927,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-primary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-on-primary-soft">
+                  <span className="material-symbols-outlined text-[18px] text-on-primary-soft" aria-hidden="true">
                     code
                   </span>
                 </div>
@@ -1010,7 +1010,7 @@ export function ExportShareModal() {
                         aria-label={showDeployToken ? 'Hide provider token' : 'Show provider token'}
                         className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                       >
-                        <span className="material-symbols-outlined text-[17px]">
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                           {showDeployToken ? 'visibility_off' : 'visibility'}
                         </span>
                       </button>

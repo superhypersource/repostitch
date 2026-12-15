@@ -94,6 +94,15 @@ export {
   type DialogSectionProps,
 } from './components/Dialog';
 
+// Icon
+export {
+  Icon,
+  ICON_SIZES,
+  type IconProps,
+  type IconName,
+  type IconSize,
+} from './components/Icon';
+
 // Layout & typography
 export {
   Container,
