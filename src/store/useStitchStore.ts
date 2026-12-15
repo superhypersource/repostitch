@@ -55,6 +55,14 @@ import {
   saveLocalWorkspaceSnapshot,
   type WorkspaceShareSnapshot,
 } from '../services/shareState';
+import {
+  computeWorkspaceHistoryKey,
+  deleteWorkspaceHistory,
+  loadWorkspaceHistory,
+  MAX_HTML_VERSIONS_PER_SURFACE,
+  MAX_REFINEMENT_TURNS_PER_SURFACE,
+  saveWorkspaceHistory,
+} from '../services/refinementHistoryDb';
 import { escapeHtml, nowTime } from '../lib/format';
 import { loadWebContainerModule } from '../services/webcontainerLoader';
 
@@ -115,8 +123,23 @@ export interface CanvasSnapshot {
 }
 
 const MAX_CANVAS_HISTORY = 20;
-const MAX_REFINEMENT_HISTORY = 12;
+const MAX_REFINEMENT_HISTORY = MAX_REFINEMENT_TURNS_PER_SURFACE;
+const MAX_HTML_VERSIONS = MAX_HTML_VERSIONS_PER_SURFACE;
 const MAX_RUNTIME_REPAIR_ATTEMPTS = 2;
+
+function getNextVersionNumber(versions: readonly StitchHtmlVersion[]): number {
+  let maxNum = versions.length;
+  for (const version of versions) {
+    const match = /^v(\d+)$/i.exec(version.versionLabel.trim());
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+  return maxNum + 1;
+}
 
 let activeAiAbortController: AbortController | null = null;
 
@@ -227,6 +250,7 @@ interface StitchState {
       prompt?: string;
       presetId?: DesignPresetId;
       autoBuild?: boolean;
+      preservePersistedHistory?: boolean;
     }
   ) => Promise<void>;
   addRepoToCanvas: (input: string) => Promise<void>;
@@ -254,6 +278,7 @@ interface StitchState {
   generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
   generateAllSelectedScreens: () => Promise<void>;
   refineDesign: (instruction: string) => Promise<void>;
+  clearRefinementHistory: (surfaceOverride?: SurfaceMode) => void;
   cancelActiveAiRun: () => void;
   handlePreviewRuntimeError: (error: RuntimePreviewError) => Promise<void>;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
@@ -676,6 +701,79 @@ function persistWorkspaceState(get: () => StitchState) {
   saveLocalWorkspaceSnapshot(buildWorkspaceSnapshot(get()));
 }
 
+function persistRefinementHistory(get: () => StitchState): void {
+  const state = get();
+  const workspaceKey = computeWorkspaceHistoryKey(buildWorkspaceSnapshot(state));
+  void saveWorkspaceHistory({
+    workspaceKey,
+    refinementHistory: state.refinementHistory,
+    htmlVersions: state.htmlVersions,
+    activeHtmlVersionIndex: state.activeHtmlVersionIndex,
+  });
+}
+
+function clearPersistedRefinementHistory(
+  snapshot: Pick<WorkspaceShareSnapshot, 'projectTitle' | 'repoSlugs'>
+): void {
+  const workspaceKey = computeWorkspaceHistoryKey(snapshot);
+  void deleteWorkspaceHistory(workspaceKey);
+}
+
+async function hydratePersistedRefinementHistory(
+  get: () => StitchState,
+  set: (
+    partial:
+      | Partial<StitchState>
+      | ((state: StitchState) => Partial<StitchState>)
+  ) => void
+): Promise<boolean> {
+  const currentSnapshot = buildWorkspaceSnapshot(get());
+  const workspaceKey = computeWorkspaceHistoryKey(currentSnapshot);
+  const persisted = await loadWorkspaceHistory(workspaceKey);
+  if (!persisted) return false;
+
+  const surfaces: SurfaceMode[] = ['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'];
+  let hasAnyData = false;
+  for (const surface of surfaces) {
+    if (
+      persisted.refinementHistory[surface].length > 0 ||
+      persisted.htmlVersions[surface].length > 0
+    ) {
+      hasAnyData = true;
+      break;
+    }
+  }
+  if (!hasAnyData) return false;
+
+  set((prev) => {
+    const nextHtmlVersions = { ...prev.htmlVersions };
+    const nextActiveIndex = { ...prev.activeHtmlVersionIndex };
+    const nextRefinementHistory = { ...prev.refinementHistory };
+
+    for (const surface of surfaces) {
+      const savedVersions = persisted.htmlVersions[surface];
+      if (savedVersions.length > 0) {
+        nextHtmlVersions[surface] = savedVersions;
+        const maxIdx = savedVersions.length - 1;
+        nextActiveIndex[surface] = Math.min(
+          Math.max(0, persisted.activeHtmlVersionIndex[surface] ?? maxIdx),
+          maxIdx
+        );
+      }
+      nextRefinementHistory[surface] = persisted.refinementHistory[surface];
+    }
+
+    return {
+      htmlVersions: nextHtmlVersions,
+      activeHtmlVersionIndex: nextActiveIndex,
+      refinementHistory: nextRefinementHistory,
+      previewRefreshKey: prev.previewRefreshKey + 1,
+    };
+  });
+
+  return true;
+}
+
 export const useStitchStore = create<StitchState>((set, get) => ({
   projectTitle: 'My AI Workspace Stitch',
   landingRepos: ['shadcn/ui', 'open-webui', 'excalidraw'],
@@ -773,6 +871,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     })),
 
   launchWorkspaceWithRepos: async (slugs, webUrls = [], options) => {
+    const previousSnapshot = buildWorkspaceSnapshot(get());
     hasExplicitLaunch = true;
     const cleanSlugs =
       slugs.length > 0 ? slugs : ['shadcn/ui', 'vercel/ai-chatbot', 'tldraw/tldraw'];
@@ -855,6 +954,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         externalContextUrls: webUrls,
         designPresetId: chosenPreset,
         productBrief: nextBrief,
+        refinementHistory: createEmptyRefinementHistory(),
         ...syncPatch,
         consoleLogs: [
           {
@@ -961,6 +1061,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       await get().inventProduct();
       await get().generateDesign();
     }
+    if (!options?.preservePersistedHistory) {
+      clearPersistedRefinementHistory(previousSnapshot);
+      clearPersistedRefinementHistory(buildWorkspaceSnapshot(get()));
+    }
     persistWorkspaceState(get);
   },
 
@@ -1043,9 +1147,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         return {
           workspaceRepos: nextState.workspaceRepos,
           libraryRepos: nextState.libraryRepos,
+          refinementHistory: createEmptyRefinementHistory(),
           ...buildGraphSyncedPatch(nextState, synth, ui),
         };
       });
+      clearPersistedRefinementHistory(buildWorkspaceSnapshot(get()));
       persistWorkspaceState(get);
 
       get().appendLog(
@@ -1204,6 +1310,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   removeRepoFromCanvas: (repoId) => {
+    const previousSnapshot = buildWorkspaceSnapshot(get());
     set((state) => {
       const target = state.workspaceRepos.find((r) => r.id === repoId);
       if (!target) return state;
@@ -1216,6 +1323,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         workspaceRepos: nextRepos,
         connections: nextConnections,
         inspectedRepoId: state.inspectedRepoId === repoId ? null : state.inspectedRepoId,
+        refinementHistory: createEmptyRefinementHistory(),
         ...buildSyncOrDeferredGraphPatch(nextState, set, get),
         consoleLogs: [
           ...state.consoleLogs,
@@ -1228,10 +1336,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ],
       };
     });
+    clearPersistedRefinementHistory(previousSnapshot);
+    clearPersistedRefinementHistory(buildWorkspaceSnapshot(get()));
     persistWorkspaceState(get);
   },
 
   clearCanvasRepos: () => {
+    const previousSnapshot = buildWorkspaceSnapshot(get());
     set((state) => {
       if (state.workspaceRepos.length === 0) return state;
       const count = state.workspaceRepos.length;
@@ -1248,9 +1359,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         nodePositions: {
           'stitched-frontend': state.nodePositions['stitched-frontend'] ?? { x: 410, y: 156 },
         },
+        refinementHistory: createEmptyRefinementHistory(),
         ...buildSyncOrDeferredGraphPatch(nextState, set, get),
       };
     });
+    clearPersistedRefinementHistory(previousSnapshot);
+    clearPersistedRefinementHistory(buildWorkspaceSnapshot(get()));
     persistWorkspaceState(get);
     get().appendLog('info', '[canvas] Cleared all repositories from canvas');
   },
@@ -1639,6 +1753,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         previewRefreshKey: prev.previewRefreshKey + 1,
       }));
+      clearPersistedRefinementHistory(buildWorkspaceSnapshot(get()));
       if (blueprint.synthesisError) {
         get().appendLog(
           'warning',
@@ -1706,7 +1821,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
       set((prev) => {
         const list = prev.htmlVersions[targetSurface] ?? [];
-        const nextVersionNum = list.length + 1;
+        const nextVersionNum = getNextVersionNumber(list);
         const newEntry: StitchHtmlVersion = {
           id: `v${nextVersionNum}-${targetSurface}-${Date.now()}`,
           versionLabel: `v${nextVersionNum}`,
@@ -1725,7 +1840,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           budgetWarning: result.budgetWarning,
           timestamp: nowTime(),
         };
-        const updatedList = [...list, newEntry];
+        const updatedList = [...list, newEntry].slice(-MAX_HTML_VERSIONS);
         return {
           isGeneratingDesign: false,
           htmlVersions: {
@@ -1738,6 +1853,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           },
         };
       });
+      persistWorkspaceState(get);
+      persistRefinementHistory(get);
 
       if (result.fallbackReason) {
         get().appendLog(
@@ -1841,7 +1958,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       const turnTimestamp = nowTime();
       set((prev) => {
         const list = prev.htmlVersions[surface] ?? [];
-        const nextVersionNum = list.length + 1;
+        const nextVersionNum = getNextVersionNumber(list);
         const versionLabel = `v${nextVersionNum}`;
         const newEntry: StitchHtmlVersion = {
           id: `${versionLabel}-${surface}-${Date.now()}`,
@@ -1861,7 +1978,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           budgetWarning: result.budgetWarning,
           timestamp: turnTimestamp,
         };
-        const updatedList = [...list, newEntry];
+        const updatedList = [...list, newEntry].slice(-MAX_HTML_VERSIONS);
         const prevTurns = prev.refinementHistory[surface] ?? [];
         const newTurn: RefinementTurn = {
           id: `turn-${surface}-${Date.now()}`,
@@ -1886,6 +2003,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           },
         };
       });
+      persistWorkspaceState(get);
+      persistRefinementHistory(get);
 
       if (result.budgetWarning) {
         get().appendLog('warning', `[refine-budget] ${result.budgetWarning}`);
@@ -1908,6 +2027,18 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     } finally {
       finishActiveAiRun(controller);
     }
+  },
+
+  clearRefinementHistory: (surfaceOverride) => {
+    const targetSurface = surfaceOverride ?? get().surfaceMode;
+    set((prev) => ({
+      refinementHistory: {
+        ...prev.refinementHistory,
+        [targetSurface]: [],
+      },
+    }));
+    persistRefinementHistory(get);
+    get().appendLog('info', `[history] Cleared refinement history for ${targetSurface}`);
   },
 
   cancelActiveAiRun: () => {
@@ -2025,7 +2156,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
       set((prev) => {
         const list = prev.htmlVersions[targetSurface] ?? [];
-        const nextVersionNum = list.length + 1;
+        const nextVersionNum = getNextVersionNumber(list);
         const versionLabel = `v${nextVersionNum}`;
         const repairedEntry: StitchHtmlVersion = {
           id: `${versionLabel}-${targetSurface}-repair-${Date.now()}`,
@@ -2044,7 +2175,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           swarmLog: result.swarmLog,
           timestamp: nowTime(),
         };
-        const updatedList = [...list, repairedEntry];
+        const updatedList = [...list, repairedEntry].slice(-MAX_HTML_VERSIONS);
         return {
           isGeneratingDesign: false,
           htmlVersions: {
@@ -2058,6 +2189,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           previewRefreshKey: prev.previewRefreshKey + 1,
         };
       });
+      persistRefinementHistory(get);
 
       get().appendLog(
         'success',
@@ -2104,18 +2236,25 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }
   },
 
-  selectHtmlVersion: (index) =>
+  selectHtmlVersion: (index) => {
+    let changed = false;
     set((state) => {
       const surface = state.surfaceMode;
       const list = state.htmlVersions[surface] ?? [];
       if (index < 0 || index >= list.length) return state;
+      changed = true;
       return {
         activeHtmlVersionIndex: {
           ...state.activeHtmlVersionIndex,
           [surface]: index,
         },
       };
-    }),
+    });
+    if (changed) {
+      persistWorkspaceState(get);
+      persistRefinementHistory(get);
+    }
+  },
 
   autoStitch: async () => {
     const repos = get().workspaceRepos;
@@ -2646,10 +2785,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         projectTitle: shared.projectTitle,
         prompt: shared.productBrief?.productGoal,
         presetId: shared.designPresetId,
+        preservePersistedHistory: true,
       });
       if (shared.productBrief) {
         set({ productBrief: shared.productBrief });
       }
+      await hydratePersistedRefinementHistory(get, set);
       get().appendLog('success', `✓ Restored shared workspace "${shared.projectTitle}" from URL state`);
       return true;
     }
@@ -2662,13 +2803,28 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     if (saved && saved.repoSlugs.length > 0) {
       set({ projectTitle: saved.projectTitle, surfaceMode: saved.surfaceMode });
       await get().launchWorkspaceWithRepos(saved.repoSlugs, saved.externalContextUrls ?? [], {
+        projectTitle: saved.projectTitle,
         prompt: saved.productBrief?.productGoal,
         presetId: saved.designPresetId,
+        preservePersistedHistory: true,
       });
       if (saved.productBrief) {
         set({ productBrief: saved.productBrief });
       }
-      get().appendLog('info', `[storage] Restored browser workspace (${saved.repoSlugs.length} repos)`);
+      const hydrated = await hydratePersistedRefinementHistory(get, set);
+      get().appendLog(
+        'info',
+        hydrated
+          ? `[storage] Restored browser workspace (${saved.repoSlugs.length} repos) and refinement history`
+          : `[storage] Restored browser workspace (${saved.repoSlugs.length} repos)`
+      );
+      return true;
+    }
+
+    await get().ensureWorkspaceInitialized();
+    const hydratedDefault = await hydratePersistedRefinementHistory(get, set);
+    if (hydratedDefault) {
+      get().appendLog('info', '[storage] Restored saved refinement history from IndexedDB');
       return true;
     }
 
