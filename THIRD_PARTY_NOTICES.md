@@ -8,6 +8,11 @@ own licenses. This file is informational; each package ships its full text.
 | Package | Version | License |
 | --- | --- | --- |
 | @alloc/quick-lru | 5.3.0 | MIT |
+| @babel/helper-string-parser | 7.29.20 | MIT |
+| @babel/helper-validator-identifier | 7.29.20 | MIT |
+| @babel/parser | 7.29.20 | MIT |
+| @babel/types | 7.29.20 | MIT |
+| @bcoe/v8-coverage | 1.0.2 | MIT |
 | @jridgewell/gen-mapping | 0.3.13 | MIT |
 | @jridgewell/resolve-uri | 3.1.3 | MIT |
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT |
@@ -80,6 +85,9 @@ own licenses. This file is informational; each package ships its full text.
 | @typescript/typescript-win32-arm64 | 7.0.2 | Apache-2.0 |
 | @typescript/typescript-win32-x64 | 7.0.2 | Apache-2.0 |
 | @vitejs/plugin-react | 6.3.1 | MIT |
+| @vitest/coverage-v8 | 5.1.2 | MIT |
+| @vitest/istanbul-lib-coverage | 2.1.2 | MIT |
+| @vitest/istanbul-lib-report | 2.1.2 | MIT |
 | @vitest/mocker | 5.1.2 | MIT |
 | @vitest/spy | 5.1.2 | MIT |
 | @webcontainer/api | 1.6.4 | MIT |
@@ -89,6 +97,7 @@ own licenses. This file is informational; each package ships its full text.
 | anymatch | 3.1.3 | ISC |
 | arg | 5.0.2 | MIT |
 | assertion-error | 2.0.1 | MIT |
+| ast-v8-to-istanbul | 1.1.1 | MIT |
 | autoprefixer | 10.7.1 | MIT |
 | baseline-browser-mapping | 2.11.43 | Apache-2.0 |
 | binary-extensions | 2.3.0 | MIT |
@@ -141,6 +150,7 @@ own licenses. This file is informational; each package ships its full text.
 | is-number | 7.0.0 | MIT |
 | isarray | 1.0.0 | MIT |
 | jiti | 1.21.7 | MIT |
+| js-tokens | 10.0.3 | MIT |
 | jszip | 3.10.2 | (MIT OR GPL-3.0-or-later) |
 | lie | 3.3.0 | MIT |
 | lightningcss | 1.33.0 | MPL-2.0 |
@@ -158,6 +168,7 @@ own licenses. This file is informational; each package ships its full text.
 | lilconfig | 3.1.5 | MIT |
 | lines-and-columns | 1.2.4 | MIT |
 | magic-string | 1.4.5 | MIT |
+| magicast | 0.5.5 | MIT |
 | merge2 | 1.4.1 | MIT |
 | micromatch | 4.0.8 | MIT |
 | mini-svg-data-uri | 1.4.4 | MIT |
@@ -211,6 +222,7 @@ own licenses. This file is informational; each package ships its full text.
 | tinybench | 6.2.5 | MIT |
 | tinyexec | 1.5.1 | MIT |
 | tinyglobby | 0.2.17 | MIT |
+| tinyrainbow | 3.2.1 | MIT |
 | to-regex-range | 5.0.1 | MIT |
 | ts-interface-checker | 0.1.13 | Apache-2.0 |
 | typescript | 7.0.2 | Apache-2.0 |
