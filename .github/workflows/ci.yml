@@ -27,6 +27,12 @@ jobs:
       extra-verify-command: 'npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md'
       upload-dist-artifact: true
       dist-path: 'dist'
+      run-design-system-verify: true
+      check-hardcoded-hex: true
+      design-tokens-map: |
+        design/tokens/tokens.css=tokens.css
+        design/tokens/repostitch.css=aliases/repostitch.css
+        design/tokens/tailwind.preset.js=tailwind.preset.js
 
   security-hygiene:
     uses: superhypersource/.github/.github/workflows/reusable-security-hygiene-v1.yml@main
