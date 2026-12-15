@@ -71,6 +71,105 @@ const DEFAULT_CLI_MAX_RETRIES = 2;
 const DEFAULT_CLI_BASE_DELAY_MS = 200;
 const DEFAULT_CLI_MAX_DELAY_MS = 5_000;
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 5;
+
+export const DEFAULT_MAX_ARCHIVE_FILES = 500;
+export const DEFAULT_MAX_ARCHIVE_BYTES = 50 * 1024 * 1024; // 50 MiB
+
+function parsePositiveInt(value, fallback) {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.floor(value);
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value.trim());
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return fallback;
+}
+
+function parseAllowedOrigins(explicit) {
+  const rawList = [];
+  if (Array.isArray(explicit) || explicit instanceof Set) {
+    for (const item of explicit) {
+      if (typeof item === 'string' && item.trim()) rawList.push(item.trim());
+    }
+  } else if (typeof explicit === 'string' && explicit.trim()) {
+    rawList.push(...explicit.split(',').map((s) => s.trim()).filter(Boolean));
+  } else if (process.env.REPOSTITCH_ALLOWED_ORIGINS) {
+    rawList.push(
+      ...process.env.REPOSTITCH_ALLOWED_ORIGINS.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+  }
+  if (rawList.length === 0) return null;
+  const origins = new Set();
+  for (const item of rawList) {
+    try {
+      origins.add(new URL(item).origin);
+    } catch {
+      origins.add(item);
+    }
+  }
+  return origins;
+}
+
+export function validateApiUrl(apiUrl, options = {}) {
+  if (typeof apiUrl !== 'string' || !apiUrl.trim()) {
+    throw new Error('Invalid apiUrl: expected a non-empty URL string.');
+  }
+  let parsed;
+  try {
+    parsed = new URL(apiUrl.trim());
+  } catch {
+    throw new Error(`Invalid apiUrl: ${apiUrl}`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Refusing apiUrl with embedded credentials.');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (parsed.protocol === 'https:') {
+    // Allowed
+  } else if (parsed.protocol === 'http:') {
+    if (!LOOPBACK_HOSTS.has(hostname)) {
+      throw new Error(
+        `Refusing insecure HTTP apiUrl "${parsed.origin}": http: is only allowed for loopback hosts (127.0.0.1, localhost, ::1).`
+      );
+    }
+  } else {
+    throw new Error(
+      `Unsupported apiUrl scheme "${parsed.protocol}": only https: and loopback http: are allowed.`
+    );
+  }
+
+  const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
+  if (allowedOrigins && !allowedOrigins.has(parsed.origin)) {
+    throw new Error(`apiUrl origin "${parsed.origin}" is not in the allowed origins list.`);
+  }
+  return parsed;
+}
+
+function stripAuthorizationHeader(headers) {
+  const next = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === 'authorization') continue;
+    next[key] = value;
+  }
+  return next;
+}
+
+function stripContentTypeHeader(headers) {
+  const next = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === 'content-type') continue;
+    next[key] = value;
+  }
+  return next;
+}
 
 function resolveCliTimeoutMs(explicit) {
   if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit > 0) {
@@ -175,29 +274,88 @@ export async function fetchWithResilience(url, init = {}, options = {}) {
 }
 
 export async function apiRequest(apiUrl, token, reqPath, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (options.body && !headers['Content-Type']) {
-    headers['Content-Type'] = 'application/json';
+  const validatedBase = validateApiUrl(apiUrl, { allowedOrigins: options.allowedOrigins });
+  const initialOrigin = validatedBase.origin;
+  const normalizedBase = validatedBase.toString().replace(/\/+$/, '');
+  const normalizedPath = typeof reqPath === 'string' && reqPath.startsWith('/') ? reqPath : `/${reqPath ?? ''}`;
+  let currentUrl = `${normalizedBase}${normalizedPath}`;
+  if (new URL(currentUrl).origin !== initialOrigin) {
+    throw new Error(`Request path "${reqPath}" escapes apiUrl origin "${initialOrigin}".`);
   }
-  const res = await fetchWithResilience(
-    `${apiUrl.replace(/\/+$/, '')}${reqPath}`,
-    {
-      method: options.method || 'GET',
-      headers,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-      signal: options.signal,
-    },
-    {
-      timeoutMs: options.timeoutMs,
-      maxRetries: options.maxRetries,
-      baseDelayMs: options.baseDelayMs,
-      maxDelayMs: options.maxDelayMs,
-      fetchImpl: options.fetchImpl,
-      sleep: options.sleep,
-      random: options.random,
+
+  let currentMethod = (options.method || 'GET').toUpperCase();
+  let currentHeaders = { ...(options.headers || {}) };
+  if (token) currentHeaders.Authorization = `Bearer ${token}`;
+  let currentBody = options.body ? JSON.stringify(options.body) : undefined;
+  if (currentBody && !Object.keys(currentHeaders).some((k) => k.toLowerCase() === 'content-type')) {
+    currentHeaders['Content-Type'] = 'application/json';
+  }
+
+  const resilienceOpts = {
+    timeoutMs: options.timeoutMs,
+    maxRetries: options.maxRetries,
+    baseDelayMs: options.baseDelayMs,
+    maxDelayMs: options.maxDelayMs,
+    fetchImpl: options.fetchImpl,
+    sleep: options.sleep,
+    random: options.random,
+  };
+
+  let res;
+  for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount += 1) {
+    res = await fetchWithResilience(
+      currentUrl,
+      {
+        method: currentMethod,
+        headers: currentHeaders,
+        body: currentBody,
+        redirect: 'manual',
+        signal: options.signal,
+      },
+      resilienceOpts
+    );
+
+    if (!REDIRECT_STATUSES.has(res.status)) {
+      break;
     }
-  );
+
+    if (redirectCount >= MAX_REDIRECTS) {
+      void res.body?.cancel?.().catch(() => {});
+      throw new Error(`Too many redirects (max ${MAX_REDIRECTS}).`);
+    }
+
+    const location = res.headers?.get?.('location');
+    void res.body?.cancel?.().catch(() => {});
+    if (!location) {
+      const err = new Error(`HTTP ${res.status} redirect missing Location header`);
+      err.status = res.status;
+      throw err;
+    }
+
+    let redirectTarget;
+    try {
+      redirectTarget = new URL(location, currentUrl);
+    } catch {
+      throw new Error(`Invalid redirect Location: ${location}`);
+    }
+
+    // Validate scheme and loopback rules for the redirect target.
+    validateApiUrl(redirectTarget.toString());
+
+    // Never forward Authorization headers to a different origin.
+    if (redirectTarget.origin !== initialOrigin) {
+      currentHeaders = stripAuthorizationHeader(currentHeaders);
+    }
+
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
+      currentMethod = 'GET';
+      currentBody = undefined;
+      currentHeaders = stripContentTypeHeader(currentHeaders);
+    }
+
+    currentUrl = redirectTarget.toString();
+  }
+
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
     const msg = payload?.error?.message || `HTTP ${res.status}`;
@@ -211,10 +369,152 @@ export async function apiRequest(apiUrl, token, reqPath, options = {}) {
   return res.json();
 }
 
-export async function extractZipBuffer(buffer, outDir) {
+function isPathWithinRoot(rootPath, candidatePath) {
+  const rel = path.relative(rootPath, candidatePath);
+  return (
+    rel === '' ||
+    (!rel.startsWith(`..${path.sep}`) &&
+      rel !== '..' &&
+      !rel.startsWith('../') &&
+      !rel.startsWith('..\\') &&
+      !path.isAbsolute(rel))
+  );
+}
+
+function canonicalizePath(targetPath) {
+  const tailSegments = [];
+  let current = targetPath;
+  while (true) {
+    try {
+      const realExisting = fs.realpathSync(current);
+      return tailSegments.length > 0 ? path.join(realExisting, ...tailSegments) : realExisting;
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') {
+        throw err;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) {
+        return targetPath;
+      }
+      tailSegments.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+function assertNoSymlinksFromRoot(rootPath, targetPath, { targetMustBeDir = false } = {}) {
+  const rel = path.relative(rootPath, targetPath);
+  if (rel === '') {
+    let stat;
+    try {
+      stat = fs.lstatSync(rootPath);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        return;
+      }
+      throw err;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing to write through symbolic link: ${rootPath}`);
+    }
+    if (targetMustBeDir && !stat.isDirectory()) {
+      throw new Error(`Output path exists and is not a directory: ${rootPath}`);
+    }
+    return;
+  }
+
+  const segments = rel.split(path.sep).filter(Boolean);
+  let current = rootPath;
+  for (let i = 0; i < segments.length; i += 1) {
+    current = path.join(current, segments[i]);
+    const isLast = i === segments.length - 1;
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        return;
+      }
+      throw err;
+    }
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing to write through symbolic link: ${current}`);
+    }
+    if (!isLast && !stat.isDirectory()) {
+      throw new Error(`Path component is not a directory: ${current}`);
+    }
+    if (isLast && targetMustBeDir && !stat.isDirectory()) {
+      throw new Error(`Output path exists and is not a directory: ${current}`);
+    }
+  }
+}
+
+export function resolveContainedOutDir(outDir, options = {}) {
+  if (typeof outDir !== 'string' || !outDir.trim() || outDir.includes('\0')) {
+    throw new Error(`Unsafe output directory path: ${String(outDir)}`);
+  }
+
+  const rawWorkspaceRoot =
+    options.workspaceRoot || process.env.REPOSTITCH_WORKSPACE_ROOT || process.cwd();
+  const resolvedWorkspaceRoot = path.resolve(rawWorkspaceRoot);
+  const realWorkspaceRoot = fs.realpathSync(resolvedWorkspaceRoot);
+
+  let candidateTarget = path.isAbsolute(outDir)
+    ? path.resolve(outDir)
+    : path.resolve(realWorkspaceRoot, outDir);
+
+  if (
+    resolvedWorkspaceRoot !== realWorkspaceRoot &&
+    isPathWithinRoot(resolvedWorkspaceRoot, candidateTarget)
+  ) {
+    const relFromRaw = path.relative(resolvedWorkspaceRoot, candidateTarget);
+    candidateTarget = relFromRaw ? path.join(realWorkspaceRoot, relFromRaw) : realWorkspaceRoot;
+  }
+
+  if (!isPathWithinRoot(realWorkspaceRoot, candidateTarget)) {
+    throw new Error(
+      `Output directory "${outDir}" escapes workspace root "${realWorkspaceRoot}".`
+    );
+  }
+
+  // Reject any pre-existing symlinks along the target path inside the workspace root.
+  assertNoSymlinksFromRoot(realWorkspaceRoot, candidateTarget, { targetMustBeDir: true });
+
+  // Double-check realpath containment after symlink verification.
+  const canonicalTarget = canonicalizePath(candidateTarget);
+  if (!isPathWithinRoot(realWorkspaceRoot, canonicalTarget)) {
+    throw new Error(
+      `Output directory "${outDir}" escapes workspace root "${realWorkspaceRoot}".`
+    );
+  }
+
+  return {
+    workspaceRoot: realWorkspaceRoot,
+    outDir: canonicalTarget,
+    relativeOutDir: path.relative(realWorkspaceRoot, canonicalTarget) || '.',
+  };
+}
+
+export async function extractZipBuffer(buffer, outDir, options = {}) {
+  const { workspaceRoot, outDir: resolvedRoot } = resolveContainedOutDir(outDir, {
+    workspaceRoot: options.workspaceRoot,
+  });
+
+  const maxFiles = parsePositiveInt(
+    options.maxFiles ?? process.env.REPOSTITCH_MAX_ARCHIVE_FILES,
+    DEFAULT_MAX_ARCHIVE_FILES
+  );
+  const maxBytes = parsePositiveInt(
+    options.maxBytes ?? process.env.REPOSTITCH_MAX_ARCHIVE_BYTES,
+    DEFAULT_MAX_ARCHIVE_BYTES
+  );
+  const allowOverwrite = Boolean(options.allowOverwrite);
+
   const zip = await JSZip.loadAsync(buffer);
-  const resolvedRoot = path.resolve(outDir);
   const filesToWrite = [];
+  const conflicts = [];
+  let fileCount = 0;
+  let totalBytes = 0;
 
   for (const [relPath, entry] of Object.entries(zip.files)) {
     if (relPath.includes('\0')) {
@@ -228,6 +528,10 @@ export async function extractZipBuffer(buffer, outDir) {
     ) {
       throw new Error(`Archive entry escapes output directory: ${relPath}`);
     }
+    if (typeof entry.unixPermissions === 'number' && (entry.unixPermissions & 0o170000) === 0o120000) {
+      throw new Error(`Archive contains symbolic link entry: ${relPath}`);
+    }
+
     const normalizedRelPath = relPath.replace(/\\/g, '/');
     const dest = path.resolve(resolvedRoot, normalizedRelPath);
     const relative = path.relative(resolvedRoot, dest);
@@ -241,18 +545,83 @@ export async function extractZipBuffer(buffer, outDir) {
     ) {
       throw new Error(`Archive entry escapes output directory: ${relPath}`);
     }
-    if (entry.dir) continue;
+
+    if (entry.dir) {
+      if (relative !== '') {
+        assertNoSymlinksFromRoot(resolvedRoot, dest, { targetMustBeDir: true });
+      }
+      continue;
+    }
+
     if (relative === '') {
       throw new Error(`Unsafe archive entry path: ${relPath}`);
     }
-    filesToWrite.push({ dest, entry });
+
+    fileCount += 1;
+    if (fileCount > maxFiles) {
+      throw new Error(`Archive exceeds maximum file count limit (${maxFiles} files).`);
+    }
+
+    // Check every existing intermediate directory and the target file itself for symlinks or overwrites.
+    assertNoSymlinksFromRoot(resolvedRoot, path.dirname(dest), { targetMustBeDir: true });
+
+    let destStat = null;
+    try {
+      destStat = fs.lstatSync(dest);
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') {
+        throw err;
+      }
+    }
+
+    const relativePosix = relative.split(path.sep).join('/');
+    if (destStat) {
+      if (destStat.isSymbolicLink()) {
+        throw new Error(`Refusing to overwrite symbolic link: ${dest}`);
+      }
+      if (destStat.isDirectory()) {
+        throw new Error(`Cannot overwrite existing directory with file: ${dest}`);
+      }
+      if (!allowOverwrite) {
+        conflicts.push(relativePosix);
+        continue;
+      }
+    }
+
+    const content = await entry.async('nodebuffer');
+    totalBytes += content.length;
+    if (totalBytes > maxBytes) {
+      throw new Error(`Archive exceeds maximum uncompressed size limit (${maxBytes} bytes).`);
+    }
+
+    filesToWrite.push({ dest, relativePath: relativePosix, content });
+  }
+
+  if (conflicts.length > 0) {
+    throw new Error(
+      `Refusing to overwrite ${conflicts.length} existing file(s) in "${resolvedRoot}" (first conflict: ${conflicts[0]}). Set allowOverwrite: true to replace existing files.`
+    );
   }
 
   fs.mkdirSync(resolvedRoot, { recursive: true });
-  for (const { dest, entry } of filesToWrite) {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, await entry.async('nodebuffer'));
+  const verifiedRealOutDir = fs.realpathSync(resolvedRoot);
+  if (!isPathWithinRoot(workspaceRoot, verifiedRealOutDir)) {
+    throw new Error(
+      `Output directory "${outDir}" escapes workspace root "${workspaceRoot}".`
+    );
   }
+
+  for (const { dest, content } of filesToWrite) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, content);
+  }
+
+  return {
+    outDir: verifiedRealOutDir,
+    fileCount: filesToWrite.length,
+    totalBytes,
+    files: filesToWrite.map((f) => f.relativePath).sort(),
+  };
 }
 
 function printHelp() {
@@ -385,11 +754,12 @@ async function main() {
         `/api/v1/builds/${encodeURIComponent(build.id)}/export`,
         { binary: true }
       );
-      await extractZipBuffer(zipBuf, outDir);
+      const allowOverwrite = Boolean(flags['allow-overwrite'] || flags.force);
+      const manifest = await extractZipBuffer(zipBuf, outDir, { allowOverwrite });
       if (asJson) {
-        console.log(JSON.stringify({ project: created.data, build, outDir }, null, 2));
+        console.log(JSON.stringify({ project: created.data, build, outDir: manifest.outDir, manifest }, null, 2));
       } else {
-        console.log(`Stitched ${created.data.id} -> ${outDir}`);
+        console.log(`Stitched ${created.data.id} -> ${manifest.outDir}`);
       }
       return;
     }
@@ -416,9 +786,10 @@ async function main() {
         `/api/v1/builds/${encodeURIComponent(buildId)}/export`,
         { binary: true }
       );
-      await extractZipBuffer(zipBuf, outDir);
-      if (asJson) console.log(JSON.stringify({ buildId, outDir }));
-      else console.log(`Exported build ${buildId} -> ${outDir}`);
+      const allowOverwrite = Boolean(flags['allow-overwrite'] || flags.force);
+      const manifest = await extractZipBuffer(zipBuf, outDir, { allowOverwrite });
+      if (asJson) console.log(JSON.stringify({ buildId, outDir: manifest.outDir, manifest }));
+      else console.log(`Exported build ${buildId} -> ${manifest.outDir}`);
       return;
     }
 

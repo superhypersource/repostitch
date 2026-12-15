@@ -1,10 +1,16 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { apiRequest, extractZipBuffer } from './repostitch.mjs';
+import {
+  apiRequest,
+  extractZipBuffer,
+  resolveContainedOutDir,
+  validateApiUrl,
+} from './repostitch.mjs';
 
 export const MCP_PROTOCOL_VERSION = '2025-03-26';
 const SERVER_INFO = {
@@ -29,6 +35,12 @@ export const REPOSTITCH_MCP_TOOLS = [
   {
     name: 'repostitch_whoami',
     description: 'Return the authenticated RepoStitch user or API token identity.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -41,6 +53,12 @@ export const REPOSTITCH_MCP_TOOLS = [
   {
     name: 'repostitch_projects_list',
     description: 'List RepoStitch workspace projects from the configured RepoStitch API.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -53,6 +71,12 @@ export const REPOSTITCH_MCP_TOOLS = [
   {
     name: 'repostitch_projects_create',
     description: 'Create a new RepoStitch project from one or more repository slugs and a design preset.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -64,6 +88,18 @@ export const REPOSTITCH_MCP_TOOLS = [
         },
         preset: { type: 'string', description: 'Design preset identifier (defaults to "framer").' },
         description: { type: 'string', description: 'Optional project brief or prompt.' },
+        dryRun: {
+          type: 'boolean',
+          description: 'When true, preview the project creation without mutating remote state.',
+        },
+        confirm: {
+          type: 'string',
+          description: 'Optional confirmation token returned by a prior dryRun preview.',
+        },
+        allowOverwrite: {
+          type: 'boolean',
+          description: 'Optional flag for consistency across mutating tools (defaults to false).',
+        },
         apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
         token: { type: 'string', description: 'Optional Bearer token override.' },
       },
@@ -73,6 +109,12 @@ export const REPOSTITCH_MCP_TOOLS = [
   {
     name: 'repostitch_stitch',
     description: 'Create a project, trigger a stitch build, and optionally export the resulting archive to disk.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: 'object',
       properties: {
@@ -85,6 +127,18 @@ export const REPOSTITCH_MCP_TOOLS = [
         preset: { type: 'string', description: 'Design preset identifier (defaults to "framer").' },
         description: { type: 'string', description: 'Optional project brief or prompt.' },
         outDir: { type: 'string', description: 'Optional local output directory for extracted stitch archive.' },
+        dryRun: {
+          type: 'boolean',
+          description: 'When true, preview the stitch and resolved output path without mutating remote or local state.',
+        },
+        confirm: {
+          type: 'string',
+          description: 'Optional confirmation token returned by a prior dryRun preview.',
+        },
+        allowOverwrite: {
+          type: 'boolean',
+          description: 'When true, allow overwriting existing files in outDir (defaults to false).',
+        },
         apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
         token: { type: 'string', description: 'Optional Bearer token override.' },
       },
@@ -94,12 +148,30 @@ export const REPOSTITCH_MCP_TOOLS = [
   {
     name: 'repostitch_export',
     description: 'Export a RepoStitch build (or trigger a build for a project) and extract its archive to disk.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: 'object',
       properties: {
         projectId: { type: 'string', description: 'Project ID to build and export when buildId is omitted.' },
         buildId: { type: 'string', description: 'Existing build ID to export.' },
         outDir: { type: 'string', description: 'Target output directory (defaults to "./repostitch-out").' },
+        dryRun: {
+          type: 'boolean',
+          description: 'When true, preview the export and resolved output path without mutating remote or local state.',
+        },
+        confirm: {
+          type: 'string',
+          description: 'Optional confirmation token returned by a prior dryRun preview.',
+        },
+        allowOverwrite: {
+          type: 'boolean',
+          description: 'When true, allow overwriting existing files in outDir (defaults to false).',
+        },
         apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
         token: { type: 'string', description: 'Optional Bearer token override.' },
       },
@@ -197,24 +269,100 @@ function validateToolArguments(tool, args) {
 
 function resolveConnection(args, defaults = {}) {
   const config = defaults.config ?? readCliConfig();
-  const apiUrl =
-    (typeof args.apiUrl === 'string' && args.apiUrl.trim()) ||
+  const configuredApiUrl =
     defaults.apiUrl ||
     process.env.REPOSTITCH_API_URL ||
     config.api_url ||
     'http://127.0.0.1:8787';
-  const token =
-    (typeof args.token === 'string' ? args.token : undefined) ??
-    defaults.token ??
-    process.env.REPOSTITCH_TOKEN ??
-    config.token ??
-    '';
-  return { apiUrl, token, config };
+  const configuredParsed = validateApiUrl(configuredApiUrl, {
+    allowedOrigins: defaults.allowedOrigins,
+  });
+
+  const requestedApiUrl =
+    typeof args.apiUrl === 'string' && args.apiUrl.trim() ? args.apiUrl.trim() : undefined;
+  const apiUrl = requestedApiUrl || configuredApiUrl;
+  const targetParsed = validateApiUrl(apiUrl, {
+    allowedOrigins: defaults.allowedOrigins,
+  });
+
+  const hasExplicitToken = typeof args.token === 'string' && args.token.length > 0;
+  const sameOrigin = targetParsed.origin === configuredParsed.origin;
+
+  if (!sameOrigin && !hasExplicitToken) {
+    throw new Error(
+      `Origin mismatch: apiUrl origin "${targetParsed.origin}" does not match configured API origin "${configuredParsed.origin}". Refusing to attach stored Bearer token.`
+    );
+  }
+
+  const storedToken = defaults.token ?? process.env.REPOSTITCH_TOKEN ?? config.token ?? '';
+  const token = hasExplicitToken ? args.token : sameOrigin ? storedToken : '';
+  return { apiUrl, apiOrigin: targetParsed.origin, token, config };
+}
+
+function countExistingFiles(dirPath) {
+  let stat;
+  try {
+    stat = fs.lstatSync(dirPath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return 0;
+    throw err;
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) return 0;
+
+  let count = 0;
+  const stack = [dirPath];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        stack.push(path.join(current, entry.name));
+      } else if (entry.isFile()) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+function buildConfirmationToken(toolName, payload) {
+  const digest = createHash('sha256')
+    .update(JSON.stringify({ toolName, ...payload }))
+    .digest('hex')
+    .slice(0, 16);
+  return `confirm-${digest}`;
+}
+
+function verifyConfirmationToken(toolName, providedConfirm, expectedToken, defaults = {}) {
+  const requireConfirm =
+    defaults.requireConfirm === true || process.env.REPOSTITCH_REQUIRE_CONFIRM === 'true';
+  if (typeof providedConfirm === 'string' && providedConfirm.length > 0) {
+    if (providedConfirm !== expectedToken) {
+      throw new Error(
+        `Invalid confirmation token for ${toolName}. Run with dryRun: true to obtain a matching confirmation token.`
+      );
+    }
+    return;
+  }
+  if (requireConfirm) {
+    throw new Error(
+      `Confirmation required for ${toolName}. Run with dryRun: true first and pass the returned confirmationToken as "confirm".`
+    );
+  }
 }
 
 async function executeRepostitchTool(name, args, hooks = {}) {
   const { signal, emitProgress, requestFn = apiRequest, extractZipFn = extractZipBuffer, defaults = {} } = hooks;
-  const { apiUrl, token, config } = resolveConnection(args, defaults);
+  const { apiUrl, apiOrigin, token, config } = resolveConnection(args, defaults);
+  const workspaceRoot =
+    defaults.workspaceRoot || process.env.REPOSTITCH_WORKSPACE_ROOT || process.cwd();
+  const extractOpts = {
+    workspaceRoot,
+    allowOverwrite: Boolean(args.allowOverwrite),
+    maxFiles: defaults.maxArchiveFiles,
+    maxBytes: defaults.maxArchiveBytes,
+  };
 
   throwIfAborted(signal);
   const reqOpts = (extra = {}) => ({
@@ -223,6 +371,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
     fetchImpl: defaults.fetchImpl,
     timeoutMs: defaults.timeoutMs,
     maxRetries: defaults.maxRetries,
+    allowedOrigins: defaults.allowedOrigins,
   });
 
   switch (name) {
@@ -243,6 +392,30 @@ async function executeRepostitchTool(name, args, hooks = {}) {
     }
 
     case 'repostitch_projects_create': {
+      const projectSpec = {
+        name: args.name || 'MCP Stitch',
+        repos: Array.isArray(args.repos) ? args.repos : [],
+        preset: args.preset || config.default_preset || 'framer',
+        description: args.description || '',
+      };
+      const confirmationToken = buildConfirmationToken(name, {
+        apiOrigin,
+        project: projectSpec,
+      });
+
+      if (args.dryRun === true) {
+        return {
+          dryRun: true,
+          tool: name,
+          apiUrl,
+          action: 'create_project',
+          project: projectSpec,
+          confirmationToken,
+        };
+      }
+
+      verifyConfirmationToken(name, args.confirm, confirmationToken, defaults);
+
       emitProgress?.(0, 1, 'Creating RepoStitch project');
       const res = await requestFn(
         apiUrl,
@@ -250,12 +423,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
         '/api/v1/projects',
         reqOpts({
           method: 'POST',
-          body: {
-            name: args.name || 'MCP Stitch',
-            repos: Array.isArray(args.repos) ? args.repos : [],
-            preset: args.preset || config.default_preset || 'framer',
-            description: args.description || '',
-          },
+          body: projectSpec,
         })
       );
       throwIfAborted(signal);
@@ -264,6 +432,40 @@ async function executeRepostitchTool(name, args, hooks = {}) {
     }
 
     case 'repostitch_stitch': {
+      const projectSpec = {
+        name: args.name || 'MCP Stitch',
+        repos: Array.isArray(args.repos) && args.repos.length > 0 ? args.repos : ['shadcn/ui', 'open-webui'],
+        preset: args.preset || config.default_preset || 'framer',
+        description: args.description || '',
+      };
+      const containedOut = args.outDir
+        ? resolveContainedOutDir(args.outDir, { workspaceRoot })
+        : null;
+      const resolvedOutDir = containedOut ? containedOut.outDir : null;
+      const confirmationToken = buildConfirmationToken(name, {
+        apiOrigin,
+        project: projectSpec,
+        outDir: resolvedOutDir,
+        allowOverwrite: Boolean(args.allowOverwrite),
+      });
+
+      if (args.dryRun === true) {
+        const conflictCount = resolvedOutDir ? countExistingFiles(resolvedOutDir) : 0;
+        return {
+          dryRun: true,
+          tool: name,
+          apiUrl,
+          action: resolvedOutDir ? 'create_stitch_and_export' : 'create_and_stitch',
+          project: projectSpec,
+          outDir: resolvedOutDir,
+          allowOverwrite: Boolean(args.allowOverwrite),
+          conflictCount,
+          confirmationToken,
+        };
+      }
+
+      verifyConfirmationToken(name, args.confirm, confirmationToken, defaults);
+
       const totalSteps = args.outDir ? 3 : 2;
       emitProgress?.(0, totalSteps, 'Creating RepoStitch project');
       const created = await requestFn(
@@ -272,12 +474,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
         '/api/v1/projects',
         reqOpts({
           method: 'POST',
-          body: {
-            name: args.name || 'MCP Stitch',
-            repos: Array.isArray(args.repos) && args.repos.length > 0 ? args.repos : ['shadcn/ui', 'open-webui'],
-            preset: args.preset || config.default_preset || 'framer',
-            description: args.description || '',
-          },
+          body: projectSpec,
         })
       );
       throwIfAborted(signal);
@@ -298,7 +495,8 @@ async function executeRepostitchTool(name, args, hooks = {}) {
       throwIfAborted(signal);
 
       let outDir = null;
-      if (args.outDir) {
+      let manifest = null;
+      if (resolvedOutDir) {
         emitProgress?.(2, totalSteps, 'Downloading and extracting stitch archive');
         const zipBuf = await requestFn(
           apiUrl,
@@ -307,12 +505,19 @@ async function executeRepostitchTool(name, args, hooks = {}) {
           reqOpts({ binary: true })
         );
         throwIfAborted(signal);
-        await extractZipFn(zipBuf, args.outDir);
-        outDir = args.outDir;
+        const extracted = await extractZipFn(zipBuf, resolvedOutDir, extractOpts);
+        outDir = resolvedOutDir;
+        if (extracted && typeof extracted === 'object') {
+          manifest = {
+            fileCount: extracted.fileCount,
+            totalBytes: extracted.totalBytes,
+            files: extracted.files,
+          };
+        }
       }
 
       emitProgress?.(totalSteps, totalSteps, 'Completed RepoStitch stitch');
-      return { project: created.data, build, outDir };
+      return { project: created.data, build, outDir, manifest };
     }
 
     case 'repostitch_export': {
@@ -320,6 +525,34 @@ async function executeRepostitchTool(name, args, hooks = {}) {
       if (!buildId && !args.projectId) {
         throw new Error('Provide either "projectId" or "buildId".');
       }
+
+      const rawOutDir = args.outDir || config.output_dir || './repostitch-out';
+      const { outDir: resolvedOutDir } = resolveContainedOutDir(rawOutDir, { workspaceRoot });
+      const confirmationToken = buildConfirmationToken(name, {
+        apiOrigin,
+        projectId: args.projectId ?? null,
+        buildId: buildId ?? null,
+        outDir: resolvedOutDir,
+        allowOverwrite: Boolean(args.allowOverwrite),
+      });
+
+      if (args.dryRun === true) {
+        const conflictCount = countExistingFiles(resolvedOutDir);
+        return {
+          dryRun: true,
+          tool: name,
+          apiUrl,
+          action: buildId ? 'export_build' : 'trigger_build_and_export',
+          projectId: args.projectId ?? null,
+          buildId: buildId ?? null,
+          outDir: resolvedOutDir,
+          allowOverwrite: Boolean(args.allowOverwrite),
+          conflictCount,
+          confirmationToken,
+        };
+      }
+
+      verifyConfirmationToken(name, args.confirm, confirmationToken, defaults);
 
       emitProgress?.(0, 2, buildId ? 'Fetching build archive' : 'Triggering project stitch build');
       if (!buildId && args.projectId) {
@@ -334,7 +567,6 @@ async function executeRepostitchTool(name, args, hooks = {}) {
       }
 
       emitProgress?.(1, 2, 'Downloading and extracting export archive');
-      const outDir = args.outDir || config.output_dir || './repostitch-out';
       const zipBuf = await requestFn(
         apiUrl,
         token,
@@ -342,9 +574,17 @@ async function executeRepostitchTool(name, args, hooks = {}) {
         reqOpts({ binary: true })
       );
       throwIfAborted(signal);
-      await extractZipFn(zipBuf, outDir);
+      const extracted = await extractZipFn(zipBuf, resolvedOutDir, extractOpts);
+      const manifest =
+        extracted && typeof extracted === 'object'
+          ? {
+              fileCount: extracted.fileCount,
+              totalBytes: extracted.totalBytes,
+              files: extracted.files,
+            }
+          : null;
       emitProgress?.(2, 2, 'Export complete');
-      return { buildId, outDir };
+      return { buildId, outDir: resolvedOutDir, manifest };
     }
 
     default:
