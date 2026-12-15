@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -23,6 +23,7 @@ import {
 import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
+  type PossibilitySuggestion,
 } from '../../services/containerBundler';
 import { loadWebContainerModule } from '../../services/webcontainerLoader';
 
@@ -63,6 +64,34 @@ export function buildExportIndexHtml(productName: unknown): string {
   return `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(productName)}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`;
 }
 
+export async function copyTextToClipboard(
+  text: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+    return { ok: false, error: 'Clipboard API is unavailable in this browser.' };
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Clipboard write was blocked.',
+    };
+  }
+}
+
+export function buildIframeEmbedSnippet(shareUrl: string): string {
+  const [base, hashPart] = shareUrl.split('#');
+  const sep = base.includes('?') ? '&' : '?';
+  const embedSrc = `${base}${sep}embed=1${hashPart ? `#${hashPart}` : ''}`;
+  return `<iframe src="${embedSrc}" width="100%" height="640" style="border:1px solid #27272A;border-radius:12px;" allow="cross-origin-isolated"></iframe>`;
+}
+
+export function buildNextBuildGoal(item: Pick<PossibilitySuggestion, 'title' | 'description'>): string {
+  return `${item.title}: ${item.description}`;
+}
+
 export function ExportShareModal() {
   const {
     isExportModalOpen,
@@ -74,7 +103,11 @@ export function ExportShareModal() {
     htmlVersions,
     activeHtmlVersionIndex,
     allowRemix,
+    isSharedReadOnly,
     setAllowRemix,
+    updateProductBrief,
+    inventProduct,
+    generateDesign,
     appendLog,
     buildShareableUrl,
     githubUser,
@@ -91,7 +124,11 @@ export function ExportShareModal() {
       htmlVersions: s.htmlVersions,
       activeHtmlVersionIndex: s.activeHtmlVersionIndex,
       allowRemix: s.allowRemix,
+      isSharedReadOnly: s.isSharedReadOnly,
       setAllowRemix: s.setAllowRemix,
+      updateProductBrief: s.updateProductBrief,
+      inventProduct: s.inventProduct,
+      generateDesign: s.generateDesign,
       appendLog: s.appendLog,
       buildShareableUrl: s.buildShareableUrl,
       githubUser: s.githubUser,
@@ -104,6 +141,12 @@ export function ExportShareModal() {
   const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);
   const [liveDeployUrl, setLiveDeployUrl] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const [copyFallback, setCopyFallback] = useState<{
+    label: string;
+    message: string;
+    value: string;
+  } | null>(null);
+  const copyFallbackInputRef = useRef<HTMLInputElement>(null);
   const [activeExportPanel, setActiveExportPanel] = useState<'none' | 'deploy' | 'github'>('none');
 
   // GitHub New Repo & Pull Request state
@@ -191,8 +234,25 @@ export function ExportShareModal() {
       setDeployError(null);
       setDeployStatusMessage(null);
       setFeedbackMessage(null);
+      setCopyFallback(null);
+      setCopiedLink(false);
     }
-  }, [isExportModalOpen, slugifiedTitle, buildShareableUrl, productBlueprint.productName, projectTitle, workspaceRepos]);
+  }, [
+    isExportModalOpen,
+    allowRemix,
+    slugifiedTitle,
+    buildShareableUrl,
+    productBlueprint.productName,
+    projectTitle,
+    workspaceRepos,
+  ]);
+
+  useEffect(() => {
+    if (copyFallback && copyFallbackInputRef.current) {
+      copyFallbackInputRef.current.focus();
+      copyFallbackInputRef.current.select();
+    }
+  }, [copyFallback]);
 
   useEffect(() => {
     if (!isExportModalOpen) return;
@@ -401,11 +461,18 @@ export function ExportShareModal() {
     if (!liveDeployUrl) {
       setGeneratedShareUrl(targetUrl);
     }
-    try {
-      await navigator.clipboard.writeText(targetUrl);
-    } catch {
-      // Fallback silent if clipboard blocked
+    const result = await copyTextToClipboard(targetUrl);
+    if (!result.ok) {
+      setCopiedLink(false);
+      setFeedbackMessage(null);
+      setCopyFallback({
+        label: liveDeployUrl ? 'Live deployment URL' : 'Shareable workspace URL',
+        message: 'Clipboard access was blocked. Select and copy the URL below manually.',
+        value: targetUrl,
+      });
+      return;
     }
+    setCopyFallback(null);
     setCopiedLink(true);
     setFeedbackMessage(
       liveDeployUrl
@@ -444,18 +511,31 @@ export function ExportShareModal() {
   };
 
   const handleCopyIframe = async () => {
-    const liveUrl = generatedShareUrl || buildShareableUrl();
+    const liveUrl = buildShareableUrl();
     setGeneratedShareUrl(liveUrl);
-    const [base, hashPart] = liveUrl.split('#');
-    const sep = base.includes('?') ? '&' : '?';
-    const embedSrc = `${base}${sep}embed=1${hashPart ? `#${hashPart}` : ''}`;
-    const snippet = `<iframe src="${embedSrc}" width="100%" height="640" style="border:1px solid #27272A;border-radius:12px;" allow="cross-origin-isolated"></iframe>`;
-    try {
-      await navigator.clipboard.writeText(snippet);
-    } catch {
-      // ignore
+    const snippet = buildIframeEmbedSnippet(liveUrl);
+    const result = await copyTextToClipboard(snippet);
+    if (!result.ok) {
+      setFeedbackMessage(null);
+      setCopyFallback({
+        label: 'Iframe embed snippet',
+        message: 'Clipboard access was blocked. Select and copy the iframe snippet below manually.',
+        value: snippet,
+      });
+      return;
     }
+    setCopyFallback(null);
     setFeedbackMessage('Iframe embed snippet copied');
+  };
+
+  const handleApplyPossibility = (item: PossibilitySuggestion) => {
+    if (isSharedReadOnly) return;
+    updateProductBrief({
+      productGoalPreset: 'custom',
+      productGoal: buildNextBuildGoal(item),
+    });
+    closeExportModal();
+    void inventProduct().then(() => generateDesign());
   };
 
   const handleConfirmGitHubPush = async () => {
@@ -744,7 +824,10 @@ export function ExportShareModal() {
                 role="switch"
                 aria-checked={allowRemix}
                 aria-label="Allow others to Remix this Canvas"
-                onClick={() => setAllowRemix(!allowRemix)}
+                onClick={() => {
+                  setAllowRemix(!allowRemix);
+                  setGeneratedShareUrl(buildShareableUrl());
+                }}
                 className={`relative inline-flex items-center p-0.5 h-6 w-11 shrink-0 cursor-pointer rounded-full border border-outline-strong transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
                   allowRemix ? 'bg-primary' : 'bg-surface-elevated'
                 }`}
@@ -756,6 +839,26 @@ export function ExportShareModal() {
                 />
               </button>
             </div>
+
+            {copyFallback && (
+              <div
+                role="alert"
+                data-testid="manual-copy-fallback"
+                className="p-3 rounded bg-error/10 border border-error/40 flex flex-col gap-2"
+              >
+                <p className="font-mono text-mono-sm text-error">{copyFallback.message}</p>
+                <input
+                  ref={copyFallbackInputRef}
+                  type="text"
+                  readOnly
+                  value={copyFallback.value}
+                  aria-label={`${copyFallback.label} (manual copy)`}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onClick={(e) => e.currentTarget.select()}
+                  className="w-full px-2.5 py-1.5 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                />
+              </div>
+            )}
           </section>
 
           {/* 2. Social Launch Card Preview */}
@@ -1398,11 +1501,19 @@ export function ExportShareModal() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {possibilities.map((item) => (
-                  <div
+                  <button
                     key={item.id}
-                    className="p-3 rounded bg-surface border border-outline flex flex-col gap-1"
+                    type="button"
+                    disabled={isSharedReadOnly}
+                    onClick={() => handleApplyPossibility(item)}
+                    title={
+                      isSharedReadOnly
+                        ? 'Next Builds are disabled in view-only mode'
+                        : `Apply "${item.title}" to brief and synthesize`
+                    }
+                    className="p-3 rounded bg-surface border border-outline hover:border-secondary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 w-full">
                       <span className="font-label text-label-md text-on-surface truncate">
                         {item.title}
                       </span>
@@ -1411,7 +1522,13 @@ export function ExportShareModal() {
                       </span>
                     </div>
                     <p className="text-body-sm text-on-surface-muted">{item.description}</p>
-                  </div>
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-secondary pt-0.5">
+                      <span>Apply &amp; Synthesize</span>
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                        arrow_forward
+                      </span>
+                    </span>
+                  </button>
                 ))}
               </div>
             </section>

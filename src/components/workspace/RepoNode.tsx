@@ -17,6 +17,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
   const githubToken = useStitchStore((s) => s.githubToken);
   const openInspector = useStitchStore((s) => s.openInspector);
   const openGitHubModal = useStitchStore((s) => s.openGitHubModal);
+  const isSharedReadOnly = useStitchStore((s) => s.isSharedReadOnly);
 
   const isPrimary = repo.accent === 'primary';
   const isError = repo.fetchStatus === 'error' && !repo.isRateLimited;
@@ -67,10 +68,11 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
           <span className="font-mono text-[11px] text-on-surface-muted">{repo.versionLabel}</span>
           <button
             type="button"
+            disabled={isSharedReadOnly}
             aria-label={`Remove ${repo.slug} from canvas`}
-            title={`Remove ${repo.slug}`}
+            title={isSharedReadOnly ? 'View-only mode' : `Remove ${repo.slug}`}
             onClick={() => removeRepoFromCanvas(repo.id)}
-            className={`nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
+            className={`nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${cardFocusRingStyles}`}
           >
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               close

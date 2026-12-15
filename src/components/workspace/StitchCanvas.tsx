@@ -36,6 +36,7 @@ export function StitchCanvasInner() {
     hmrLatencyMs,
     canUndo,
     canRedo,
+    isSharedReadOnly,
     canvasUndoToast,
     updateNodePosition,
     connectRepoToMaster,
@@ -54,6 +55,7 @@ export function StitchCanvasInner() {
       hmrLatencyMs: s.hmrLatencyMs,
       canUndo: s.canvasUndoStack.length > 0,
       canRedo: s.canvasRedoStack.length > 0,
+      isSharedReadOnly: s.isSharedReadOnly,
       canvasUndoToast: s.canvasUndoToast,
       updateNodePosition: s.updateNodePosition,
       connectRepoToMaster: s.connectRepoToMaster,
@@ -113,31 +115,34 @@ export function StitchCanvasInner() {
 
   const onNodesChange: OnNodesChange<StitchFlowNode> = useCallback(
     (changes) => {
+      if (isSharedReadOnly) return;
       for (const change of changes.getByType('position')) {
         if (change.position) {
           updateNodePosition(change.id, change.position);
         }
       }
     },
-    [updateNodePosition]
+    [isSharedReadOnly, updateNodePosition]
   );
 
   const onEdgesChange: OnEdgesChange<GlowingFlowEdge> = useCallback(
     (changes) => {
+      if (isSharedReadOnly) return;
       for (const change of changes.getByType('remove')) {
         removeConnection(change.id);
       }
     },
-    [removeConnection]
+    [isSharedReadOnly, removeConnection]
   );
 
   const onConnect = useCallback(
     (connection: Connection) => {
+      if (isSharedReadOnly) return;
       if (connection.source && connection.target === 'stitched-frontend') {
         connectRepoToMaster(connection.source);
       }
     },
-    [connectRepoToMaster]
+    [isSharedReadOnly, connectRepoToMaster]
   );
 
   const onViewportChange = useCallback((viewport: Viewport) => {
@@ -163,6 +168,7 @@ export function StitchCanvasInner() {
       ) {
         return;
       }
+      if (isSharedReadOnly) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'z') {
@@ -179,7 +185,7 @@ export function StitchCanvasInner() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undoCanvas, redoCanvas]);
+  }, [isSharedReadOnly, undoCanvas, redoCanvas]);
 
   useEffect(() => {
     if (!canvasUndoToast) return;
@@ -190,11 +196,13 @@ export function StitchCanvasInner() {
   }, [canvasUndoToast, dismissCanvasUndoToast]);
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (isSharedReadOnly) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (isSharedReadOnly) return;
     e.preventDefault();
     const repoSlug = e.dataTransfer.getData('application/repostitch-repo');
     if (repoSlug) {
@@ -226,6 +234,9 @@ export function StitchCanvasInner() {
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onViewportChange={onViewportChange}
+            nodesDraggable={!isSharedReadOnly}
+            nodesConnectable={!isSharedReadOnly}
+            elementsSelectable={!isSharedReadOnly}
             fitView
             fitViewOptions={{ padding: 0.2 }}
             minZoom={0.4}
@@ -349,7 +360,7 @@ export function StitchCanvasInner() {
             type="button"
             aria-label="Undo canvas change"
             title="Undo (Cmd/Ctrl+Z)"
-            disabled={!canUndo}
+            disabled={!canUndo || isSharedReadOnly}
             onClick={undoCanvas}
             className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
           >
@@ -361,7 +372,7 @@ export function StitchCanvasInner() {
             type="button"
             aria-label="Redo canvas change"
             title="Redo (Cmd/Ctrl+Shift+Z)"
-            disabled={!canRedo}
+            disabled={!canRedo || isSharedReadOnly}
             onClick={redoCanvas}
             className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
           >
@@ -374,18 +385,20 @@ export function StitchCanvasInner() {
         <div className="inline-flex items-center gap-1.5 p-1.5 rounded-md bg-surface/95 border border-outline-strong shadow-[0_8px_24px_rgba(0,0,0,0.5)] pointer-events-auto">
           <button
             type="button"
+            disabled={isSharedReadOnly}
             onClick={() => setShowAddPopover((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <span>+ Add Repo</span>
           </button>
           <button
             type="button"
+            disabled={isSharedReadOnly}
             onClick={() => {
               autoLayout();
               setTimeout(() => void fitView({ padding: 0.2, duration: 250 }), 40);
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <span className="material-symbols-outlined text-[15px] text-on-surface-muted" aria-hidden="true">
               account_tree
@@ -394,8 +407,9 @@ export function StitchCanvasInner() {
           </button>
           <button
             type="button"
+            disabled={isSharedReadOnly}
             onClick={runStitch}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-[0_0_16px_rgba(139,92,246,0.4)]"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-[0_0_16px_rgba(139,92,246,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
               play_arrow

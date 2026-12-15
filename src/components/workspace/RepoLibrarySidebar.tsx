@@ -20,6 +20,7 @@ export function RepoLibrarySidebar() {
     githubUser,
     repoLibraryTab,
     repoSearchQuery,
+    isSharedReadOnly,
     setRepoLibraryTab,
     setRepoSearchQuery,
     addRepoToCanvas,
@@ -36,6 +37,7 @@ export function RepoLibrarySidebar() {
       githubUser: s.githubUser,
       repoLibraryTab: s.repoLibraryTab,
       repoSearchQuery: s.repoSearchQuery,
+      isSharedReadOnly: s.isSharedReadOnly,
       setRepoLibraryTab: s.setRepoLibraryTab,
       setRepoSearchQuery: s.setRepoSearchQuery,
       addRepoToCanvas: s.addRepoToCanvas,
@@ -226,11 +228,14 @@ export function RepoLibrarySidebar() {
             return (
               <InteractiveCard
                 key={repo.id}
-                draggable
-                onDragStart={(e) => handleDragStart(e, repo.slug)}
+                draggable={!isSharedReadOnly}
+                onDragStart={(e) => {
+                  if (isSharedReadOnly) return;
+                  handleDragStart(e, repo.slug);
+                }}
                 onActivate={() => {
                   if (isLinked) openInspector(repo.id);
-                  else void addRepoToCanvas(repo.slug);
+                  else if (!isSharedReadOnly) void addRepoToCanvas(repo.slug);
                 }}
                 ariaLabel={actionLabel}
                 triggerTitle={isLinked ? 'Click to inspect linked components' : 'Drag onto canvas or click to add'}
@@ -296,7 +301,7 @@ export function RepoLibrarySidebar() {
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            disabled={invalidCount === 0}
+            disabled={invalidCount === 0 || isSharedReadOnly}
             onClick={removeInvalidCanvasRepos}
             title="Remove errored or empty repositories from canvas"
             className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-warning hover:border-warning/60 transition-colors disabled:opacity-40"
@@ -334,7 +339,7 @@ export function RepoLibrarySidebar() {
           ) : (
             <button
               type="button"
-              disabled={workspaceRepos.length === 0}
+              disabled={workspaceRepos.length === 0 || isSharedReadOnly}
               onClick={() => setConfirmClearAll(true)}
               title="Clear all repository nodes from canvas"
               className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
@@ -349,8 +354,9 @@ export function RepoLibrarySidebar() {
 
         <button
           type="button"
+          disabled={isSharedReadOnly}
           onClick={openImportSheetModal}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">
             table_view
@@ -360,7 +366,7 @@ export function RepoLibrarySidebar() {
 
         <button
           type="button"
-          disabled={importing}
+          disabled={importing || isSharedReadOnly}
           onClick={() => void handleImportQuery()}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
         >

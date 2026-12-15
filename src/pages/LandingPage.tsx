@@ -241,7 +241,6 @@ export function LandingPage() {
     openGitHubModal,
     openImportSheetModal,
     hydrateGitHubSession,
-    restoreFromShareHashOrStorage,
   } = useStitchStore(
     useShallow((s) => ({
       landingRepos: s.landingRepos,
@@ -253,7 +252,6 @@ export function LandingPage() {
       openGitHubModal: s.openGitHubModal,
       openImportSheetModal: s.openImportSheetModal,
       hydrateGitHubSession: s.hydrateGitHubSession,
-      restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
     }))
   );
 
@@ -265,11 +263,9 @@ export function LandingPage() {
   useEffect(() => {
     void hydrateGitHubSession();
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#s=')) {
-      void restoreFromShareHashOrStorage().then((restored) => {
-        if (restored) navigate('/workspace');
-      });
+      navigate(`/workspace${window.location.search}${window.location.hash}`, { replace: true });
     }
-  }, [hydrateGitHubSession, restoreFromShareHashOrStorage, navigate]);
+  }, [hydrateGitHubSession, navigate]);
 
   const resolveFinalRepos = () => {
     let finalRepos = [...landingRepos];
