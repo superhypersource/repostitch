@@ -20,7 +20,7 @@ Everything here is meant to be inspected, forked, and extended.
 3. **Accessible by default.**
    Focus-visible rings, ARIA roles, `aria-pressed`/`aria-selected`, keyboard-operable chips, a focus-trapping dialog, and `prefers-reduced-motion` support ship in the primitives.
 4. **Composable, not prescriptive.**
-   Small primitives (`Button`, `Card`, `Chip`, `Input`, `Badge`, `Dialog`) combine into any layout.
+   Small primitives (`Button`, `Card`, `Chip`, `Input`, `Badge`, `Dialog`, `Icon`) combine into any layout.
 5. **Transparent API.**
    Props are typed and commented; variants are enumerations, not stringly-typed config.
 
@@ -85,6 +85,7 @@ design-tokens.json
 | `Chip` | `components/Chip.tsx` | repo, filter, action (removable, keyboard-operable) |
 | `Input` / `InputBar` / `BareInput` | `components/Input.tsx` | labeled, hint, error, icons |
 | `Dialog` / `DialogSection` | `components/Dialog.tsx` | focus trap, Escape, scroll lock |
+| `Icon` | `components/Icon.tsx` | 24×24 stroke-based inline SVGs (`strokeWidth` 1.7), `aria-hidden="true"` by default, optional `label` (`role="img"`) |
 | `Container` / `Section` / `SectionHeader` | `components/Layout.tsx` | layout rhythm |
 | `Display` / `Headline` / `Title` / `Body` / `Mono` | `components/Layout.tsx` | semantic typography |
 
@@ -124,7 +125,7 @@ import { Button, Card, CardHeader, CardTitle, Badge } from '../design-system';
 - Routes are code-split: the landing page does not download the workspace bundle
   (`@xyflow/react` + `@webcontainer/api`).
 - Initial JS is ~537 kB minified (~158 kB gzip) after vendor splitting; the workspace chunk loads on demand.
-- Fonts are loaded from Google Fonts with `display=swap`.
+- Fonts (`Inter` 400–700 and `JetBrains Mono` 400–600) are loaded from Google Fonts with `display=swap`; icons ship as local inline SVGs with zero external icon font stylesheets.
 
 ## Extending the system
 

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Icon } from '../../design-system';
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENROUTER_MODEL,
@@ -82,9 +83,7 @@ export function GeminiKeyModal() {
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-              <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                neurology
-              </span>
+              <Icon name="neurology" className="w-[18px] h-[18px] text-primary" />
             </span>
             <div>
               <h1 id="ai-provider-key-title" className="font-headline text-title-md text-on-background">
@@ -102,9 +101,7 @@ export function GeminiKeyModal() {
             aria-label="Close AI Provider modal"
             className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </header>
 
@@ -205,9 +202,7 @@ export function GeminiKeyModal() {
                     aria-label={showKey ? 'Hide API key' : 'Show API key'}
                     className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                   >
-                    <span className="material-symbols-outlined text-[17px]">
-                      {showKey ? 'visibility_off' : 'visibility'}
-                    </span>
+                    <Icon name={showKey ? 'visibility_off' : 'visibility'} className="w-[17px] h-[17px]" />
                   </button>
                 </div>
                 <p className="text-body-md text-on-surface-muted">
@@ -238,9 +233,7 @@ export function GeminiKeyModal() {
                   aria-label={showKey ? 'Hide API key' : 'Show API key'}
                   className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                 >
-                  <span className="material-symbols-outlined text-[17px]">
-                    {showKey ? 'visibility_off' : 'visibility'}
-                  </span>
+                  <Icon name={showKey ? 'visibility_off' : 'visibility'} className="w-[17px] h-[17px]" />
                 </button>
               </div>
               <p className="text-body-md text-on-surface-muted">

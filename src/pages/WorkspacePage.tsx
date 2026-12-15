@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { Icon } from '../design-system';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
@@ -280,9 +281,7 @@ export function WorkspacePage() {
               title="Define Product Goal, Screens & Model Brief"
               className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                tune
-              </span>
+              <Icon name="tune" className="w-[15px] h-[15px]" />
               <span>Brief</span>
             </button>
 
@@ -292,9 +291,7 @@ export function WorkspacePage() {
               onClick={() => void autoStitch()}
               className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                auto_awesome
-              </span>
+              <Icon name="auto_awesome" className="w-4 h-4" />
               <span>
                 {isSynthesizing || isGeneratingDesign ? (
                   'Designing...'
@@ -313,9 +310,10 @@ export function WorkspacePage() {
                 title="Save stitch to your Dashboard projects"
                 className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
               >
-                <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
-                  {savedNotice ? 'check' : 'bookmark_add'}
-                </span>
+                <Icon
+                  name={savedNotice ? 'check' : 'bookmark_add'}
+                  className="w-[15px] h-[15px] text-secondary"
+                />
                 <span>{savedNotice ? 'Saved' : 'Save'}</span>
               </button>
             )}
@@ -325,9 +323,7 @@ export function WorkspacePage() {
               onClick={openExportModal}
               className="hidden lg:inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
-                ios_share
-              </span>
+              <Icon name="ios_share" className="w-4 h-4 text-on-surface-muted" />
               <span>Share / Export</span>
             </button>
 
@@ -404,9 +400,7 @@ export function WorkspacePage() {
                     onClick={() => runMoreAction(openBriefModal)}
                     className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
                   >
-                    <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                      tune
-                    </span>
+                    <Icon name="tune" className="w-4 h-4 text-secondary shrink-0" />
                     <span>Brief</span>
                   </button>
 
@@ -417,9 +411,10 @@ export function WorkspacePage() {
                       onClick={() => runMoreAction(handleSaveToDashboard)}
                       className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
                     >
-                      <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                        {savedNotice ? 'check' : 'bookmark_add'}
-                      </span>
+                      <Icon
+                        name={savedNotice ? 'check' : 'bookmark_add'}
+                        className="w-4 h-4 text-secondary shrink-0"
+                      />
                       <span>{savedNotice ? 'Saved' : 'Save'}</span>
                     </button>
                   )}
@@ -430,9 +425,7 @@ export function WorkspacePage() {
                     onClick={() => runMoreAction(openExportModal)}
                     className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
                   >
-                    <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
-                      ios_share
-                    </span>
+                    <Icon name="ios_share" className="w-4 h-4 text-on-surface-muted shrink-0" />
                     <span>Share / Export</span>
                   </button>
 

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Icon } from '../../design-system';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -99,9 +100,7 @@ export function ConnectGitHubModal() {
             aria-label="Close Connect GitHub modal"
             className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </header>
 
@@ -149,9 +148,7 @@ export function ConnectGitHubModal() {
                 className="inline-flex items-center gap-1 font-mono text-[11px] text-secondary hover:underline"
               >
                 <span>Create token on GitHub</span>
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  open_in_new
-                </span>
+                <Icon name="open_in_new" className="w-[13px] h-[13px]" />
               </a>
             </div>
             <div className="relative flex items-center">
@@ -169,9 +166,7 @@ export function ConnectGitHubModal() {
                 aria-label={showToken ? 'Hide token' : 'Show token'}
                 className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
               >
-                <span className="material-symbols-outlined text-[17px]">
-                  {showToken ? 'visibility_off' : 'visibility'}
-                </span>
+                <Icon name={showToken ? 'visibility_off' : 'visibility'} className="w-[17px] h-[17px]" />
               </button>
             </div>
             <p className="text-body-md text-on-surface-muted">

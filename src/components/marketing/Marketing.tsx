@@ -134,7 +134,7 @@ export function FaqAccordion({ items }: { items: FaqItem[] }) {
           <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer list-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md">
             <span className="font-label text-label-lg text-on-surface">{item.question}</span>
             <span className="shrink-0 text-on-surface-muted group-open:rotate-45 transition-transform" aria-hidden="true">
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <path d="M12 5v14M5 12h14" strokeLinecap="round" />
               </svg>
             </span>
