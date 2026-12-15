@@ -87,7 +87,7 @@ export function SiteHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-outline bg-surface/85 backdrop-blur-md">
+    <header className="sticky top-0 z-sticky border-b border-outline bg-surface/85 backdrop-blur-md">
       <Container className="h-16 flex items-center justify-between gap-gutter-md">
         <Link
           to="/"

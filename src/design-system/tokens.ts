@@ -161,6 +161,7 @@ export const container = {
 // Z-index tokens
 export const zIndex = {
   sticky: { value: 30, type: 'number' as const, description: 'Sticky header' },
+  dropdown: { value: 40, type: 'number' as const, description: 'Dropdown menus and popovers' },
   modal: { value: 50, type: 'number' as const, description: 'Modal overlay' },
   tooltip: { value: 60, type: 'number' as const, description: 'Tooltip' },
   toast: { value: 70, type: 'number' as const, description: 'Toast notifications' },

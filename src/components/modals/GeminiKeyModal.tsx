@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Portal } from '../../design-system';
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENROUTER_MODEL,
@@ -67,12 +68,13 @@ export function GeminiKeyModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeGeminiModal();
-      }}
-    >
+    <Portal>
+      <div
+        className="fixed inset-0 z-modal bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeGeminiModal();
+        }}
+      >
       <section
         role="dialog"
         aria-modal="true"
@@ -293,6 +295,7 @@ export function GeminiKeyModal() {
           </div>
         </form>
       </section>
-    </div>
+      </div>
+    </Portal>
   );
 }

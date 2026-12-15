@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
+import { Popover } from '../design-system';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
 import { LivePreviewPane } from '../components/workspace/LivePreviewPane';
@@ -24,7 +25,6 @@ export function WorkspacePage() {
   const { projects, addProject, updateProject } = useOrgStore();
   const [savedNotice, setSavedNotice] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreMenuListRef = useRef<HTMLDivElement>(null);
 
@@ -109,20 +109,6 @@ export function WorkspacePage() {
   useEffect(() => {
     if (!moreMenuOpen) return;
 
-    const handlePointerDown = (event: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
-        setMoreMenuOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setMoreMenuOpen(false);
-        moreButtonRef.current?.focus();
-      }
-    };
-
     const mediaQuery = window.matchMedia('(min-width: 1024px)');
     const handleMediaChange = (event: MediaQueryListEvent) => {
       if (event.matches) {
@@ -130,16 +116,12 @@ export function WorkspacePage() {
       }
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
     mediaQuery.addEventListener('change', handleMediaChange);
 
     const firstItem = moreMenuListRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]');
     firstItem?.focus();
 
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
       mediaQuery.removeEventListener('change', handleMediaChange);
     };
   }, [moreMenuOpen]);
@@ -209,7 +191,7 @@ export function WorkspacePage() {
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
       {/* Top Toolbar (two-row on mobile/tablet, 48px single-row on desktop >= 1024px) */}
-      <header className="shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 py-2.5 lg:px-gutter-md lg:py-0 lg:h-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-gutter-md z-30">
+      <header className="shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 py-2.5 lg:px-gutter-md lg:py-0 lg:h-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-gutter-md z-sticky">
         {/* Row 1 on mobile/tablet; flattened into header flex row on lg+ */}
         <div className="flex items-center justify-between gap-2 min-w-0 lg:contents">
           {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
@@ -350,7 +332,7 @@ export function WorkspacePage() {
             </button>
 
             {/* Mobile/Tablet Overflow Menu */}
-            <div className="relative lg:hidden" ref={moreMenuRef}>
+            <div className="relative lg:hidden">
               <button
                 ref={moreButtonRef}
                 type="button"
@@ -369,15 +351,19 @@ export function WorkspacePage() {
                 </svg>
               </button>
 
-              {moreMenuOpen && (
-                <div
-                  id="workspace-more-menu"
-                  ref={moreMenuListRef}
-                  role="menu"
-                  aria-label="Workspace actions"
-                  onKeyDown={handleMoreMenuKeyDown}
-                  className="absolute right-0 mt-2 w-60 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-1.5 z-50 flex flex-col gap-0.5"
-                >
+              <Popover
+                open={moreMenuOpen}
+                onClose={() => setMoreMenuOpen(false)}
+                anchorRef={moreButtonRef}
+                placement="bottom-end"
+                offset={8}
+                id="workspace-more-menu"
+                panelRef={moreMenuListRef}
+                role="menu"
+                ariaLabel="Workspace actions"
+                onKeyDown={handleMoreMenuKeyDown}
+                className="w-60 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-1.5 flex flex-col gap-0.5"
+              >
                   <button
                     type="button"
                     role="menuitem"
@@ -457,8 +443,7 @@ export function WorkspacePage() {
                       {githubUser ? `GitHub (@${githubUser.login})` : 'Connect GitHub'}
                     </span>
                   </button>
-                </div>
-              )}
+              </Popover>
             </div>
           </div>
         </div>
