@@ -238,7 +238,6 @@ describe('billing usage and plan-aware invoices', () => {
           billingCycle: 'monthly',
         },
         members: baseline.members,
-        apiKeys: baseline.apiKeys,
         projects: baseline.projects,
         audit: baseline.audit,
       },
