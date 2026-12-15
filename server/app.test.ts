@@ -1779,3 +1779,290 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(badEnvDb.flushIntervalMs).toBe(60_000);
   });
 });
+
+describe('API key prefix index and bounded LRU cache', () => {
+  it('authenticates the seeded demo key and legacy records without lookupPrefix while omitting internal fields from API responses', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+
+    const seededKey = db.data.apiKeys.find((k: { id: string }) => k.id === 'key_1');
+    expect(seededKey.prefix).toBe('rsk_live_7f2a');
+    expect(seededKey.lookupPrefix).toBe('rsk_live_demo_');
+
+    const demoRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
+      },
+      db
+    );
+    expect(demoRes.status).toBe(200);
+
+    // Simulate a legacy key record persisted before lookupPrefix existed
+    const legacyToken = `rsk_live_legacy_${crypto.randomBytes(12).toString('hex')}`;
+    const legacyHash = await hashPasswordScrypt(legacyToken);
+    db.data.apiKeys.push({
+      id: 'key_legacy_1',
+      name: 'Legacy Pre-Index Key',
+      prefix: `${legacyToken.slice(0, 14)}…`,
+      tokenHash: legacyHash,
+      scopes: ['projects:read'],
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+      revoked: false,
+    });
+
+    const legacyRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${legacyToken}` },
+      },
+      db
+    );
+    expect(legacyRes.status).toBe(200);
+
+    // Sign in as owner to create a new key and list all keys
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token: sessionToken } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${sessionToken}` };
+
+    const createRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/api-keys',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Indexed CI Key', scopes: ['projects:read'] }),
+      },
+      db
+    );
+    expect(createRes.status).toBe(201);
+    const { data: createdKey, token: createdRawToken } = JSON.parse(createRes.body as string);
+    expect(createdKey).not.toHaveProperty('tokenHash');
+    expect(createdKey).not.toHaveProperty('lookupPrefix');
+    expect(createdKey.prefix).toBe(`${createdRawToken.slice(0, 14)}…`);
+
+    const storedCreated = db.data.apiKeys.find((k: { id: string }) => k.id === createdKey.id);
+    expect(storedCreated.lookupPrefix).toBe(createdRawToken.slice(0, 14));
+
+    const listRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/api-keys',
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(listRes.status).toBe(200);
+    const listedKeys = JSON.parse(listRes.body as string).data as Array<Record<string, unknown>>;
+    expect(listedKeys.length).toBeGreaterThanOrEqual(3);
+    for (const item of listedKeys) {
+      expect(item).not.toHaveProperty('tokenHash');
+      expect(item).not.toHaveProperty('lookupPrefix');
+    }
+  });
+
+  it('invokes verifyPasswordScrypt at most once on cache-miss valid keys and zero times on unknown-prefix invalid keys or after revocation', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token: sessionToken } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${sessionToken}` };
+
+    const issuedKeys: Array<{ id: string; rawToken: string }> = [];
+    for (let i = 0; i < 19; i += 1) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/api-keys',
+          headers: authHeaders,
+          body: JSON.stringify({ name: `Worker Key ${i}`, scopes: ['projects:read'] }),
+        },
+        db
+      );
+      expect(res.status).toBe(201);
+      const parsed = JSON.parse(res.body as string);
+      issuedKeys.push({ id: parsed.data.id, rawToken: parsed.token });
+    }
+    expect(db.data.apiKeys).toHaveLength(20);
+
+    const verifySpy = vi.fn(verifyPasswordScrypt);
+
+    // Unknown-prefix invalid rsk_* token must perform 0 scrypt calls
+    const invalidToken = `rsk_live_zzzz_${crypto.randomBytes(12).toString('hex')}`;
+    const invalidRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${invalidToken}` },
+      },
+      db,
+      { verifyPasswordScrypt: verifySpy }
+    );
+    expect(invalidRes.status).toBe(401);
+    expect(verifySpy).toHaveBeenCalledTimes(0);
+
+    // Cache-miss valid key must invoke verifyPasswordScrypt exactly once across 20 active keys
+    const target = issuedKeys[10];
+    const firstValidRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${target.rawToken}` },
+      },
+      db,
+      { verifyPasswordScrypt: verifySpy }
+    );
+    expect(firstValidRes.status).toBe(200);
+    expect(verifySpy).toHaveBeenCalledTimes(1);
+
+    // Cache-hit valid key must invoke verifyPasswordScrypt 0 additional times
+    verifySpy.mockClear();
+    const secondValidRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${target.rawToken}` },
+      },
+      db,
+      { verifyPasswordScrypt: verifySpy }
+    );
+    expect(secondValidRes.status).toBe(200);
+    expect(verifySpy).toHaveBeenCalledTimes(0);
+
+    // Revoking the key must immediately return 401 with 0 scrypt calls (no fallback scan)
+    const revokeRes = await dispatchApiRequest(
+      {
+        method: 'DELETE',
+        url: `/api/v1/api-keys/${target.id}`,
+        headers: authHeaders,
+      },
+      db
+    );
+    expect(revokeRes.status).toBe(200);
+
+    verifySpy.mockClear();
+    const afterRevokeRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${target.rawToken}` },
+      },
+      db,
+      { verifyPasswordScrypt: verifySpy }
+    );
+    expect(afterRevokeRes.status).toBe(401);
+    expect(verifySpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('evicts only the least recently used entry at 512 capacity across 600 unique valid keys', async () => {
+    const db = new RepoStitchDb({ inMemory: true, demoMode: false });
+    const tokens: string[] = [];
+
+    for (let i = 0; i < 600; i += 1) {
+      const hexPrefix = i.toString(16).padStart(5, '0');
+      const rawToken = `rsk_live_${hexPrefix}_${'a'.repeat(24)}`;
+      tokens.push(rawToken);
+      db.data.apiKeys.push({
+        id: `key_lru_${i}`,
+        name: `LRU Key ${i}`,
+        prefix: `${rawToken.slice(0, 14)}…`,
+        lookupPrefix: rawToken.slice(0, 14),
+        tokenHash: `mock:${rawToken}`,
+        scopes: ['projects:read'],
+        createdAt: new Date().toISOString(),
+        lastUsedAt: null,
+        revoked: false,
+      });
+    }
+
+    const fastVerify = vi.fn(async (token: string, storedHash: string) => storedHash === `mock:${token}`);
+
+    // Fill cache to capacity (512 entries: keys 0..511)
+    for (let i = 0; i < 512; i += 1) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: `Bearer ${tokens[i]}` },
+        },
+        db,
+        { verifyPasswordScrypt: fastVerify }
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(fastVerify).toHaveBeenCalledTimes(512);
+
+    // Refresh key 0 via a cache hit so it becomes most recently used
+    fastVerify.mockClear();
+    const refreshRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${tokens[0]}` },
+      },
+      db,
+      { verifyPasswordScrypt: fastVerify }
+    );
+    expect(refreshRes.status).toBe(200);
+    expect(fastVerify).toHaveBeenCalledTimes(0);
+
+    // Insert 88 more unique keys (512..599), evicting keys 1..88 while keeping key 0 and keys 89..599
+    for (let i = 512; i < 600; i += 1) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: `Bearer ${tokens[i]}` },
+        },
+        db,
+        { verifyPasswordScrypt: fastVerify }
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(fastVerify).toHaveBeenCalledTimes(88);
+
+    // All 512 most recently used entries (key 0 + keys 89..599) must remain cached (0 verifier calls)
+    fastVerify.mockClear();
+    const retainedIndices = [0, ...Array.from({ length: 511 }, (_, idx) => 89 + idx)];
+    for (const idx of retainedIndices) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'GET',
+          url: '/api/v1/projects',
+          headers: { Authorization: `Bearer ${tokens[idx]}` },
+        },
+        db,
+        { verifyPasswordScrypt: fastVerify }
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(fastVerify).toHaveBeenCalledTimes(0);
+
+    // Evicted key 1 must miss the cache and invoke the verifier once
+    const evictedRes = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${tokens[1]}` },
+      },
+      db,
+      { verifyPasswordScrypt: fastVerify }
+    );
+    expect(evictedRes.status).toBe(200);
+    expect(fastVerify).toHaveBeenCalledTimes(1);
+  });
+});
