@@ -83,7 +83,9 @@ design-tokens.json
 | `Card` + slots | `components/Card.tsx` | elevated, interactive, action, preview, minimal |
 | `Badge` / `StatusDot` | `components/Badge.tsx` | numeric, dot, soft, outline |
 | `Chip` | `components/Chip.tsx` | repo, filter, action (removable, keyboard-operable) |
-| `Input` / `InputBar` / `BareInput` | `components/Input.tsx` | labeled, hint, error, icons |
+| `Input` / `InputBar` / `BareInput` | `components/Input.tsx` | labeled, hint, error, icons, merged `aria-describedby` |
+| `FormField` / `FieldError` | `components/FormField.tsx`, `components/FieldError.tsx` | label association, hint, stable `role="alert"` error region |
+| `Select` / `Textarea` / `Checkbox` | `components/Select.tsx`, `components/Textarea.tsx`, `components/Checkbox.tsx` | WCAG 2.2 Level A labeled controls with `aria-invalid` + `aria-describedby` |
 | `Dialog` / `DialogSection` | `components/Dialog.tsx` | focus trap, Escape, scroll lock |
 | `Container` / `Section` / `SectionHeader` | `components/Layout.tsx` | layout rhythm |
 | `Display` / `Headline` / `Title` / `Body` / `Mono` | `components/Layout.tsx` | semantic typography |

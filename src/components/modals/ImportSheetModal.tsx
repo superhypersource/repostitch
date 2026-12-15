@@ -304,8 +304,14 @@ export function ImportSheetModal() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && sheetUrl.trim()) void handleFetchGoogleSheet();
                   }}
+                  aria-invalid={errorMsg ? true : undefined}
+                  aria-describedby={errorMsg ? 'import-sheet-error google-sheet-url-hint' : 'google-sheet-url-hint'}
                   placeholder="https://docs.google.com/spreadsheets/d/1BxiMVs0.../edit"
-                  className="flex-1 min-w-0 px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-secondary focus:ring-1 focus:ring-secondary focus:outline-none"
+                  className={`flex-1 min-w-0 px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border font-mono text-mono-sm focus:ring-1 focus:outline-none ${
+                    errorMsg
+                      ? 'border-error focus:border-error focus:ring-error'
+                      : 'border-outline-strong focus:border-secondary focus:ring-secondary'
+                  }`}
                 />
                 <button
                   type="button"
@@ -316,7 +322,7 @@ export function ImportSheetModal() {
                   {loading ? 'Fetching CSV...' : 'Extract Repos'}
                 </button>
               </div>
-              <p className="font-mono text-mono-sm text-on-surface-muted">
+              <p id="google-sheet-url-hint" className="font-mono text-mono-sm text-on-surface-muted">
                 Requires Share → <span className="text-on-surface">&quot;Anyone with the link can view&quot;</span>. Private sheets? Export <code className="text-secondary">File → Download → .csv</code> and use the Upload CSV tab.
               </p>
             </div>
@@ -337,6 +343,8 @@ export function ImportSheetModal() {
               <input
                 type="file"
                 accept=".csv,.txt,.tsv,.md"
+                aria-invalid={errorMsg ? true : undefined}
+                aria-describedby={errorMsg ? 'import-sheet-error' : undefined}
                 onChange={(e) => void handleFileUpload(e)}
                 className="sr-only"
               />
@@ -366,8 +374,14 @@ export function ImportSheetModal() {
                 rows={4}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
+                aria-invalid={errorMsg ? true : undefined}
+                aria-describedby={errorMsg ? 'import-sheet-error' : undefined}
                 placeholder="Paste messy lines containing github.com/owner/repo URLs, owner/repo slugs, or public website / OpenAPI spec URLs..."
-                className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className={`w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border font-mono text-mono-sm focus:ring-1 focus:outline-none ${
+                  errorMsg
+                    ? 'border-error focus:border-error focus:ring-error'
+                    : 'border-outline-strong focus:border-primary focus:ring-primary'
+                }`}
               />
               <div className="flex justify-end">
                 <button
@@ -384,6 +398,7 @@ export function ImportSheetModal() {
 
           {errorMsg && (
             <div
+              id="import-sheet-error"
               role="alert"
               className="px-3 py-2.5 rounded bg-surface border border-warning/50 font-mono text-mono-sm text-warning"
             >

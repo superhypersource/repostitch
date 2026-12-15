@@ -160,8 +160,14 @@ export function ConnectGitHubModal() {
                 type={showToken ? 'text' : 'password'}
                 value={tokenInput}
                 onChange={(e) => setTokenInput(e.target.value)}
+                aria-invalid={errorMsg ? true : undefined}
+                aria-describedby={errorMsg ? 'github-pat-error github-pat-hint' : 'github-pat-hint'}
                 placeholder="ghp_... or github_pat_..."
-                className="w-full pl-3 pr-10 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className={`w-full pl-3 pr-10 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border font-mono text-mono-sm focus:outline-none focus:ring-1 ${
+                  errorMsg
+                    ? 'border-error focus:border-error focus:ring-error'
+                    : 'border-outline-strong focus:border-primary focus:ring-primary'
+                }`}
               />
               <button
                 type="button"
@@ -174,7 +180,7 @@ export function ConnectGitHubModal() {
                 </span>
               </button>
             </div>
-            <p className="text-body-md text-on-surface-muted">
+            <p id="github-pat-hint" className="text-body-md text-on-surface-muted">
               Stored locally in your browser (<code className="font-mono text-mono-sm text-secondary">localStorage</code>) and sent only to{' '}
               <code className="font-mono text-mono-sm text-on-surface">api.github.com</code>. Use{' '}
               <span className="font-mono text-mono-sm text-on-surface">repo</span> scope to inspect private repositories.
@@ -186,6 +192,7 @@ export function ConnectGitHubModal() {
 
           {errorMsg && (
             <div
+              id="github-pat-error"
               role="alert"
               className="px-3 py-2 rounded bg-surface border border-error/50 font-mono text-mono-sm text-error"
             >

@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Button } from './Button';
 import { CardDescription, CardTitle } from './Card';
+import { Checkbox } from './Checkbox';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
+import { FieldError } from './FieldError';
+import { FormField } from './FormField';
+import { Input } from './Input';
+import { Select } from './Select';
+import { Textarea } from './Textarea';
+import { mergeDescribedBy } from '../formContract';
 
 describe('Design system primitives', () => {
   describe('Button', () => {
@@ -134,6 +141,77 @@ describe('Design system primitives', () => {
 
       expect(repoHtml).not.toContain('aria-pressed');
       expect(actionHtml).not.toContain('aria-pressed');
+    });
+  });
+
+  describe('Form primitives & validation contract', () => {
+    it('mergeDescribedBy preserves caller tokens and deduplicates IDs', () => {
+      expect(mergeDescribedBy('caller-a caller-b', 'field-error', 'caller-a', undefined, 'field-hint')).toBe(
+        'caller-a caller-b field-error field-hint'
+      );
+      expect(mergeDescribedBy(undefined, false, null, '   ')).toBeUndefined();
+    });
+
+    it('Input merges caller aria-describedby with errorId and hintId and renders role="alert"', () => {
+      const html = renderToStaticMarkup(
+        <Input
+          id="work-email"
+          label="Work email"
+          hint="Use your company domain."
+          error="Enter a valid work email address."
+          aria-describedby="external-help"
+        />
+      );
+
+      expect(html).toContain('for="work-email"');
+      expect(html).toContain('aria-invalid="true"');
+      expect(html).toContain('aria-describedby="external-help work-email-error work-email-hint"');
+      expect(html).toContain('id="work-email-error"');
+      expect(html).toContain('id="work-email-hint"');
+      expect(html).toContain('role="alert"');
+    });
+
+    it('Select, Textarea, Checkbox, FormField, and FieldError wire labels, aria-invalid, and aria-describedby', () => {
+      const selectHtml = renderToStaticMarkup(
+        <Select id="env" label="Environment" error="Required" aria-describedby="env-note">
+          <option value="prod">Production</option>
+        </Select>
+      );
+      expect(selectHtml).toContain('for="env"');
+      expect(selectHtml).toContain('aria-invalid="true"');
+      expect(selectHtml).toContain('aria-describedby="env-note env-error"');
+      expect(selectHtml).toContain('role="alert"');
+
+      const textareaHtml = renderToStaticMarkup(
+        <Textarea id="msg" label="Message" hint="Max 500 chars" error="Message is required" />
+      );
+      expect(textareaHtml).toContain('for="msg"');
+      expect(textareaHtml).toContain('aria-invalid="true"');
+      expect(textareaHtml).toContain('aria-describedby="msg-error msg-hint"');
+
+      const checkboxHtml = renderToStaticMarkup(
+        <Checkbox id="terms" label="Accept terms" error="Please accept terms." />
+      );
+      expect(checkboxHtml).toContain('for="terms"');
+      expect(checkboxHtml).toContain('type="checkbox"');
+      expect(checkboxHtml).toContain('aria-invalid="true"');
+      expect(checkboxHtml).toContain('aria-describedby="terms-error"');
+      expect(checkboxHtml).toContain('role="alert"');
+
+      const formFieldHtml = renderToStaticMarkup(
+        <FormField htmlFor="custom-ctl" label="Custom" hint="Hint text" hintId="custom-hint">
+          <input id="custom-ctl" aria-describedby="custom-hint" />
+        </FormField>
+      );
+      expect(formFieldHtml).toContain('for="custom-ctl"');
+      expect(formFieldHtml).toContain('id="custom-hint"');
+
+      const fieldErrorHtml = renderToStaticMarkup(
+        <FieldError id="standalone-err" message="Invalid value" />
+      );
+      expect(fieldErrorHtml).toContain('id="standalone-err"');
+      expect(fieldErrorHtml).toContain('role="alert"');
+      expect(fieldErrorHtml).toContain('Invalid value');
     });
   });
 });

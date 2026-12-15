@@ -2,9 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { PageHero } from '../components/marketing/Marketing';
-import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
+import { Badge, Body, Button, Card, Container, Input, Mono, Select, Textarea, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { submitContactToBackend } from '../services/apiClient';
+
+interface ContactFieldErrors {
+  name?: string;
+  email?: string;
+  message?: string;
+}
 
 const INTENT_LABELS: Record<string, string> = {
   enterprise: 'Enterprise sales',
@@ -24,21 +30,38 @@ export function ContactPage() {
   const [company, setCompany] = useState('');
   const [teamSize, setTeamSize] = useState('1-10');
   const [message, setMessage] = useState(role ? `I'd like to apply for the ${role} role.` : '');
-  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<ContactFieldErrors>({});
   const [sent, setSent] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const clearFieldError = (field: keyof ContactFieldErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !message.trim()) {
-      setError('Please fill in your name, email and a short message.');
+    const nextErrors: ContactFieldErrors = {};
+    if (!name.trim()) {
+      nextErrors.name = 'Please enter your full name.';
+    }
+    if (!email.trim()) {
+      nextErrors.email = 'Please enter your work email.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      nextErrors.email = 'Enter a valid email address.';
+    }
+    if (!message.trim()) {
+      nextErrors.message = 'Please add a short message describing how we can help.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Enter a valid email address.');
-      return;
-    }
-    setError(null);
+    setFieldErrors({});
     setSubmitting(true);
     try {
       const remote = await submitContactToBackend({
@@ -89,33 +112,50 @@ export function ContactPage() {
             ) : (
               <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input label="Full name" placeholder="Ada Lovelace" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-                  <Input label="Work email" type="email" placeholder="ada@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-                  <Input label="Company" placeholder="Acme Labs" value={company} onChange={(e) => setCompany(e.target.value)} />
-                  <label className="flex flex-col gap-1.5">
-                    <span className="font-label text-label-md text-on-surface-muted">Team size</span>
-                    <select
-                      value={teamSize}
-                      onChange={(e) => setTeamSize(e.target.value)}
-                      className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30"
-                    >
-                      {['1-10', '11-50', '51-200', '201-1000', '1000+'].map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <label className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-on-surface-muted">How can we help?</span>
-                  <textarea
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    rows={6}
-                    placeholder="Tell us about your stack, timeline, and what you want to ship…"
-                    className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30 placeholder-on-surface-muted resize-y"
+                  <Input
+                    label="Full name"
+                    placeholder="Ada Lovelace"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      clearFieldError('name');
+                    }}
+                    error={fieldErrors.name}
+                    autoFocus
                   />
-                </label>
-                {error && <p className="font-label text-label-md text-error">{error}</p>}
+                  <Input
+                    label="Work email"
+                    type="email"
+                    placeholder="ada@company.com"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      clearFieldError('email');
+                    }}
+                    error={fieldErrors.email}
+                  />
+                  <Input label="Company" placeholder="Acme Labs" value={company} onChange={(e) => setCompany(e.target.value)} />
+                  <Select
+                    label="Team size"
+                    value={teamSize}
+                    onChange={(e) => setTeamSize(e.target.value)}
+                  >
+                    {['1-10', '11-50', '51-200', '201-1000', '1000+'].map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </Select>
+                </div>
+                <Textarea
+                  label="How can we help?"
+                  value={message}
+                  onChange={(e) => {
+                    setMessage(e.target.value);
+                    clearFieldError('message');
+                  }}
+                  rows={6}
+                  placeholder="Tell us about your stack, timeline, and what you want to ship…"
+                  error={fieldErrors.message}
+                />
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="submit" variant="primary" size="md" disabled={submitting} startIcon={<Icon name="mail" className="w-4 h-4" />}>
                     {submitting ? 'Sending…' : 'Send message'}
