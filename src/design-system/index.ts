@@ -76,7 +76,14 @@ export {
 // Chip
 export { Chip, type ChipProps, type ChipVariant } from './components/Chip';
 
-// Input
+// Form primitives & validation contract
+export {
+  mergeDescribedBy,
+  resolveFieldIds,
+  type FieldIds,
+} from './formContract';
+export { FieldError, type FieldErrorProps } from './components/FieldError';
+export { FormField, type FormFieldProps } from './components/FormField';
 export {
   Input,
   InputBar,
@@ -85,6 +92,9 @@ export {
   type InputBarProps,
   type BareInputProps,
 } from './components/Input';
+export { Select, type SelectProps } from './components/Select';
+export { Textarea, type TextareaProps } from './components/Textarea';
+export { Checkbox, type CheckboxProps } from './components/Checkbox';
 
 // Dialog
 export {

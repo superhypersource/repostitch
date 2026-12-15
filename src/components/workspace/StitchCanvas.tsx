@@ -246,7 +246,9 @@ export function StitchCanvasInner() {
       {showAddPopover && (
         <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <span className="font-label text-label-md text-on-surface">Link GitHub Repository</span>
+            <label htmlFor="stitch-canvas-add-repo" className="font-label text-label-md text-on-surface">
+              Link GitHub Repository
+            </label>
             <button
               type="button"
               aria-label="Close add repo popover"
@@ -258,6 +260,7 @@ export function StitchCanvasInner() {
           </div>
           <div className="flex items-center gap-1.5">
             <input
+              id="stitch-canvas-add-repo"
               type="text"
               autoFocus
               value={repoInput}

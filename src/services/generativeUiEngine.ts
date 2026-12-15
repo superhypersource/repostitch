@@ -410,7 +410,7 @@ export function buildLocalStitchHtml(params: {
           <h1 style="margin:0;">${safeHero}</h1>
           <p style="margin:0;max-width:560px;">${safeSubHero}</p>
           <form id="waitlist-form" class="waitlist-form" style="justify-content:flex-start;">
-            <input id="waitlist-email" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:230px" />
+            <input id="waitlist-email" class="input mono" type="email" required aria-label="Work email for waitlist" placeholder="engineer@company.dev" style="width:230px" />
             <button type="submit" class="btn btn-primary">
               <span id="waitlist-cta">${escapeHtml(blueprint.landing.primaryCta)}</span>
             </button>
@@ -493,7 +493,7 @@ export function buildLocalStitchHtml(params: {
       <section id="capabilities-section">
         <div class="section-head">
           <h2>Synthesized Multi-Stack Capabilities</h2>
-          <input id="landing-cap-filter" class="input mono" type="search" placeholder="Filter capabilities..." style="width:210px;padding:6px 10px;" />
+          <input id="landing-cap-filter" class="input mono" type="search" aria-label="Filter capabilities" placeholder="Filter capabilities..." style="width:210px;padding:6px 10px;" />
         </div>
         <div id="landing-cap-grid" class="grid-2">
           ${blueprint.landing.features
@@ -586,7 +586,7 @@ export function buildLocalStitchHtml(params: {
 
           <!-- Tab 1: Workspace -->
           <div class="mobile-panel hidden" data-mobile-panel="1" style="display:flex;flex-direction:column;gap:8px;">
-            <input id="mobile-mod-search" class="input mono" type="search" placeholder="Search stitched modules..." style="width:100%;" />
+            <input id="mobile-mod-search" class="input mono" type="search" aria-label="Search stitched modules" placeholder="Search stitched modules..." style="width:100%;" />
             <div id="mobile-mod-list" style="display:flex;flex-direction:column;gap:8px;">
               ${repoPayload
                 .map(
@@ -767,7 +767,7 @@ export function buildLocalStitchHtml(params: {
           <span id="workflow-estimate-badge" class="pill mono">5 seats · 125k runs/mo</span>
         </div>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-          <label class="mono" style="font-size:11px;color:var(--muted);">Team Seats:</label>
+          <label for="workflow-seats-range" class="mono" style="font-size:11px;color:var(--muted);">Team Seats:</label>
           <input id="workflow-seats-range" type="range" min="1" max="50" value="5" style="flex:1;min-width:180px;padding:0;" />
         </div>
         <div class="grid-2">
@@ -842,7 +842,7 @@ export function buildLocalStitchHtml(params: {
         <!-- Panel 0: Overview -->
         <div class="dash-panel" data-dash-panel="0" style="display:flex;flex-direction:column;gap:14px;">
           <section class="toolbar-row">
-            <input id="module-search" class="input mono" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
+            <input id="module-search" class="input mono" type="search" aria-label="Filter stitched modules, APIs, or agents" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
             <div style="display:flex;flex-wrap:wrap;gap:5px;">
               ${['All', ...Array.from(new Set(repos.map((r) => r.architectureLayer)))]
                 .map(
@@ -880,7 +880,7 @@ export function buildLocalStitchHtml(params: {
               <div>✓ ${safeProduct} initialized with ${repos.length} polyglot repositories.</div>
             </div>
             <form id="bridge-form" class="bridge-form">
-              <input id="bridge-input" class="input mono" type="text" placeholder="Run a prompt, API probe, or agent command..." />
+              <input id="bridge-input" class="input mono" type="text" aria-label="Run a prompt, API probe, or agent command" placeholder="Run a prompt, API probe, or agent command..." />
               <button type="submit" class="btn btn-secondary">Execute</button>
             </form>
           </section>
@@ -1983,7 +1983,7 @@ function buildLocalFeatureWidget(
       <div>[system] Mounted ${repos.map((r) => escapeHtml(r.slug)).join(', ')}</div>
     </div>
     <form onsubmit="event.preventDefault();var inp=this.querySelector('input');var feed=document.getElementById('rs-console-feed');if(inp&&inp.value.trim()&&feed){var d=document.createElement('div');d.style.color='var(--rs-secondary,#06B6D4)';d.textContent='▶ '+inp.value.trim()+' — executed across ${primarySlug} (200 OK)';feed.appendChild(d);feed.scrollTop=feed.scrollHeight;inp.value='';}" style="display:flex;gap:8px;">
-      <input type="text" placeholder="Run command or prompt ${primarySlug}..." style="flex:1;" />
+      <input type="text" aria-label="Run command or prompt ${primarySlug}" placeholder="Run command or prompt ${primarySlug}..." style="flex:1;" />
       <button type="submit" style="background:var(--rs-primary,#8B5CF6);color:var(--rs-on-primary,#09090B);border-color:var(--rs-primary,#8B5CF6);">Execute</button>
     </form>
   </section>`;

@@ -1238,6 +1238,7 @@ export default function ${exportName}() {
               <div className="flex items-center gap-1.5">
                 <input
                   type="text"
+                  aria-label="Send message to ${comp.name}"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -1262,6 +1263,7 @@ export default function ${exportName}() {
             <div className="space-y-2">
               <input
                 type="search"
+                aria-label="Filter rows"
                 value={tableFilter}
                 onChange={(e) => setTableFilter(e.target.value)}
                 placeholder="Filter rows..."
@@ -1334,6 +1336,7 @@ export default function ${exportName}() {
               <div className="flex items-center gap-2">
                 <Sliders className="w-3.5 h-3.5 text-[#8B5CF6]" />
                 <select
+                  aria-label="Select AI model"
                   value={selectedModel}
                   onChange={(e) => setSelectedModel(e.target.value)}
                   className="px-2 py-1 rounded bg-[#09090B] border border-[#27272A] text-xs font-mono text-zinc-100"
@@ -1516,6 +1519,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
               <input
                 type="email"
+                aria-label="Work email for waitlist"
                 value={waitlistEmail}
                 onChange={(e) => setWaitlistEmail(e.target.value)}
                 placeholder="founder@company.dev"

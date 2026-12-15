@@ -14,13 +14,16 @@ import {
   CardHeader,
   CardSubtitle,
   CardTitle,
+  Checkbox,
   Chip,
   colors,
   Container,
   Dialog,
   DialogSection,
   Display,
+  FieldError,
   fontSize,
+  FormField,
   IconButton,
   Input,
   InputBar,
@@ -29,9 +32,11 @@ import {
   opacity,
   Section,
   SectionHeader,
+  Select,
   shadows,
   spacing,
   StatusDot,
+  Textarea,
   Title,
   zIndex,
 } from '../design-system';
@@ -67,6 +72,16 @@ export function DesignSystemPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [barInput, setBarInput] = useState('');
+  const [demoName, setDemoName] = useState('Ada Lovelace');
+  const [demoEmail, setDemoEmail] = useState('ada@analytical-engine');
+  const [demoTeamSize, setDemoTeamSize] = useState('11-50');
+  const [demoPassword, setDemoPassword] = useState('••••••••••••');
+  const [demoTermsAccepted, setDemoTermsAccepted] = useState(false);
+  const [demoHelpText, setDemoHelpText] = useState(
+    'Need automated monorepo validation across 14 microservices.'
+  );
+  const [demoTargetEnv, setDemoTargetEnv] = useState('prod');
+  const [demoGateEnabled, setDemoGateEnabled] = useState(false);
   const [activeFilters, setActiveFilters] = useState<Record<string, boolean>>({
     'Framer Kinetic': true,
     'Webflow Editorial': false,
@@ -283,6 +298,155 @@ export function DesignSystemPage() {
                 ))}
                 <Chip variant="action">AI Agent Studio</Chip>
               </Panel>
+            </div>
+          </Container>
+        </Section>
+
+        {/* Form Primitives & Validation Contract */}
+        <Section className="pt-0">
+          <Container>
+            <SectionHeader
+              eyebrow="Accessibility & Validation"
+              title="Form Primitives & Validation Contract"
+              description="Accessible inputs, selects, textareas, checkboxes, and field-bound errors shared across apps with WCAG 2.2 Level A aria-invalid and merged aria-describedby wiring."
+            />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md items-start">
+              <Card variant="elevated" padding="lg" className="flex flex-col gap-5">
+                <div>
+                  <Title className="text-headline-md text-on-surface">Create your account</Title>
+                  <Body className="mt-1">Start free. Upgrade only when you ship.</Body>
+                </div>
+                <form className="flex flex-col gap-4" onSubmit={(e) => e.preventDefault()} noValidate>
+                  <Input
+                    label="Full name"
+                    value={demoName}
+                    onChange={(e) => setDemoName(e.target.value)}
+                  />
+                  <Input
+                    label="Work email"
+                    type="email"
+                    value={demoEmail}
+                    onChange={(e) => setDemoEmail(e.target.value)}
+                    error={
+                      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(demoEmail)
+                        ? undefined
+                        : 'Enter a valid work email address.'
+                    }
+                  />
+                  <Select
+                    label="Team size"
+                    value={demoTeamSize}
+                    onChange={(e) => setDemoTeamSize(e.target.value)}
+                  >
+                    {['1-10', '11-50', '51-200', '200+'].map((size) => (
+                      <option key={size} value={size}>{size}</option>
+                    ))}
+                  </Select>
+                  <Input
+                    label="Password"
+                    type="password"
+                    value={demoPassword}
+                    onChange={(e) => setDemoPassword(e.target.value)}
+                    hint="Use 8+ characters. This demo stores a local hash only."
+                  />
+                  <Checkbox
+                    checked={demoTermsAccepted}
+                    onChange={(e) => setDemoTermsAccepted(e.target.checked)}
+                    label="I agree to the Terms and Privacy Policy."
+                    error={
+                      demoTermsAccepted
+                        ? undefined
+                        : 'Please accept the Terms and Privacy Policy to continue.'
+                    }
+                  />
+                  <Button type="submit" variant="primary" size="md" fullWidth>
+                    Create free account
+                  </Button>
+                </form>
+              </Card>
+
+              <Card variant="elevated" padding="lg" className="flex flex-col gap-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <Title className="text-headline-md text-on-surface">Reusable Form Primitives</Title>
+                    <Body className="mt-1">Focus rings, spacing tokens, and unified error contracts.</Body>
+                  </div>
+                  <Badge variant="outline" tone="secondary">WCAG 2.2 A</Badge>
+                </div>
+
+                <div className="flex flex-col gap-4">
+                  <div className="rounded-md bg-surface-muted border border-outline p-4">
+                    <Textarea
+                      label="How can we help?"
+                      rows={3}
+                      value={demoHelpText}
+                      onChange={(e) => setDemoHelpText(e.target.value)}
+                      hint="Supports Markdown. Max 500 characters."
+                      placeholder="Describe your repository structure or CI/CD pipeline..."
+                    />
+                  </div>
+
+                  <div className="rounded-md bg-surface-muted border border-outline p-4">
+                    <Select
+                      label="Target environment"
+                      value={demoTargetEnv}
+                      onChange={(e) => setDemoTargetEnv(e.target.value)}
+                    >
+                      <option value="prod">Production (us-east-1)</option>
+                      <option value="staging">Staging (eu-west-1)</option>
+                      <option value="preview">Preview (ephemeral)</option>
+                    </Select>
+                  </div>
+
+                  <div className="rounded-md bg-surface-muted border border-outline p-4 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Mono className="text-[11px] uppercase tracking-wider text-on-surface-muted">
+                        Deployment gate
+                      </Mono>
+                      <Badge variant="outline" tone={demoGateEnabled ? 'success' : 'error'}>
+                        {demoGateEnabled ? 'STATE: VALID' : 'STATE: ERROR'}
+                      </Badge>
+                    </div>
+                    <Checkbox
+                      checked={demoGateEnabled}
+                      onChange={(e) => setDemoGateEnabled(e.target.checked)}
+                      label="Enable automated schema validation"
+                      error={
+                        demoGateEnabled
+                          ? undefined
+                          : 'Schema validation must be acknowledged for production deploys.'
+                      }
+                    />
+                  </div>
+
+                  <div className="rounded-md bg-surface-muted border border-outline p-4">
+                    <FormField
+                      htmlFor="ds-formfield-demo"
+                      label="FormField + FieldError composition"
+                      labelEnd={<Mono className="text-[11px] text-secondary">ARIA1 + ARIA21</Mono>}
+                      hint="Merges caller aria-describedby IDs with hint and alert error IDs."
+                      hintId="ds-formfield-demo-hint"
+                    >
+                      <InputBar>
+                        <Chip variant="repo" dot="primary">shadcn/ui</Chip>
+                        <BareInput
+                          id="ds-formfield-demo"
+                          aria-describedby="ds-formfield-demo-hint"
+                          placeholder="Add owner/repo…"
+                          value={barInput}
+                          onChange={(e) => setBarInput(e.target.value)}
+                        />
+                      </InputBar>
+                    </FormField>
+                    <div className="mt-2">
+                      <FieldError
+                        id="ds-fielderror-demo"
+                        message="Standalone FieldError renders inside a stable role=&quot;alert&quot; region."
+                      />
+                    </div>
+                  </div>
+                </div>
+              </Card>
             </div>
           </Container>
         </Section>
