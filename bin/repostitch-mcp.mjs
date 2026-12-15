@@ -27,6 +27,19 @@ function readCliConfig() {
 
 export const REPOSTITCH_MCP_TOOLS = [
   {
+    name: 'repostitch_status',
+    description:
+      'Return local RepoStitch MCP server readiness, resolved API URL, and authentication configuration state without making network requests.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
+        token: { type: 'string', description: 'Optional Bearer token override.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'repostitch_whoami',
     description: 'Return the authenticated RepoStitch user or API token identity.',
     inputSchema: {
@@ -130,6 +143,44 @@ function isValidRequestId(value) {
   );
 }
 
+function parseMeshEnvelope(raw) {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  if (typeof raw.traceId !== 'string' || raw.traceId.trim().length === 0) {
+    return undefined;
+  }
+  const hopCount = typeof raw.hopCount === 'number' && Number.isFinite(raw.hopCount) ? raw.hopCount : 0;
+  const maxHops = typeof raw.maxHops === 'number' && Number.isFinite(raw.maxHops) ? raw.maxHops : 12;
+  const depth = typeof raw.depth === 'number' && Number.isFinite(raw.depth) ? raw.depth : 0;
+  const maxDepth = typeof raw.maxDepth === 'number' && Number.isFinite(raw.maxDepth) ? raw.maxDepth : 4;
+  const deadlineMs =
+    typeof raw.deadlineMs === 'number' && Number.isFinite(raw.deadlineMs)
+      ? raw.deadlineMs
+      : undefined;
+  const visitedEdges = Array.isArray(raw.visitedEdges)
+    ? raw.visitedEdges.filter((edge) => typeof edge === 'string')
+    : [];
+
+  return {
+    traceId: raw.traceId,
+    ...(typeof raw.parentSpanId === 'string' ? { parentSpanId: raw.parentSpanId } : {}),
+    hopCount,
+    maxHops,
+    depth,
+    maxDepth,
+    ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+    visitedEdges,
+  };
+}
+
+function combineSignals(...signals) {
+  const active = signals.filter((s) => s !== undefined);
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  return AbortSignal.any(active);
+}
+
 function requestKey(id) {
   return JSON.stringify(id);
 }
@@ -213,19 +264,42 @@ function resolveConnection(args, defaults = {}) {
 }
 
 async function executeRepostitchTool(name, args, hooks = {}) {
-  const { signal, emitProgress, requestFn = apiRequest, extractZipFn = extractZipBuffer, defaults = {} } = hooks;
+  const { signal, emitProgress, requestFn = apiRequest, extractZipFn = extractZipBuffer, defaults = {}, mesh } = hooks;
   const { apiUrl, token, config } = resolveConnection(args, defaults);
 
   throwIfAborted(signal);
+  const remainingTimeoutMs =
+    mesh?.deadlineMs !== undefined ? Math.max(1, mesh.deadlineMs - Date.now()) : undefined;
+  const effectiveTimeoutMs =
+    remainingTimeoutMs !== undefined && typeof defaults.timeoutMs === 'number'
+      ? Math.min(defaults.timeoutMs, remainingTimeoutMs)
+      : (remainingTimeoutMs ?? defaults.timeoutMs);
+
   const reqOpts = (extra = {}) => ({
     ...extra,
     signal,
     fetchImpl: defaults.fetchImpl,
-    timeoutMs: defaults.timeoutMs,
+    timeoutMs: effectiveTimeoutMs,
     maxRetries: defaults.maxRetries,
   });
 
   switch (name) {
+    case 'repostitch_status': {
+      emitProgress?.(0, 1, 'Checking RepoStitch local MCP status');
+      throwIfAborted(signal);
+      const status = {
+        ok: true,
+        server: SERVER_INFO,
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        apiUrl,
+        authenticated: Boolean(token),
+        defaultPreset: config.default_preset || 'framer',
+        ...(mesh ? { traceId: mesh.traceId } : {}),
+      };
+      emitProgress?.(1, 1, 'RepoStitch local MCP status ready');
+      return status;
+    }
+
     case 'repostitch_whoami': {
       emitProgress?.(0, 1, 'Querying RepoStitch auth identity');
       const data = await requestFn(apiUrl, token, '/api/v1/auth/me', reqOpts());
@@ -435,8 +509,38 @@ export async function handleMcpMessage(raw, options = {}) {
         typeof rawToken === 'string' || (typeof rawToken === 'number' && Number.isFinite(rawToken))
           ? rawToken
           : undefined;
+      const mesh = parseMeshEnvelope(meta?.mesh);
+      const cancelSignal = options.signal;
 
-      const signal = options.signal;
+      let deadlineController;
+      let deadlineTimer;
+      if (mesh?.deadlineMs !== undefined) {
+        const remainingMs = mesh.deadlineMs - Date.now();
+        if (remainingMs <= 0) {
+          return ok(id, {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  error: 'Mesh deadline exceeded',
+                  code: 'DEADLINE_EXCEEDED',
+                  traceId: mesh.traceId,
+                }),
+              },
+            ],
+            isError: true,
+          });
+        }
+        deadlineController = new AbortController();
+        deadlineTimer = setTimeout(() => {
+          const timeoutErr = new Error('Mesh deadline exceeded');
+          timeoutErr.name = 'TimeoutError';
+          deadlineController.abort(timeoutErr);
+        }, remainingMs);
+      }
+
+      const deadlineSignal = deadlineController?.signal;
+      const signal = combineSignals(cancelSignal, deadlineSignal);
       const emitProgress = (progress, total, message) => {
         if (progressToken === undefined || signal?.aborted) return;
         options.sendNotification?.({
@@ -454,20 +558,54 @@ export async function handleMcpMessage(raw, options = {}) {
       try {
         const result = await executeRepostitchTool(toolName, toolArgs, {
           signal,
+          mesh,
           emitProgress,
           requestFn: options.requestFn,
           extractZipFn: options.extractZipFn,
           defaults: options.defaults,
         });
-        if (signal?.aborted) {
+        if (cancelSignal?.aborted) {
           return null;
+        }
+        if (deadlineSignal?.aborted) {
+          return ok(id, {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  error: 'Mesh deadline exceeded',
+                  code: 'DEADLINE_EXCEEDED',
+                  traceId: mesh?.traceId,
+                }),
+              },
+            ],
+            isError: true,
+          });
         }
         return ok(id, {
           content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
           isError: false,
         });
       } catch (e) {
-        if (signal?.aborted || (e && e.name === 'AbortError')) {
+        if (cancelSignal?.aborted) {
+          return null;
+        }
+        if (deadlineSignal?.aborted) {
+          return ok(id, {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  error: 'Mesh deadline exceeded',
+                  code: 'DEADLINE_EXCEEDED',
+                  traceId: mesh?.traceId,
+                }),
+              },
+            ],
+            isError: true,
+          });
+        }
+        if (e && e.name === 'AbortError') {
           return null;
         }
         return ok(id, {
@@ -479,6 +617,8 @@ export async function handleMcpMessage(raw, options = {}) {
           ],
           isError: true,
         });
+      } finally {
+        clearTimeout(deadlineTimer);
       }
     }
 
