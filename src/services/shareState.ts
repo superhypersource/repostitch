@@ -13,6 +13,7 @@ export interface WorkspaceShareSnapshot {
   designPresetId: DesignPresetId;
   surfaceMode: SurfaceMode;
   productBrief?: ProductScreenBrief;
+  allowRemix?: boolean;
 }
 
 const WORKSPACE_STORAGE_KEY = 'repostitch_workspace_snapshot_v1';
@@ -56,6 +57,7 @@ export function decodeWorkspaceSnapshot(rawHashOrToken: string): WorkspaceShareS
       designPresetId: json.designPresetId || 'auto',
       surfaceMode: json.surfaceMode || 'dashboard',
       productBrief: json.productBrief,
+      allowRemix: typeof json.allowRemix === 'boolean' ? json.allowRemix : true,
     };
   } catch {
     return null;
@@ -88,6 +90,7 @@ export function loadLocalWorkspaceSnapshot(): WorkspaceShareSnapshot | null {
       designPresetId: parsed.designPresetId || 'auto',
       surfaceMode: parsed.surfaceMode || 'dashboard',
       productBrief: parsed.productBrief,
+      allowRemix: typeof parsed.allowRemix === 'boolean' ? parsed.allowRemix : true,
     };
   } catch {
     return null;

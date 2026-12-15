@@ -876,3 +876,123 @@ describe('useStitchStore canvas undo/redo history', () => {
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
 });
+
+describe('useStitchStore viral share restore, allowRemix, and read-only mode', () => {
+  it('runs autoBuild with the decoded productBrief when restoring from #s= hash', async () => {
+    vi.resetModules();
+    const { encodeWorkspaceSnapshot } = await import('../services/shareState');
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+
+    const customBrief = {
+      ...isolatedStore.getState().productBrief,
+      productGoalPreset: 'custom' as const,
+      productGoal: 'Telemetry cockpit for distributed agent swarms',
+      targetAudience: 'Platform SRE teams',
+    };
+
+    const token = encodeWorkspaceSnapshot({
+      v: 1,
+      projectTitle: 'Swarm Telemetry Cockpit',
+      repoSlugs: ['shadcn/ui', 'open-webui'],
+      designPresetId: 'framer',
+      surfaceMode: 'dashboard',
+      productBrief: customBrief,
+      allowRemix: true,
+    });
+
+    window.location.hash = `#s=${token}`;
+
+    const originalInvent = isolatedStore.getState().inventProduct;
+    const originalGenerate = isolatedStore.getState().generateDesign;
+    const inventSpy = vi.fn(async () => {
+      expect(isolatedStore.getState().productBrief.productGoal).toBe(
+        'Telemetry cockpit for distributed agent swarms'
+      );
+      await originalInvent();
+    });
+    const generateSpy = vi.fn(async () => {
+      await originalGenerate();
+    });
+
+    isolatedStore.setState({
+      inventProduct: inventSpy,
+      generateDesign: generateSpy,
+    });
+
+    const restored = await isolatedStore.getState().restoreFromShareHashOrStorage();
+    expect(restored).toBe(true);
+    expect(inventSpy).toHaveBeenCalledTimes(1);
+    expect(generateSpy).toHaveBeenCalledTimes(1);
+    expect(isolatedStore.getState().projectTitle).toBe('Swarm Telemetry Cockpit');
+    expect(isolatedStore.getState().productBrief.productGoal).toBe(
+      'Telemetry cockpit for distributed agent swarms'
+    );
+    expect(isolatedStore.getState().allowRemix).toBe(true);
+    expect(isolatedStore.getState().isSharedReadOnly).toBe(false);
+
+    // Calling restoreFromShareHashOrStorage again for the same hash avoids duplicate synthesis
+    const secondRestore = await isolatedStore.getState().restoreFromShareHashOrStorage();
+    expect(secondRestore).toBe(true);
+    expect(inventSpy).toHaveBeenCalledTimes(1);
+    expect(generateSpy).toHaveBeenCalledTimes(1);
+
+    window.location.hash = '';
+  });
+
+  it('persists allowRemix changes and encodes them into buildShareableUrl()', async () => {
+    vi.resetModules();
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+
+    isolatedStore.getState().setAllowRemix(false);
+    expect(isolatedStore.getState().allowRemix).toBe(false);
+
+    const saved = loadLocalWorkspaceSnapshot();
+    expect(saved?.allowRemix).toBe(false);
+
+    const shareUrl = isolatedStore.getState().buildShareableUrl();
+    const hashPart = shareUrl.slice(shareUrl.indexOf('#s='));
+    const decoded = decodeWorkspaceSnapshot(hashPart);
+    expect(decoded?.allowRemix).toBe(false);
+
+    isolatedStore.getState().setAllowRemix(true);
+    const updatedUrl = isolatedStore.getState().buildShareableUrl();
+    const updatedHash = updatedUrl.slice(updatedUrl.indexOf('#s='));
+    expect(decodeWorkspaceSnapshot(updatedHash)?.allowRemix).toBe(true);
+  });
+
+  it('enforces read-only preview mode when restoring a shared link with allowRemix: false', async () => {
+    vi.resetModules();
+    const { encodeWorkspaceSnapshot } = await import('../services/shareState');
+    const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+
+    const token = encodeWorkspaceSnapshot({
+      v: 1,
+      projectTitle: 'Locked Demo Showcase',
+      repoSlugs: ['shadcn/ui'],
+      designPresetId: 'obsidian',
+      surfaceMode: 'landing',
+      allowRemix: false,
+    });
+
+    window.location.hash = `#s=${token}`;
+
+    const restored = await isolatedStore.getState().restoreFromShareHashOrStorage();
+    expect(restored).toBe(true);
+    expect(isolatedStore.getState().allowRemix).toBe(false);
+    expect(isolatedStore.getState().isSharedReadOnly).toBe(true);
+    expect(isolatedStore.getState().viewMode).toBe('preview');
+
+    // Mutating actions are blocked in shared read-only mode
+    const repoCountBefore = isolatedStore.getState().workspaceRepos.length;
+    isolatedStore.getState().setProjectTitle('Attempted Edit');
+    expect(isolatedStore.getState().projectTitle).toBe('Locked Demo Showcase');
+
+    isolatedStore.getState().removeRepoFromCanvas(isolatedStore.getState().workspaceRepos[0].id);
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(repoCountBefore);
+
+    await isolatedStore.getState().addRepoToCanvas('excalidraw');
+    expect(isolatedStore.getState().workspaceRepos).toHaveLength(repoCountBefore);
+
+    window.location.hash = '';
+  });
+});

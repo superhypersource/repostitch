@@ -17,6 +17,20 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
+export function buildEmbedReferralUrl(hash: string, fallbackUrl?: string): string {
+  const trimmedHash = hash.trim();
+  if (trimmedHash.startsWith('#s=')) {
+    return `/workspace${trimmedHash}`;
+  }
+  if (fallbackUrl) {
+    const hashIndex = fallbackUrl.indexOf('#s=');
+    if (hashIndex !== -1) {
+      return `/workspace${fallbackUrl.slice(hashIndex)}`;
+    }
+  }
+  return '/workspace';
+}
+
 export function WorkspacePage() {
   const [searchParams] = useSearchParams();
   const isEmbed = searchParams.get('embed') === '1';
@@ -44,6 +58,8 @@ export function WorkspacePage() {
     llmProvider,
     isSynthesizing,
     isGeneratingDesign,
+    allowRemix,
+    isSharedReadOnly,
     autoStitch,
     openExportModal,
     openGitHubModal,
@@ -53,6 +69,7 @@ export function WorkspacePage() {
     bootWebContainer,
     ensureWorkspaceInitialized,
     restoreFromShareHashOrStorage,
+    buildShareableUrl,
   } = useStitchStore(
     useShallow((s) => ({
       projectTitle: s.projectTitle,
@@ -70,6 +87,8 @@ export function WorkspacePage() {
       llmProvider: s.llmProvider,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
+      allowRemix: s.allowRemix,
+      isSharedReadOnly: s.isSharedReadOnly,
       autoStitch: s.autoStitch,
       openExportModal: s.openExportModal,
       openGitHubModal: s.openGitHubModal,
@@ -79,6 +98,7 @@ export function WorkspacePage() {
       bootWebContainer: s.bootWebContainer,
       ensureWorkspaceInitialized: s.ensureWorkspaceInitialized,
       restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
+      buildShareableUrl: s.buildShareableUrl,
     }))
   );
 
@@ -204,107 +224,169 @@ export function WorkspacePage() {
     { key: 'preview', label: 'Full Preview' },
   ];
 
+  const embedReferralUrl = isEmbed
+    ? buildEmbedReferralUrl(
+        typeof window !== 'undefined' ? window.location.hash : '',
+        typeof window !== 'undefined' && window.location.hash.startsWith('#s=')
+          ? undefined
+          : buildShareableUrl()
+      )
+    : '/workspace';
+  const effectiveViewMode: ViewMode = isEmbed ? 'preview' : viewMode;
+
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-background text-on-background">
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
-      {/* Top Toolbar (two-row on mobile/tablet, 48px single-row on desktop >= 1024px) */}
-      <header className="shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 py-2.5 lg:px-gutter-md lg:py-0 lg:h-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-gutter-md z-30">
-        {/* Row 1 on mobile/tablet; flattened into header flex row on lg+ */}
-        <div className="flex items-center justify-between gap-2 min-w-0 lg:contents">
-          {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
-          <div className="flex items-center gap-2 lg:gap-gutter-sm min-w-0 flex-1 lg:flex-initial lg:order-1">
-            <Link
-              to="/"
-              aria-label="RepoStitch Home"
-              className="w-9 h-9 lg:w-7 lg:h-7 rounded bg-surface border border-outline-strong flex items-center justify-center shrink-0 hover:border-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
+      {isEmbed ? (
+        <header
+          data-testid="embed-attribution-bar"
+          className="shrink-0 h-10 border-b border-outline bg-surface/90 backdrop-blur-md px-3 flex items-center justify-between gap-3 z-30"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 shrink-0 font-label text-label-md text-on-background">
               <RepoStitchLogo size={16} />
-            </Link>
-
-            <input
-              type="text"
-              value={projectTitle}
-              onChange={(e) => setProjectTitle(e.target.value)}
-              aria-label="Project title"
-              className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:outline-none focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48 truncate"
-            />
-
-            <span
-              role="status"
-              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface shrink-0"
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  webContainerStatus === 'booting'
-                    ? 'bg-warning animate-pulse'
-                    : webContainerStatus === 'error'
-                      ? 'bg-error'
-                      : 'bg-success'
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                Sandbox:{' '}
-                {webContainerPhase === 'installing'
-                  ? 'Installing'
-                  : webContainerPhase === 'stitching'
-                    ? 'Stitching'
-                    : webContainerStatus === 'booting'
-                      ? 'Booting'
-                      : webContainerStatus === 'error'
-                        ? 'Instant Mode'
-                        : 'Ready'}
-              </span>
+              <span>RepoStitch</span>
+            </span>
+            <span className="text-outline-strong shrink-0" aria-hidden="true">
+              /
+            </span>
+            <span className="font-mono text-mono-sm text-on-surface truncate" title={projectTitle}>
+              {projectTitle}
             </span>
           </div>
+          <a
+            href={embedReferralUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-primary text-on-primary font-label text-[12px] whitespace-nowrap hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
+          >
+            <span>{allowRemix ? 'Remix in RepoStitch' : 'Open in RepoStitch'}</span>
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              open_in_new
+            </span>
+          </a>
+        </header>
+      ) : (
+        /* Top Toolbar (two-row on mobile/tablet, 48px single-row on desktop >= 1024px) */
+        <header className="shrink-0 border-b border-outline bg-surface/85 backdrop-blur-md px-3 py-2.5 lg:px-gutter-md lg:py-0 lg:h-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-gutter-md z-30">
+          {/* Row 1 on mobile/tablet; flattened into header flex row on lg+ */}
+          <div className="flex items-center justify-between gap-2 min-w-0 lg:contents">
+            {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
+            <div className="flex items-center gap-2 lg:gap-gutter-sm min-w-0 flex-1 lg:flex-initial lg:order-1">
+              <Link
+                to="/"
+                aria-label="RepoStitch Home"
+                className="w-9 h-9 lg:w-7 lg:h-7 rounded bg-surface border border-outline-strong flex items-center justify-center shrink-0 hover:border-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <RepoStitchLogo size={16} />
+              </Link>
 
-          {/* Right: Primary Auto-Stitch CTA, Desktop Secondary Actions, Mobile More Overflow Menu */}
-          <div className="flex items-center gap-1.5 lg:gap-gutter-sm shrink-0 lg:order-3">
-            <button
-              type="button"
-              onClick={openGeminiModal}
-              title="Configure Gemini or OpenRouter (Nemotron) API Key"
-              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
-                aria-hidden="true"
+              <input
+                type="text"
+                value={projectTitle}
+                readOnly={isSharedReadOnly}
+                disabled={isSharedReadOnly}
+                onChange={(e) => setProjectTitle(e.target.value)}
+                aria-label={isSharedReadOnly ? 'Project title (view-only)' : 'Project title'}
+                title={isSharedReadOnly ? 'This shared workspace is view-only' : undefined}
+                className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:outline-none focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48 truncate disabled:opacity-80 disabled:cursor-not-allowed disabled:hover:border-transparent"
               />
-              <span>{llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}</span>
-            </button>
 
-            <button
-              type="button"
-              onClick={openBriefModal}
-              title="Define Product Goal, Screens & Model Brief"
-              className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
-            >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                tune
-              </span>
-              <span>Brief</span>
-            </button>
+              {isSharedReadOnly && (
+                <span
+                  role="status"
+                  data-testid="view-only-badge"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-elevated border border-outline-strong font-mono text-[11px] text-secondary shrink-0"
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    lock
+                  </span>
+                  <span>View-only</span>
+                </span>
+              )}
 
-            <button
-              type="button"
-              disabled={isSynthesizing || isGeneratingDesign}
-              onClick={() => void autoStitch()}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                auto_awesome
+              <span
+                role="status"
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface shrink-0"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    webContainerStatus === 'booting'
+                      ? 'bg-warning animate-pulse'
+                      : webContainerStatus === 'error'
+                        ? 'bg-error'
+                        : 'bg-success'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  Sandbox:{' '}
+                  {webContainerPhase === 'installing'
+                    ? 'Installing'
+                    : webContainerPhase === 'stitching'
+                      ? 'Stitching'
+                      : webContainerStatus === 'booting'
+                        ? 'Booting'
+                        : webContainerStatus === 'error'
+                          ? 'Instant Mode'
+                          : 'Ready'}
+                </span>
               </span>
-              <span>
-                {isSynthesizing || isGeneratingDesign ? (
-                  'Designing...'
-                ) : (
-                  <>
-                    Auto-Stitch<span className="sr-only sm:not-sr-only"> UI</span>
-                  </>
-                )}
-              </span>
-            </button>
+            </div>
+
+            {/* Right: Primary Auto-Stitch CTA, Desktop Secondary Actions, Mobile More Overflow Menu */}
+            <div className="flex items-center gap-1.5 lg:gap-gutter-sm shrink-0 lg:order-3">
+              <button
+                type="button"
+                onClick={openGeminiModal}
+                title="Configure Gemini or OpenRouter (Nemotron) API Key"
+                className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
+                  aria-hidden="true"
+                />
+                <span>{llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSharedReadOnly}
+                onClick={openBriefModal}
+                title={
+                  isSharedReadOnly
+                    ? 'Brief editing is disabled in view-only mode'
+                    : 'Define Product Goal, Screens & Model Brief'
+                }
+                className="hidden lg:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  tune
+                </span>
+                <span>Brief</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSynthesizing || isGeneratingDesign || isSharedReadOnly}
+                onClick={() => void autoStitch()}
+                title={isSharedReadOnly ? 'Auto-Stitch is disabled in view-only mode' : undefined}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  auto_awesome
+                </span>
+                <span>
+                  {isSynthesizing || isGeneratingDesign ? (
+                    'Designing...'
+                  ) : (
+                    <>
+                      Auto-Stitch<span className="sr-only sm:not-sr-only"> UI</span>
+                    </>
+                  )}
+                </span>
+              </button>
 
             {user && (
               <button
@@ -401,8 +483,9 @@ export function WorkspacePage() {
                   <button
                     type="button"
                     role="menuitem"
+                    disabled={isSharedReadOnly}
                     onClick={() => runMoreAction(openBriefModal)}
-                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                    className="w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded text-left font-label text-label-md text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
                       tune
@@ -490,12 +573,13 @@ export function WorkspacePage() {
           })}
         </div>
       </header>
+      )}
 
       {/* Main 3-Pane Workspace */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">
-        {viewMode !== 'preview' && <RepoLibrarySidebar />}
+        {effectiveViewMode !== 'preview' && <RepoLibrarySidebar />}
 
-        {viewMode !== 'preview' && (
+        {effectiveViewMode !== 'preview' && (
           <section
             id="pane-canvas"
             aria-label="Interactive Node Canvas"
@@ -505,7 +589,7 @@ export function WorkspacePage() {
           </section>
         )}
 
-        {viewMode !== 'canvas' && <LivePreviewPane />}
+        {effectiveViewMode !== 'canvas' && <LivePreviewPane />}
       </main>
 
       {/* Modals */}
