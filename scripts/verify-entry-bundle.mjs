@@ -29,6 +29,8 @@ const forbiddenPatterns = [
     label: 'webcontainer.ts boot runtime',
     pattern: /\[webcontainer\] Booting browser Node\.js kernel/,
   },
+  { label: '@xterm/xterm', pattern: /@xterm\/xterm|xterm-viewport|xterm-screen/ },
+  { label: '@xterm/addon-fit', pattern: /@xterm\/addon-fit|FitAddon/ },
   { label: 'JSZip', pattern: /\bJSZip\b/ },
   { label: 'jszip', pattern: /\bjszip\b/i },
   { label: 'generativeUiEngine guaranteed styles', pattern: /repostitch-guaranteed-base-styles/ },

@@ -876,3 +876,23 @@ describe('useStitchStore canvas undo/redo history', () => {
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
 });
+
+describe('useStitchStore console log buffer and clearLogs', () => {
+  it('retains up to 500 log entries and clears cleanly', () => {
+    useStitchStore.getState().clearLogs();
+    expect(useStitchStore.getState().consoleLogs).toHaveLength(0);
+
+    for (let i = 1; i <= 550; i++) {
+      useStitchStore.getState().appendLog('info', `log-entry-${i}`);
+    }
+
+    const logs = useStitchStore.getState().consoleLogs;
+    expect(logs).toHaveLength(500);
+    expect(logs[0].message).toBe('log-entry-51');
+    expect(logs[logs.length - 1].message).toBe('log-entry-550');
+
+    useStitchStore.getState().clearLogs();
+    expect(useStitchStore.getState().consoleLogs).toHaveLength(0);
+  });
+});
+

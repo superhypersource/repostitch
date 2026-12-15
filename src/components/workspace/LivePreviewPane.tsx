@@ -1,4 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   injectGuaranteedBaseStyles,
@@ -1437,81 +1447,401 @@ export function LivePreviewPane() {
   );
 }
 
+const LazyWebContainerTerminal = lazy(() => import('./WebContainerTerminal'));
+
+type ConsoleDrawerTab = 'logs' | 'terminal';
+
+const DEFAULT_DRAWER_HEIGHT = 180;
+const EXPANDED_DRAWER_HEIGHT = 360;
+const MIN_DRAWER_HEIGHT = 128;
+const MAX_DRAWER_HEIGHT = 520;
+
 export function PreviewConsoleDrawer() {
-  const { consoleLogs, isConsoleOpen, toggleConsole, webContainerPhase } = useStitchStore(
-    useShallow((s) => ({
-      consoleLogs: s.consoleLogs,
-      isConsoleOpen: s.isConsoleOpen,
-      toggleConsole: s.toggleConsole,
-      webContainerPhase: s.webContainerPhase,
-    }))
-  );
+  const { consoleLogs, isConsoleOpen, toggleConsole, clearLogs, appendLog, webContainerPhase } =
+    useStitchStore(
+      useShallow((s) => ({
+        consoleLogs: s.consoleLogs,
+        isConsoleOpen: s.isConsoleOpen,
+        toggleConsole: s.toggleConsole,
+        clearLogs: s.clearLogs,
+        appendLog: s.appendLog,
+        webContainerPhase: s.webContainerPhase,
+      }))
+    );
+
+  const [activeTab, setActiveTab] = useState<ConsoleDrawerTab>('logs');
+  const [hasActivatedTerminal, setHasActivatedTerminal] = useState(false);
+  const [drawerHeight, setDrawerHeight] = useState(DEFAULT_DRAWER_HEIGHT);
+  const [restartNonce, setRestartNonce] = useState(0);
+  const [copiedLogs, setCopiedLogs] = useState(false);
+  const [terminalStatus, setTerminalStatus] = useState<
+    'loading' | 'booting' | 'ready' | 'exited' | 'error'
+  >('loading');
+
   const logsEndRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isCrossOriginIsolated =
+    typeof window !== 'undefined' && Boolean(window.crossOriginIsolated);
+  const isExpandedHeight = drawerHeight >= EXPANDED_DRAWER_HEIGHT - 20;
 
   useEffect(() => {
-    if (isConsoleOpen) {
+    if (isConsoleOpen && activeTab === 'logs') {
       logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [consoleLogs.length, isConsoleOpen]);
+  }, [consoleLogs.length, isConsoleOpen, activeTab]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (tab: ConsoleDrawerTab) => {
+      setActiveTab(tab);
+      if (!isConsoleOpen) {
+        toggleConsole();
+      }
+      if (tab === 'terminal' && isCrossOriginIsolated) {
+        setHasActivatedTerminal(true);
+      }
+    },
+    [isConsoleOpen, toggleConsole, isCrossOriginIsolated]
+  );
+
+  const handleCopyLogs = useCallback(async () => {
+    if (consoleLogs.length === 0) return;
+    const text = consoleLogs.map((entry) => `[${entry.timestamp}] ${entry.message}`).join('\n');
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedLogs(true);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedLogs(false);
+      }, 1800);
+    } catch {
+      // Ignore clipboard permission errors in restricted contexts
+    }
+  }, [consoleLogs]);
+
+  const handleToggleHeight = useCallback(() => {
+    setDrawerHeight((prev) =>
+      prev >= EXPANDED_DRAWER_HEIGHT - 20 ? DEFAULT_DRAWER_HEIGHT : EXPANDED_DRAWER_HEIGHT
+    );
+  }, []);
+
+  const handleResizePointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragStateRef.current = { startY: e.clientY, startHeight: drawerHeight };
+    },
+    [drawerHeight]
+  );
+
+  const handleResizePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag) return;
+    const deltaY = drag.startY - e.clientY;
+    const nextHeight = Math.min(
+      MAX_DRAWER_HEIGHT,
+      Math.max(MIN_DRAWER_HEIGHT, drag.startHeight + deltaY)
+    );
+    setDrawerHeight(nextHeight);
+  }, []);
+
+  const handleResizePointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current) return;
+    dragStateRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture already released
+    }
+  }, []);
+
+  const handleRestartShell = useCallback(() => {
+    if (!isCrossOriginIsolated) return;
+    setHasActivatedTerminal(true);
+    setRestartNonce((n) => n + 1);
+  }, [isCrossOriginIsolated]);
+
+  const statusDotClass =
+    webContainerPhase === 'error' || (activeTab === 'terminal' && terminalStatus === 'error')
+      ? 'bg-error'
+      : webContainerPhase === 'installing' ||
+          webContainerPhase === 'booting' ||
+          webContainerPhase === 'stitching' ||
+          (hasActivatedTerminal && (terminalStatus === 'loading' || terminalStatus === 'booting'))
+        ? 'bg-warning animate-pulse'
+        : 'bg-success';
 
   return (
     <div className="border-t border-outline bg-surface shrink-0">
-      <button
-        type="button"
-        onClick={toggleConsole}
-        aria-expanded={isConsoleOpen}
-        aria-controls="webcontainer-logs"
-        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              webContainerPhase === 'error'
-                ? 'bg-error'
-                : webContainerPhase === 'installing' ||
-                    webContainerPhase === 'booting' ||
-                    webContainerPhase === 'stitching'
-                  ? 'bg-warning animate-pulse'
-                  : 'bg-success'
-            }`}
-            aria-hidden="true"
-          />
-          <span className="font-mono text-mono-sm text-on-surface shrink-0">
-            Console ({consoleLogs.length})
-          </span>
+      {isConsoleOpen && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize console drawer"
+          tabIndex={0}
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUp}
+          onPointerCancel={handleResizePointerUp}
+          onDoubleClick={handleToggleHeight}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setDrawerHeight((h) => Math.min(MAX_DRAWER_HEIGHT, h + 24));
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setDrawerHeight((h) => Math.max(MIN_DRAWER_HEIGHT, h - 24));
+            }
+          }}
+          className="h-1.5 w-full cursor-row-resize flex items-center justify-center hover:bg-primary/25 transition-colors group"
+        >
+          <span className="w-10 h-0.5 rounded-full bg-outline-strong group-hover:bg-primary transition-colors" />
+        </div>
+      )}
+
+      <div className="w-full px-3 py-1.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={toggleConsole}
+            aria-expanded={isConsoleOpen}
+            aria-controls={activeTab === 'logs' ? 'webcontainer-logs' : 'webcontainer-terminal'}
+            className="flex items-center gap-2 min-w-0 text-left hover:text-on-surface transition-colors"
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${statusDotClass}`} aria-hidden="true" />
+            <span className="font-mono text-mono-sm text-on-surface shrink-0">Console</span>
+          </button>
+
+          <div role="tablist" aria-label="Console views" className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              role="tab"
+              id="console-tab-logs"
+              aria-selected={isConsoleOpen && activeTab === 'logs'}
+              aria-controls="webcontainer-logs"
+              onClick={() => handleSelectTab('logs')}
+              className={`px-2 py-0.5 rounded font-mono text-[11px] transition-colors ${
+                isConsoleOpen && activeTab === 'logs'
+                  ? 'bg-primary/20 text-primary border border-primary/40'
+                  : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated border border-transparent'
+              }`}
+            >
+              Logs ({consoleLogs.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="console-tab-terminal"
+              aria-selected={isConsoleOpen && activeTab === 'terminal'}
+              aria-controls="webcontainer-terminal"
+              onClick={() => handleSelectTab('terminal')}
+              className={`px-2 py-0.5 rounded font-mono text-[11px] inline-flex items-center gap-1 transition-colors ${
+                isConsoleOpen && activeTab === 'terminal'
+                  ? 'bg-primary/20 text-primary border border-primary/40'
+                  : 'text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated border border-transparent'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                terminal
+              </span>
+              <span>Terminal</span>
+            </button>
+          </div>
+
           {!isConsoleOpen && consoleLogs[consoleLogs.length - 1] && (
             <span className="font-mono text-[11px] text-on-surface-muted truncate">
               {consoleLogs[consoleLogs.length - 1].message}
             </span>
           )}
         </div>
-        <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
-          {isConsoleOpen ? 'expand_more' : 'expand_less'}
-        </span>
-      </button>
 
-      {isConsoleOpen && (
+        <div className="flex items-center gap-1 shrink-0">
+          {isConsoleOpen && activeTab === 'logs' && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleCopyLogs()}
+                disabled={consoleLogs.length === 0}
+                aria-label="Copy console logs"
+                title="Copy logs"
+                className="px-2 py-0.5 rounded font-mono text-[11px] text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated border border-outline/70 transition-colors inline-flex items-center gap-1 disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  {copiedLogs ? 'check' : 'content_copy'}
+                </span>
+                <span>{copiedLogs ? 'Copied' : 'Copy'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={clearLogs}
+                disabled={consoleLogs.length === 0}
+                aria-label="Clear console logs"
+                title="Clear logs"
+                className="px-2 py-0.5 rounded font-mono text-[11px] text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated border border-outline/70 transition-colors inline-flex items-center gap-1 disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  delete_sweep
+                </span>
+                <span>Clear</span>
+              </button>
+            </>
+          )}
+
+          {isConsoleOpen && activeTab === 'terminal' && isCrossOriginIsolated && (
+            <button
+              type="button"
+              onClick={handleRestartShell}
+              aria-label="Restart shell"
+              title="Restart /bin/jsh shell"
+              className="px-2 py-0.5 rounded font-mono text-[11px] text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated border border-outline/70 transition-colors inline-flex items-center gap-1"
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                restart_alt
+              </span>
+              <span>Restart</span>
+            </button>
+          )}
+
+          {isConsoleOpen && (
+            <button
+              type="button"
+              onClick={handleToggleHeight}
+              aria-label={isExpandedHeight ? 'Collapse console height' : 'Expand console height'}
+              title={isExpandedHeight ? 'Compact height' : 'Expand height'}
+              className="p-1 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                {isExpandedHeight ? 'close_fullscreen' : 'open_in_full'}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleConsole}
+            aria-label={isConsoleOpen ? 'Collapse console drawer' : 'Expand console drawer'}
+            className="p-1 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              {isConsoleOpen ? 'expand_more' : 'expand_less'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Logs Panel */}
+      {isConsoleOpen && activeTab === 'logs' && (
         <div
           id="webcontainer-logs"
-          className="px-3 pb-3 pt-1.5 border-t border-outline bg-surface-muted font-mono text-mono-sm flex flex-col gap-1 max-h-32 overflow-y-auto"
+          role="tabpanel"
+          aria-labelledby="console-tab-logs"
+          style={{ height: `${drawerHeight}px` }}
+          className="px-3 pb-3 pt-1.5 border-t border-outline bg-surface-muted font-mono text-mono-sm flex flex-col gap-1 overflow-y-auto"
         >
-          {consoleLogs.map((entry) => {
-            const colorClass =
-              entry.type === 'success'
-                ? 'text-success'
-                : entry.type === 'warning'
-                  ? 'text-warning'
-                  : entry.type === 'error'
-                    ? 'text-error'
-                    : 'text-on-surface-muted';
-            return (
-              <div key={entry.id} className={`${colorClass} break-all`}>
-                {entry.message}
-              </div>
-            );
-          })}
+          {consoleLogs.length === 0 ? (
+            <div className="text-on-surface-muted/70 text-[11px] py-2">
+              Console log buffer cleared.
+            </div>
+          ) : (
+            consoleLogs.map((entry) => {
+              const colorClass =
+                entry.type === 'success'
+                  ? 'text-success'
+                  : entry.type === 'warning'
+                    ? 'text-warning'
+                    : entry.type === 'error'
+                      ? 'text-error'
+                      : 'text-on-surface-muted';
+              return (
+                <div key={entry.id} className={`${colorClass} break-all`}>
+                  {entry.message}
+                </div>
+              );
+            })
+          )}
           <div ref={logsEndRef} />
         </div>
+      )}
+
+      {/* Terminal Panel (kept mounted once activated to preserve running /bin/jsh across drawer collapse) */}
+      {isCrossOriginIsolated ? (
+        hasActivatedTerminal && (
+          <div
+            id="webcontainer-terminal"
+            role="tabpanel"
+            aria-labelledby="console-tab-terminal"
+            style={{ height: `${drawerHeight}px` }}
+            className={`border-t border-outline bg-[#0d0d12] overflow-hidden ${
+              isConsoleOpen && activeTab === 'terminal' ? 'block' : 'hidden'
+            }`}
+          >
+            <Suspense
+              fallback={
+                <div className="h-full w-full flex items-center justify-center font-mono text-mono-sm text-on-surface-muted">
+                  Loading terminal module...
+                </div>
+              }
+            >
+              <LazyWebContainerTerminal
+                isVisible={isConsoleOpen && activeTab === 'terminal'}
+                restartNonce={restartNonce}
+                onStatusChange={setTerminalStatus}
+                onLog={appendLog}
+              />
+            </Suspense>
+          </div>
+        )
+      ) : (
+        isConsoleOpen &&
+        activeTab === 'terminal' && (
+          <div
+            id="webcontainer-terminal"
+            role="tabpanel"
+            aria-labelledby="console-tab-terminal"
+            style={{ height: `${drawerHeight}px` }}
+            className="px-4 py-3 border-t border-outline bg-surface-muted flex flex-col justify-center gap-2 overflow-y-auto"
+          >
+            <div className="flex items-start gap-2.5">
+              <span
+                className="material-symbols-outlined text-[18px] text-warning shrink-0 mt-0.5"
+                aria-hidden="true"
+              >
+                shield_lock
+              </span>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="font-mono text-mono-sm text-on-surface font-medium">
+                  Interactive terminal requires Cross-Origin Isolation (COOP/COEP)
+                </p>
+                <p className="font-mono text-[11px] text-on-surface-muted leading-relaxed">
+                  This session is running with <code className="text-on-surface">window.crossOriginIsolated === false</code>, so WebContainer shells cannot boot. Serve RepoStitch with{' '}
+                  <code className="text-on-surface">Cross-Origin-Opener-Policy: same-origin</code> and{' '}
+                  <code className="text-on-surface">Cross-Origin-Embedder-Policy: credentialless</code>{' '}
+                  headers to enable <code className="text-on-surface">/bin/jsh</code>. Instant Preview and the Logs tab remain fully usable.
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('logs')}
+                    className="px-2.5 py-1 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface hover:border-primary/60 transition-colors"
+                  >
+                    Switch to Logs
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
       )}
     </div>
   );
