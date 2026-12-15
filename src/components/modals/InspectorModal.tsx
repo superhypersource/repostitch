@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { InteractiveCard, cardFocusRingStyles } from '../../design-system';
+import { InteractiveCard, Tab, TabList, TabPanel, Tabs, cardFocusRingStyles } from '../../design-system';
 import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
@@ -397,39 +397,42 @@ export function InspectorModal() {
 
           {/* Right Column: Isolated Mini-Preview & Props Contract */}
           <div className="lg:col-span-6 p-gutter-lg bg-background/50 flex flex-col justify-between gap-4">
-            <div className="flex flex-col gap-2 flex-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-mono-sm text-on-surface truncate">
-                  {activePreviewComponent?.name ?? 'Component'} · {activePreviewComponent?.category ?? 'ui'}
-                </span>
-                <div className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTab('render')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
-                      previewTab === 'render'
-                        ? 'bg-primary text-on-primary'
-                        : 'text-on-surface-muted hover:text-on-surface'
-                    }`}
+            <Tabs
+              value={previewTab}
+              onValueChange={(v) => setPreviewTab(v as 'render' | 'source')}
+            >
+              <div className="flex flex-col gap-2 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-mono-sm text-on-surface truncate">
+                    {activePreviewComponent?.name ?? 'Component'} · {activePreviewComponent?.category ?? 'ui'}
+                  </span>
+                  <TabList
+                    aria-label="Component preview mode"
+                    className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline"
                   >
-                    Live Render
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTab('source')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
-                      previewTab === 'source'
-                        ? 'bg-primary text-on-primary'
-                        : 'text-on-surface-muted hover:text-on-surface'
-                    }`}
-                  >
-                    Source
-                  </button>
+                    <Tab
+                      value="render"
+                      className="px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors"
+                      activeClassName="bg-primary text-on-primary"
+                      inactiveClassName="text-on-surface-muted hover:text-on-surface"
+                    >
+                      Live Render
+                    </Tab>
+                    <Tab
+                      value="source"
+                      className="px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors"
+                      activeClassName="bg-primary text-on-primary"
+                      inactiveClassName="text-on-surface-muted hover:text-on-surface"
+                    >
+                      Source
+                    </Tab>
+                  </TabList>
                 </div>
-              </div>
 
-              {previewTab === 'source' ? (
-                <div className="flex-1 rounded-md bg-background border border-outline-strong flex flex-col min-h-[240px] max-h-[280px] overflow-hidden">
+                <TabPanel
+                  value="source"
+                  className="flex-1 rounded-md bg-background border border-outline-strong flex flex-col min-h-[240px] max-h-[280px] overflow-hidden"
+                >
                   <div className="px-3 py-1.5 border-b border-outline bg-surface/60 flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] text-on-surface-muted truncate">
                       {activePreviewComponent?.filePath ?? 'src/components/Component.tsx'}
@@ -449,9 +452,12 @@ export function InspectorModal() {
                   <pre className="p-3 font-mono text-[11px] text-on-surface overflow-auto leading-relaxed flex-1">
                     {loadingSource ? '// Fetching live source from GitHub...' : activeSourceCode}
                   </pre>
-                </div>
-              ) : (
-                <div className="flex-1 rounded-md bg-background border border-outline-strong p-4 flex flex-col justify-between gap-3 min-h-[240px]">
+                </TabPanel>
+
+                <TabPanel
+                  value="render"
+                  className="flex-1 rounded-md bg-background border border-outline-strong p-4 flex flex-col justify-between gap-3 min-h-[240px]"
+                >
                   {activePreviewComponent?.category === 'agent' ? (
                     <>
                       <div className="flex justify-end">
@@ -548,9 +554,9 @@ export function InspectorModal() {
                       </div>
                     </div>
                   )}
-                </div>
-              )}
-            </div>
+                </TabPanel>
+              </div>
+            </Tabs>
 
             {/* Props & Data Contract JSON Snippet */}
             <div className="flex flex-col gap-2">

@@ -9,6 +9,7 @@ import {
 import type { ExternalContextUrl } from '../../types/repostitch';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Tab, TabList, TabPanel, Tabs } from '../../design-system';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
 
@@ -261,37 +262,32 @@ export function ImportSheetModal() {
           </div>
 
           {/* Source Mode Tabs */}
-          <div role="tablist" aria-label="Import source type" className="grid grid-cols-3 gap-1 p-1 rounded bg-surface border border-outline">
-            {tabs.map((tab) => {
-              const active = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => {
-                    setActiveTab(tab.key);
-                    setErrorMsg(null);
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-sm font-label text-label-md transition-colors ${
-                    active
-                      ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                      : 'text-on-surface-muted hover:text-on-surface'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    {tab.icon}
-                  </span>
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => {
+              setActiveTab(v as ImportTab);
+              setErrorMsg(null);
+            }}
+          >
+          <TabList aria-label="Import source type" className="grid grid-cols-3 gap-1 p-1 rounded bg-surface border border-outline">
+            {tabs.map((tab) => (
+              <Tab
+                key={tab.key}
+                value={tab.key}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-sm font-label text-label-md transition-colors"
+                activeClassName="bg-surface-elevated text-on-surface border border-outline-strong"
+                inactiveClassName="text-on-surface-muted hover:text-on-surface"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {tab.icon}
+                </span>
+                <span className="truncate">{tab.label}</span>
+              </Tab>
+            ))}
+          </TabList>
 
           {/* Tab 1: Google Sheet URL */}
-          {activeTab === 'sheet' && (
-            <div className="flex flex-col gap-2.5">
+          <TabPanel value="sheet" className="flex flex-col gap-2.5">
               <label htmlFor="google-sheet-url" className="font-label text-label-md text-on-surface">
                 Public Google Sheet URL
               </label>
@@ -319,11 +315,10 @@ export function ImportSheetModal() {
               <p className="font-mono text-mono-sm text-on-surface-muted">
                 Requires Share → <span className="text-on-surface">&quot;Anyone with the link can view&quot;</span>. Private sheets? Export <code className="text-secondary">File → Download → .csv</code> and use the Upload CSV tab.
               </p>
-            </div>
-          )}
+          </TabPanel>
 
           {/* Tab 2: Upload CSV / TXT */}
-          {activeTab === 'csv' && (
+          <TabPanel value="csv">
             <label className="p-6 rounded-md bg-surface border border-dashed border-outline-strong hover:border-secondary transition-colors cursor-pointer flex flex-col items-center justify-center gap-2 text-center">
               <span className="material-symbols-outlined text-[28px] text-secondary" aria-hidden="true">
                 upload_file
@@ -341,11 +336,10 @@ export function ImportSheetModal() {
                 className="sr-only"
               />
             </label>
-          )}
+          </TabPanel>
 
           {/* Tab 3: Paste Bulk Links */}
-          {activeTab === 'bulk' && (
-            <div className="flex flex-col gap-2.5">
+          <TabPanel value="bulk" className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <label htmlFor="bulk-links-textarea" className="font-label text-label-md text-on-surface">
                   Paste rows, bookmarks, or social reel notes
@@ -379,8 +373,8 @@ export function ImportSheetModal() {
                   Extract Repos
                 </button>
               </div>
-            </div>
-          )}
+          </TabPanel>
+          </Tabs>
 
           {errorMsg && (
             <div
