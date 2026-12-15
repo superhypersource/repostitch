@@ -6,15 +6,18 @@ import {
   createHttpLifecycle,
   resolvePositiveTimeoutMs,
 } from './lifecycle.mjs';
+import { createWebhookDispatcher } from './webhookDispatcher.mjs';
 
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || '0.0.0.0';
 const db = new RepoStitchDb();
+const webhookDispatcher = createWebhookDispatcher();
 
 let lifecycle = null;
 const listener = createRequestListener({
   db,
   isDraining: () => Boolean(lifecycle?.isDraining()),
+  webhookDispatcher,
 });
 
 const server = http.createServer((req, res) => {
@@ -47,12 +50,17 @@ server.requestTimeout = requestTimeout;
 lifecycle = createHttpLifecycle(server, {
   serviceName: 'repostitch',
   shutdownTimeoutMs: process.env.REPOSTITCH_SHUTDOWN_TIMEOUT_MS,
-  onShutdownComplete: () => {
-    void db
-      .flush()
+  onShutdownComplete: ({ remainingTimeoutMs } = {}) => {
+    return webhookDispatcher
+      .drain(remainingTimeoutMs)
       .catch((err) => {
-        console.error('[repostitch] Failed to flush database during shutdown:', err);
+        console.error('[repostitch] Failed to drain webhooks during shutdown:', err);
       })
+      .then(() =>
+        db.flush().catch((err) => {
+          console.error('[repostitch] Failed to flush database during shutdown:', err);
+        })
+      )
       .finally(() => {
         process.exit(0);
       });
