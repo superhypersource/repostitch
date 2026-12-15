@@ -875,4 +875,19 @@ describe('useStitchStore canvas undo/redo history', () => {
 
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
+
+  it('defaults viewMode to canvas below 1024px and split at 1024px or wider', async () => {
+    const { DESKTOP_SPLIT_BREAKPOINT_PX, getDefaultViewMode } = await import(
+      '../store/useStitchStore'
+    );
+
+    expect(DESKTOP_SPLIT_BREAKPOINT_PX).toBe(1024);
+    expect(getDefaultViewMode(390)).toBe('canvas');
+    expect(getDefaultViewMode(768)).toBe('canvas');
+    expect(getDefaultViewMode(1023)).toBe('canvas');
+    expect(getDefaultViewMode(1024)).toBe('split');
+    expect(getDefaultViewMode(1280)).toBe('split');
+    // Falls back safely to desktop split when window.innerWidth is unavailable
+    expect(getDefaultViewMode()).toBe('split');
+  });
 });

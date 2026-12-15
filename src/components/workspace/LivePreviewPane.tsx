@@ -20,7 +20,11 @@ import type {
   SurfaceMode,
 } from '../../types/repostitch';
 
-export function LivePreviewPane() {
+export interface LivePreviewPaneProps {
+  fullHeight?: boolean;
+}
+
+export function LivePreviewPane({ fullHeight = false }: LivePreviewPaneProps = {}) {
   const {
     workspaceRepos,
     externalContextUrls,
@@ -324,7 +328,11 @@ export function LivePreviewPane() {
     <section
       id="pane-preview"
       aria-label="Live Frontend Preview"
-      className="flex-[45] min-w-0 lg:h-full lg:overflow-hidden bg-surface-muted flex flex-col justify-between"
+      className={`${
+        fullHeight
+          ? 'flex-1 min-h-0 h-full overflow-hidden'
+          : 'flex-[45] lg:h-full lg:overflow-hidden'
+      } min-w-0 bg-surface-muted flex flex-col justify-between`}
     >
       {/* Top Preview Frame Header */}
       <div className="h-11 px-3 border-b border-outline bg-surface flex items-center justify-between gap-2 shrink-0">
@@ -1183,7 +1191,11 @@ export function LivePreviewPane() {
       </div>
 
       {/* Preview Body: AI Stitch Design Iframe OR WebContainer Live Iframe */}
-      <div className="flex-1 p-3 overflow-hidden flex flex-col gap-2.5 min-h-[420px]">
+      <div
+        className={`flex-1 p-3 overflow-hidden flex flex-col gap-2.5 ${
+          fullHeight ? 'min-h-0' : 'min-h-[420px]'
+        }`}
+      >
         {previewMode === 'stitch' ? (
           <div
             className={`${deviceWidthClass} flex-1 rounded-md bg-background border border-outline-strong overflow-hidden relative flex flex-col`}
@@ -1213,7 +1225,9 @@ export function LivePreviewPane() {
               srcDoc={activeHtml}
               title={`AI Stitch Design — ${surfaceMode}`}
               sandbox="allow-scripts allow-forms allow-modals"
-              className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
+              className={`w-full h-full flex-1 border-0 bg-background ${
+                fullHeight ? 'min-h-0' : 'min-h-[380px]'
+              }`}
             />
 
             {/* Real Swarm Iteration Telemetry Replay Inspector */}
