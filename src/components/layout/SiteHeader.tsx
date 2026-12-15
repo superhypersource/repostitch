@@ -5,6 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import { useAuthStore } from '../../auth/authStore';
 import { Button, Container } from '../../design-system';
+import { getScrollBehavior } from '../../lib/motion';
 
 const NAV_LINKS = [
   { label: 'Product', to: '/#preview' },
@@ -78,10 +79,10 @@ export function SiteHeader() {
     if (isHashLink(to)) {
       const [path, hash] = to.split('#');
       if (location.pathname === path || (path === '/' && location.pathname === '/')) {
-        document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth' });
+        document.getElementById(hash)?.scrollIntoView({ behavior: getScrollBehavior() });
       } else {
         navigate(path || '/');
-        window.setTimeout(() => document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth' }), 120);
+        window.setTimeout(() => document.getElementById(hash)?.scrollIntoView({ behavior: getScrollBehavior() }), 120);
       }
     }
   };
