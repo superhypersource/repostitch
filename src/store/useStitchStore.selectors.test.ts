@@ -1,29 +1,5 @@
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
-const memory = new Map<string, string>();
-const localStorageStub = {
-  getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, String(value)),
-  removeItem: (key: string) => void memory.delete(key),
-  clear: () => memory.clear(),
-  key: (index: number) => [...memory.keys()][index] ?? null,
-  get length() {
-    return memory.size;
-  },
-};
-
-vi.stubGlobal('localStorage', localStorageStub);
-vi.stubGlobal('window', {
-  localStorage: localStorageStub,
-  crossOriginIsolated: false,
-  location: { origin: 'http://localhost:5173', hash: '', pathname: '/workspace' },
-  history: { replaceState: () => {} },
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  setTimeout: globalThis.setTimeout.bind(globalThis),
-  clearTimeout: globalThis.clearTimeout.bind(globalThis),
-});
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@xyflow/react', () => ({
   Background: () => null,
@@ -57,6 +33,7 @@ vi.mock('../services/generativeUiEngine', async (importOriginal) => {
   };
 });
 
+vi.resetModules();
 const { useStitchStore } = await import('./useStitchStore');
 const { WorkspacePage } = await import('../pages/WorkspacePage');
 const { LivePreviewPane, PreviewConsoleDrawer } = await import(
@@ -70,6 +47,13 @@ const { ConnectGitHubModal } = await import('../components/modals/ConnectGitHubM
 const { ImportSheetModal } = await import('../components/modals/ImportSheetModal');
 const { GeminiKeyModal } = await import('../components/modals/GeminiKeyModal');
 const { ProductBriefModal } = await import('../components/modals/ProductBriefModal');
+
+afterAll(() => {
+  vi.doUnmock('@xyflow/react');
+  vi.doUnmock('react-router');
+  vi.doUnmock('../services/generativeUiEngine');
+  vi.resetModules();
+});
 
 type HookSlot = {
   kind: 'state' | 'ref' | 'memo' | 'callback' | 'effect' | 'syncExternalStore';

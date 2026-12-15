@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -81,5 +82,9 @@ export default defineConfig({
         },
       },
     },
+  },
+  test: {
+    isolate: false,
+    setupFiles: ['./src/test/setup.ts'],
   },
 });

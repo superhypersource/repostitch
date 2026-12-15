@@ -4,14 +4,46 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 const scryptAsync = promisify(crypto.scrypt);
+const DEFAULT_SCRYPT_COST = 16384;
+const TEST_SCRYPT_COST = 1024;
+const testSeedHashCache = new Map();
+
+/**
+ * Resolve scrypt parameters for the active environment.
+ * Production always enforces Node's default cost (N=16384), even if test
+ * environment variables such as VITEST=true are also present.
+ */
+export function resolveScryptOptions(env = process.env) {
+  const nodeEnv = String(env?.NODE_ENV || '').trim().toLowerCase();
+  if (nodeEnv === 'production') {
+    return { N: DEFAULT_SCRYPT_COST };
+  }
+  const isTestEnv =
+    String(env?.VITEST || '').trim().toLowerCase() === 'true' || nodeEnv === 'test';
+  return { N: isTestEnv ? TEST_SCRYPT_COST : DEFAULT_SCRYPT_COST };
+}
 
 /**
  * Synchronous scrypt helper reserved strictly for startup seed initialization.
  */
 function hashPasswordScryptSync(password) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64, resolveScryptOptions()).toString('hex');
   return `${salt}:${derived}`;
+}
+
+function getDemoSeedHash(secret, inMemory) {
+  const options = resolveScryptOptions();
+  if (inMemory && options.N === TEST_SCRYPT_COST) {
+    const cacheKey = `${options.N}:${secret}`;
+    let cached = testSeedHashCache.get(cacheKey);
+    if (!cached) {
+      cached = hashPasswordScryptSync(secret);
+      testSeedHashCache.set(cacheKey, cached);
+    }
+    return cached;
+  }
+  return hashPasswordScryptSync(secret);
 }
 
 /**
@@ -19,7 +51,7 @@ function hashPasswordScryptSync(password) {
  */
 export async function hashPasswordScrypt(password) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = (await scryptAsync(password, salt, 64)).toString('hex');
+  const derived = (await scryptAsync(password, salt, 64, resolveScryptOptions())).toString('hex');
   return `${salt}:${derived}`;
 }
 
@@ -30,7 +62,7 @@ export async function verifyPasswordScrypt(password, storedHash) {
   const [salt, keyHex] = String(storedHash || '').split(':');
   if (!salt || !keyHex) return false;
   const expected = Buffer.from(keyHex, 'hex');
-  const actual = await scryptAsync(password, salt, 64);
+  const actual = await scryptAsync(password, salt, 64, resolveScryptOptions());
   if (expected.length !== actual.length) return false;
   return crypto.timingSafeEqual(expected, actual);
 }
@@ -137,6 +169,7 @@ function applyEnvAdminBootstrap(state, env) {
 export function createSeedState(options = {}) {
   const env = options.env || process.env;
   const demoEnabled = isDemoSeedingEnabled(options);
+  const inMemory = Boolean(options.inMemory);
 
   const state = {
     version: 1,
@@ -146,7 +179,7 @@ export function createSeedState(options = {}) {
             id: 'acct_demo',
             name: 'Demo Builder',
             email: 'demo@repostitch.dev',
-            passwordHash: hashPasswordScryptSync('demo1234'),
+            passwordHash: getDemoSeedHash('demo1234', inMemory),
             provider: 'email',
             plan: 'team',
             createdAt: daysAgo(120),
@@ -256,7 +289,7 @@ export function createSeedState(options = {}) {
             id: 'key_1',
             name: 'CI / GitHub Actions',
             prefix: 'rsk_live_7f2a',
-            tokenHash: hashPasswordScryptSync('rsk_live_demo_ci_token'),
+            tokenHash: getDemoSeedHash('rsk_live_demo_ci_token', inMemory),
             scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
             createdAt: daysAgo(40),
             lastUsedAt: daysAgo(0.5),
@@ -331,6 +364,7 @@ export class RepoStitchDb {
     this.seedOptions = {
       env: options.env,
       demoMode: options.demoMode,
+      inMemory: this.inMemory,
     };
     const env = options.env || process.env;
     this.filePath =

@@ -1,22 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-// Zustand's persist middleware touches localStorage at import time. Provide a
-// tiny in-memory implementation so the store can be unit-tested in Node.
-const memory = new Map<string, string>();
-const localStorageStub = {
-  getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, String(value)),
-  removeItem: (key: string) => void memory.delete(key),
-  clear: () => memory.clear(),
-  key: (index: number) => [...memory.keys()][index] ?? null,
-  get length() {
-    return memory.size;
-  },
-};
-vi.stubGlobal('localStorage', localStorageStub);
-// Zustand's default storage is `() => window.localStorage`, so the browser
-// global must exist as well as `localStorage`.
-vi.stubGlobal('window', { localStorage: localStorageStub });
+import { beforeEach, describe, expect, it } from 'vitest';
 
 const {
   buildInvoicesForPlan,
@@ -256,13 +238,12 @@ describe('billing usage and plan-aware invoices', () => {
           billingCycle: 'monthly',
         },
         members: baseline.members,
-        apiKeys: baseline.apiKeys,
         projects: baseline.projects,
         audit: baseline.audit,
       },
       version: 0,
     };
-    localStorageStub.setItem('repostitch.org.v1', JSON.stringify(legacyState));
+    localStorage.setItem('repostitch.org.v1', JSON.stringify(legacyState));
     await useOrgStore.persist.rehydrate();
 
     const migrated = useOrgStore.getState();
