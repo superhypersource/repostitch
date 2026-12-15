@@ -9,6 +9,8 @@ dist-ssr/
 coverage/
 data/
 repostitch-out/
+eval-scorecard.json
+live-eval-scorecard.json
 *.local
 *.tsbuildinfo
 

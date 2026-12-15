@@ -1,0 +1,154 @@
+{
+  "version": "1.0.0",
+  "suite": "repostitch-rubric-eval",
+  "thresholds": {
+    "minBlueprintPassRate": 1.0,
+    "minHtmlPassRate": 1.0,
+    "minNegativeDetectionRate": 1.0,
+    "maxAvgPassingDefectScore": 5
+  },
+  "blueprintCases": [
+    {
+      "id": "bp-valid-agent-studio",
+      "expectPass": true,
+      "contexts": [
+        { "slug": "shadcn/ui", "framework": "React", "architectureLayer": "UI" },
+        { "slug": "vercel/ai-chatbot", "framework": "Next.js", "architectureLayer": "AI" }
+      ],
+      "blueprint": {
+        "productName": "AgentDock Studio",
+        "tagline": "Unified AI workspace stitching shadcn/ui components with vercel/ai-chatbot streaming.",
+        "targetAudience": "AI product engineering teams",
+        "coreProblemSolved": "Eliminates boilerplate when combining React design systems with streaming LLM backends.",
+        "designTone": "editorial-obsidian",
+        "accentColor": "#8B5CF6",
+        "synthesizedBy": "gemini",
+        "synthesizedModel": "gemini-2.5-flash-001",
+        "repoRoleMap": [
+          { "slug": "shadcn/ui", "role": "Accessible component primitives", "integrationNote": "Drives workspace shell and forms." },
+          { "slug": "vercel/ai-chatbot", "role": "Streaming agent orchestration", "integrationNote": "Handles chat threads and tool calls." }
+        ],
+        "landing": {
+          "heroHeadline": "Ship governed AI workspaces in minutes",
+          "heroSubheadline": "Compose shadcn/ui interfaces and vercel/ai-chatbot runtimes with deterministic quality gates.",
+          "primaryCta": "Launch Workspace",
+          "secondaryCta": "Inspect Architecture",
+          "features": [
+            { "title": "Tokenized Design System", "description": "Accessible dialogs, tables, and command palettes from shadcn/ui.", "sourceRepo": "shadcn/ui" },
+            { "title": "Streaming Agent Runtime", "description": "Multi-turn tool execution and chat persistence from vercel/ai-chatbot.", "sourceRepo": "vercel/ai-chatbot" }
+          ]
+        },
+        "dashboard": {
+          "sidebarItems": ["Overview", "Agents", "Telemetry", "Settings"],
+          "kpis": [{ "label": "Active Agents", "value": "14", "delta": "+3" }],
+          "primaryActionLabel": "Deploy Agent",
+          "modules": [
+            { "title": "UI Primitive Kit", "repoSlug": "shadcn/ui", "summary": "Renders interactive cards and dialogs.", "metric": "42 components" },
+            { "title": "Chat Orchestrator", "repoSlug": "vercel/ai-chatbot", "summary": "Streams model completions over SSE.", "metric": "180ms TTFT" }
+          ]
+        },
+        "mobile": {
+          "tabs": ["Home", "Workspace", "Activity", "Profile"],
+          "greeting": "Ready to monitor live agent runs",
+          "quickActions": ["New Run", "Inspect Logs", "Share"],
+          "cards": [
+            { "title": "Agent Queue", "subtitle": "Powered by vercel/ai-chatbot", "badge": "Live", "repoSlug": "vercel/ai-chatbot" }
+          ]
+        },
+        "onboarding": {
+          "welcomeHeadline": "Connect your workspace repositories",
+          "steps": [
+            { "title": "Configure UI Kit", "description": "Load tokens from shadcn/ui.", "repoSlug": "shadcn/ui" }
+          ],
+          "roles": ["Architect", "Engineer", "Designer"]
+        },
+        "pricing": {
+          "billingHeadline": "Predictable workspace inference tiers",
+          "workflowSteps": [
+            { "stage": "Compose", "repoSlug": "shadcn/ui", "action": "Generate tokenized UI surfaces" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bp-regression-placeholder-and-missing-repo",
+      "expectPass": false,
+      "expectedCategories": ["placeholder", "repo-coverage", "contract"],
+      "contexts": [
+        { "slug": "shadcn/ui", "framework": "React", "architectureLayer": "UI" },
+        { "slug": "better-auth/better-auth", "framework": "TypeScript", "architectureLayer": "Auth" }
+      ],
+      "blueprint": {
+        "productName": "BrokenApp",
+        "tagline": "Lorem ipsum dolor sit amet",
+        "targetAudience": "Developers",
+        "coreProblemSolved": "Placeholder text here",
+        "designTone": "minimal",
+        "accentColor": "#8B5CF6",
+        "synthesizedBy": "local",
+        "repoRoleMap": [],
+        "landing": {
+          "heroHeadline": "Welcome",
+          "heroSubheadline": "Lorem ipsum placeholder text",
+          "primaryCta": "Go",
+          "secondaryCta": "More",
+          "features": [
+            { "title": "UI", "description": "Basic UI", "sourceRepo": "shadcn/ui" }
+          ]
+        },
+        "dashboard": {
+          "sidebarItems": ["Home"],
+          "kpis": [],
+          "primaryActionLabel": "Run",
+          "modules": []
+        },
+        "mobile": {
+          "tabs": ["Home"],
+          "greeting": "Hi",
+          "quickActions": [],
+          "cards": []
+        },
+        "onboarding": {
+          "welcomeHeadline": "Start",
+          "steps": [],
+          "roles": []
+        },
+        "pricing": {
+          "billingHeadline": "Pricing",
+          "workflowSteps": []
+        }
+      }
+    }
+  ],
+  "htmlCases": [
+    {
+      "id": "html-valid-dashboard",
+      "expectPass": true,
+      "surface": "dashboard",
+      "repoSlugs": ["shadcn/ui", "vercel/ai-chatbot"],
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><title>AgentDock Dashboard</title><style>:root{--bg:#09090B;--fg:#FAFAFA;}body{background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;}</style></head><body><main><h1>AgentDock Studio</h1><p>Unified workspace powered by shadcn/ui and vercel/ai-chatbot.</p><button id=\"deploy-btn\" type=\"button\">Deploy Agent</button><div id=\"status\">Idle</div></main><script>document.getElementById('deploy-btn').addEventListener('click',function(){document.getElementById('status').textContent='Deployed';});</script></body></html>"
+    },
+    {
+      "id": "html-valid-mobile",
+      "expectPass": true,
+      "surface": "mobile",
+      "repoSlugs": ["shadcn/ui", "open-webui"],
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><title>AgentDock Mobile</title><style>body{background:#09090B;color:#FAFAFA;font-family:system-ui,sans-serif;}</style></head><body><main><h1>Mobile Companion</h1><p>Connected repositories: shadcn/ui and open-webui.</p><nav><button type=\"button\" data-tab=\"home\">Home</button><button type=\"button\" data-tab=\"workspace\">Workspace</button><button type=\"button\" data-tab=\"activity\">Activity</button><button type=\"button\" data-tab=\"profile\">Profile</button></nav></main><script>document.querySelectorAll('button[data-tab]').forEach(function(btn){btn.addEventListener('click',function(){btn.setAttribute('aria-pressed','true');});});</script></body></html>"
+    },
+    {
+      "id": "html-valid-landing",
+      "expectPass": true,
+      "surface": "landing",
+      "repoSlugs": ["shadcn/ui", "better-auth"],
+      "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><title>AuthStitch</title><style>body{background:#09090B;color:#FAFAFA;font-family:system-ui,sans-serif;}</style></head><body><header><h1>AuthStitch Platform</h1><p>Built on shadcn/ui and better-auth for zero-trust enterprise onboarding.</p></header><form id=\"waitlist\"><input type=\"email\" aria-label=\"Work email\" /><button type=\"submit\">Request Access</button></form><script>document.getElementById('waitlist').addEventListener('submit',function(e){e.preventDefault();});</script></body></html>"
+    },
+    {
+      "id": "html-regression-cdn-truncated-placeholder",
+      "expectPass": false,
+      "expectedCategories": ["closing-tags", "external-cdn", "repo-coverage", "interactivity", "placeholder"],
+      "surface": "dashboard",
+      "repoSlugs": ["shadcn/ui", "vercel/ai-chatbot"],
+      "html": "<!DOCTYPE html><html><head><script src=\"https://cdn.tailwindcss.com\"></script></head><body><h1>Lorem ipsum dolor sit amet</h1><p>Only mentions shadcn/ui</p>"
+    }
+  ]
+}
