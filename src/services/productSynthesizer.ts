@@ -682,6 +682,7 @@ export async function synthesizeProductBlueprint(params: {
   signal?: AbortSignal;
   maxIterations?: number;
   timeoutMs?: number;
+  forceLiveRefresh?: boolean;
 }): Promise<ProductBlueprint> {
   const {
     projectTitle,
@@ -696,6 +697,7 @@ export async function synthesizeProductBlueprint(params: {
     signal,
     maxIterations = DEFAULT_MAX_ITERATIONS,
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
+    forceLiveRefresh = false,
   } = params;
 
   const resolvedConfig: LlmConfig = llmConfig ?? {
@@ -708,7 +710,8 @@ export async function synthesizeProductBlueprint(params: {
     stage: SwarmStepEntry['stage'],
     agentName: string,
     status: SwarmStepEntry['status'],
-    summary: string
+    summary: string,
+    extra?: Pick<SwarmStepEntry, 'rateLimited' | 'resetAt' | 'findings'>
   ) => {
     const entry: SwarmStepEntry = {
       id: `swarm-${stage}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -717,20 +720,52 @@ export async function synthesizeProductBlueprint(params: {
       status,
       summary,
       timestamp: nowTime(),
+      ...extra,
     };
     swarmLog.push(entry);
     onSwarmStep?.(entry);
   };
 
   // STAGE 1: SCOUT
+  const hasGitHubToken = Boolean(githubToken && githubToken.trim().length > 0);
+  const rateLimitedRepos: string[] = [];
+  let rateLimitResetAt: number | null = null;
+
   const contexts: RepoEnrichedContext[] = await Promise.all(
     repos.map(async (repo) => {
       const selectedComponents = repo.components
         .filter((c) => c.selected && !c.isPlaceholder)
         .map((c) => c.name);
 
+      const fallbackContext: RepoEnrichedContext = {
+        slug: repo.slug,
+        description: repo.description,
+        topics: repo.topics ?? [],
+        readmeExcerpt: repo.readmeSummary || '',
+        selectedComponents,
+        framework: repo.framework,
+        architectureLayer: repo.architectureLayer,
+      };
+
+      // Bypass GitHub API fetches for bundled presets unless explicitly refreshing with an active token
+      if (repo.fetchStatus === 'preset' && !(forceLiveRefresh && hasGitHubToken)) {
+        return fallbackContext;
+      }
+
+      // Reuse already-fetched live repository metadata without re-fetching GitHub
+      if (repo.fetchStatus === 'live' && !forceLiveRefresh) {
+        return fallbackContext;
+      }
+
       try {
         const extra = await fetchRepoContextForSynthesis(repo.owner, repo.repo, githubToken);
+        if (extra.rateLimited) {
+          rateLimitedRepos.push(repo.slug);
+          if (typeof extra.resetAt === 'number' && extra.resetAt > 0) {
+            rateLimitResetAt =
+              rateLimitResetAt === null ? extra.resetAt : Math.min(rateLimitResetAt, extra.resetAt);
+          }
+        }
         return {
           slug: repo.slug,
           description: extra.description || repo.description,
@@ -740,16 +775,12 @@ export async function synthesizeProductBlueprint(params: {
           framework: repo.framework,
           architectureLayer: repo.architectureLayer,
         };
-      } catch {
-        return {
-          slug: repo.slug,
-          description: repo.description,
-          topics: repo.topics ?? [],
-          readmeExcerpt: repo.readmeSummary || '',
-          selectedComponents,
-          framework: repo.framework,
-          architectureLayer: repo.architectureLayer,
-        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/rate limit|403|429/i.test(msg)) {
+          rateLimitedRepos.push(repo.slug);
+        }
+        return fallbackContext;
       }
     })
   );
@@ -760,14 +791,30 @@ export async function synthesizeProductBlueprint(params: {
   );
   const fourZoneArchitecture = buildFourZoneArchitecture(repos, externalContextUrls);
 
-  recordStep(
-    'scout',
-    'Scout',
-    'done',
-    `Scanned ${contexts.length} repos + ${externalContextUrls.length} external specs (${Array.from(
-      new Set(contexts.map((c) => c.framework))
-    ).join(', ')})`
-  );
+  if (rateLimitedRepos.length > 0) {
+    const resetNote = rateLimitResetAt
+      ? ` Rate limit resets at ${new Date(rateLimitResetAt).toLocaleTimeString()}.`
+      : '';
+    recordStep(
+      'scout',
+      'Scout',
+      'warning',
+      `GitHub API rate limit reached for ${rateLimitedRepos.join(', ')}; continued with local repository metadata.${resetNote}`,
+      {
+        rateLimited: true,
+        resetAt: rateLimitResetAt,
+      }
+    );
+  } else {
+    recordStep(
+      'scout',
+      'Scout',
+      'done',
+      `Scanned ${contexts.length} repos + ${externalContextUrls.length} external specs (${Array.from(
+        new Set(contexts.map((c) => c.framework))
+      ).join(', ')})`
+    );
+  }
 
   // STAGE 2: ARCHITECT
   const contract = buildDesignContract(designPresetId, repos);

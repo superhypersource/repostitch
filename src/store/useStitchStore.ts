@@ -971,8 +971,17 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const existingPrivate = get().privateRepos.find(
       (r) => r.id === trimmed || r.slug === trimmed
     );
-    const existingPreset = PRESET_REPOS[trimmed];
     const parsed = parseGitHubRepoUrl(trimmed);
+    const existingPreset =
+      PRESET_REPOS[trimmed] ??
+      (parsed ? PRESET_REPOS[parsed.displaySlug] : undefined) ??
+      (parsed
+        ? Object.values(PRESET_REPOS).find(
+            (p) =>
+              p.owner.toLowerCase() === parsed.owner.toLowerCase() &&
+              p.repo.toLowerCase() === parsed.repo.toLowerCase()
+          )
+        : undefined);
     const id = existingPrivate?.id ?? existingPreset?.id ?? parsed?.displaySlug ?? trimmed;
 
     const alreadyOnCanvas = get().workspaceRepos.some((r) => r.id === id);
@@ -1017,13 +1026,27 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       };
     });
 
+    const activeToken = get().githubToken;
+    if (existingPreset && (!activeToken || !activeToken.trim())) {
+      const [synth, ui] = await loadWorkspaceEngines();
+      workspaceInitialized = true;
+      graphSyncSeq += 1;
+      set((state) => buildGraphSyncedPatch(state, synth, ui));
+      persistWorkspaceState(get);
+      get().appendLog(
+        'success',
+        `✓ Linked preset ${seedRepo.slug} · ${seedRepo.components.length} bundled modules`
+      );
+      return;
+    }
+
     get().appendLog('info', `[github] Inspecting ${seedRepo.owner}/${seedRepo.repo}...`);
 
     try {
       const liveRepo = await fetchGitHubRepo(trimmed, {
         accent: nextAccent,
         existing: seedRepo,
-        token: get().githubToken,
+        token: activeToken,
       });
 
       const [synth, ui] = await loadWorkspaceEngines();
@@ -1137,6 +1160,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         accent: target.accent,
         existing: target,
         token: get().githubToken,
+        bypassCache: true,
       });
 
       const [synth, ui] = await loadWorkspaceEngines();
@@ -1445,6 +1469,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         accent: target.accent,
         existing: target,
         token: get().githubToken,
+        bypassCache: true,
       });
       set((state) => ({
         workspaceRepos: state.workspaceRepos.map((r) =>
@@ -1617,7 +1642,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         onSwarmStep: (entry) => {
           set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
           get().appendLog(
-            entry.status === 'retake' ? 'warning' : 'info',
+            entry.status === 'retake' || entry.status === 'warning' ? 'warning' : 'info',
             `[${entry.agentName}] ${entry.summary}`
           );
         },
@@ -2176,6 +2201,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       interface SeededSheetEntry {
         input: string;
         seedRepo: RepoItem;
+        isPreset: boolean;
         isPresetOrPrivate: boolean;
         repoIndex: number;
       }
@@ -2186,8 +2212,17 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         const existingPrivate = initialState.privateRepos.find(
           (r) => r.id === trimmed || r.slug === trimmed
         );
-        const existingPreset = PRESET_REPOS[trimmed];
         const parsed = parseGitHubRepoUrl(trimmed);
+        const existingPreset =
+          PRESET_REPOS[trimmed] ??
+          (parsed ? PRESET_REPOS[parsed.displaySlug] : undefined) ??
+          (parsed
+            ? Object.values(PRESET_REPOS).find(
+                (p) =>
+                  p.owner.toLowerCase() === parsed.owner.toLowerCase() &&
+                  p.repo.toLowerCase() === parsed.repo.toLowerCase()
+              )
+            : undefined);
         const id = existingPrivate?.id ?? existingPreset?.id ?? parsed?.displaySlug ?? trimmed;
 
         if (seenIds.has(id)) {
@@ -2207,6 +2242,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         seededEntries.push({
           input: trimmed,
           seedRepo,
+          isPreset: Boolean(existingPreset),
           isPresetOrPrivate: Boolean(existingPreset || existingPrivate),
           repoIndex,
         });
@@ -2250,14 +2286,23 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         });
 
         await runWithConcurrency(seededEntries, SHEET_IMPORT_MAX_CONCURRENCY, async (entry) => {
-          const { input, seedRepo, isPresetOrPrivate } = entry;
+          const { input, seedRepo, isPreset, isPresetOrPrivate } = entry;
+          const activeToken = get().githubToken;
+          if (isPreset && (!activeToken || !activeToken.trim())) {
+            get().appendLog(
+              'success',
+              `✓ Linked preset ${seedRepo.slug} · ${seedRepo.components.length} bundled modules`
+            );
+            return;
+          }
+
           get().appendLog('info', `[github] Inspecting ${seedRepo.owner}/${seedRepo.repo}...`);
 
           try {
             const liveRepo = await fetchGitHubRepo(input, {
               accent: seedRepo.accent,
               existing: seedRepo,
-              token: get().githubToken,
+              token: activeToken,
             });
 
             set((state) => ({
