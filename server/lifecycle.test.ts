@@ -97,7 +97,8 @@ describe('RepoStitch service lifecycle and health probes', () => {
       { isDraining: () => draining }
     );
     expect(drainingRes.status).toBe(503);
-    expect(drainingRes.headers.Connection).toBe('close');
+    const drainingHeaders = drainingRes.headers as Record<string, string | undefined>;
+    expect(drainingHeaders.Connection).toBe('close');
     const drainingBody = JSON.parse(drainingRes.body as string);
     expect(drainingBody.status).toBe('draining');
     expect(drainingBody.ready).toBe(false);
@@ -200,7 +201,7 @@ describe('RepoStitch service lifecycle and health probes', () => {
           errors.push(chunk);
           return true;
         },
-      } as unknown as NodeJS.WriteStream,
+      },
       onError: (_err: unknown, message: string) => {
         capturedMessage = message;
       },
