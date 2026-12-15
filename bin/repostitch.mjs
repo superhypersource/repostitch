@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import JSZip from 'jszip';
 
 const CONFIG_PATH = path.join(os.homedir(), '.config', 'repostitch', 'config.json');
 
@@ -212,6 +211,7 @@ export async function apiRequest(apiUrl, token, reqPath, options = {}) {
 }
 
 export async function extractZipBuffer(buffer, outDir) {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(buffer);
   const resolvedRoot = path.resolve(outDir);
   const filesToWrite = [];
