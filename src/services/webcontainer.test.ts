@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ensureBaseAndServerWithInstance,
+  newShellProcess,
+  spawnWebContainerShell,
   type SpawnedWebContainerProcess,
   type WebContainerLike,
 } from './webcontainer';
@@ -135,3 +137,79 @@ describe('webcontainer timeout and cleanup guards', () => {
     expect(devCalls).toBe(2);
   });
 });
+
+describe('interactive WebContainer shell launcher', () => {
+  beforeEach(() => {
+    delete (globalThis as { __REPOSTITCH_WC_STATE__?: unknown }).__REPOSTITCH_WC_STATE__;
+    delete (globalThis as { __REPOSTITCH_WC_INSTANCE__?: unknown }).__REPOSTITCH_WC_INSTANCE__;
+    delete (globalThis as { __REPOSTITCH_WC_PROMISE__?: unknown }).__REPOSTITCH_WC_PROMISE__;
+  });
+
+  it('spawns /bin/jsh with --osc and normalized terminal dimensions and exposes input/resize', async () => {
+    const resize = vi.fn();
+    const input = new WritableStream<string>();
+    const spawn = vi.fn(async (): Promise<SpawnedWebContainerProcess> => ({
+      output: createEmptyStream(),
+      input,
+      exit: new Promise<number>(() => {}),
+      kill: vi.fn(),
+      resize,
+    }));
+
+    const fakeWc: WebContainerLike = {
+      mount: vi.fn(async () => {}),
+      on: vi.fn(() => vi.fn()),
+      spawn,
+    };
+
+    const proc = await newShellProcess(fakeWc, { cols: 112.9, rows: 1 });
+    expect(spawn).toHaveBeenCalledWith('/bin/jsh', ['--osc'], {
+      terminal: { cols: 112, rows: 2 },
+    });
+    expect(proc.input).toBe(input);
+    proc.resize?.({ cols: 100, rows: 30 });
+    expect(resize).toHaveBeenCalledWith({ cols: 100, rows: 30 });
+  });
+
+  it('reuses existing bootWebContainerSingleton instance and mounts base template once', async () => {
+    const mount = vi.fn(async () => {});
+    const spawn = vi.fn(async (): Promise<SpawnedWebContainerProcess> => ({
+      output: createEmptyStream(),
+      input: new WritableStream<string>(),
+      exit: new Promise<number>(() => {}),
+      kill: vi.fn(),
+      resize: vi.fn(),
+    }));
+
+    const fakeSingleton = {
+      mount,
+      on: vi.fn(() => vi.fn()),
+      spawn,
+    };
+
+    (globalThis as { __REPOSTITCH_WC_INSTANCE__?: unknown }).__REPOSTITCH_WC_INSTANCE__ =
+      fakeSingleton;
+
+    await spawnWebContainerShell({ dimensions: { cols: 90, rows: 25 } });
+    await spawnWebContainerShell({ dimensions: { cols: 100, rows: 30 } });
+
+    expect(mount).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(spawn).toHaveBeenNthCalledWith(1, '/bin/jsh', ['--osc'], {
+      terminal: { cols: 90, rows: 25 },
+    });
+    expect(spawn).toHaveBeenNthCalledWith(2, '/bin/jsh', ['--osc'], {
+      terminal: { cols: 100, rows: 30 },
+    });
+  });
+
+  it('rejects when crossOriginIsolated is false and no singleton exists', async () => {
+    vi.stubGlobal('window', { crossOriginIsolated: false });
+    try {
+      await expect(spawnWebContainerShell()).rejects.toThrow(/Cross-Origin Isolation/i);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+

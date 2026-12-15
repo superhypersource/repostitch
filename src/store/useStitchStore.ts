@@ -293,11 +293,14 @@ interface StitchState {
   setAllowRemix: (allow: boolean) => void;
   refreshPreview: () => void;
   appendLog: (type: ConsoleLogEntry['type'], message: string) => void;
+  clearLogs: () => void;
   bootWebContainer: () => Promise<void>;
   ensureWorkspaceInitialized: () => Promise<void>;
   buildShareableUrl: () => string;
   restoreFromShareHashOrStorage: () => Promise<boolean>;
 }
+
+export const MAX_CONSOLE_LOGS = 500;
 
 const DEFAULT_WORKSPACE_REPOS: RepoItem[] = [
   PRESET_REPOS['shadcn/ui'],
@@ -1218,7 +1221,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         inspectedRepoId: state.inspectedRepoId === repoId ? null : state.inspectedRepoId,
         ...buildSyncOrDeferredGraphPatch(nextState, set, get),
         consoleLogs: [
-          ...state.consoleLogs,
+          ...state.consoleLogs.slice(-(MAX_CONSOLE_LOGS - 1)),
           {
             id: `rm-${Date.now()}`,
             timestamp: nowTime(),
@@ -2546,7 +2549,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   appendLog: (type, message) =>
     set((state) => ({
       consoleLogs: [
-        ...state.consoleLogs.slice(-49),
+        ...state.consoleLogs.slice(-(MAX_CONSOLE_LOGS - 1)),
         {
           id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           timestamp: nowTime(),
@@ -2555,6 +2558,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         },
       ],
     })),
+
+  clearLogs: () => set({ consoleLogs: [] }),
 
   bootWebContainer: async () => {
     if (typeof window !== 'undefined' && !window.crossOriginIsolated) {

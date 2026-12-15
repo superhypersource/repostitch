@@ -83,6 +83,8 @@ own licenses. This file is informational; each package ships its full text.
 | @vitest/mocker | 5.1.2 | MIT |
 | @vitest/spy | 5.1.2 | MIT |
 | @webcontainer/api | 1.6.4 | MIT |
+| @xterm/addon-fit | 0.11.0 | MIT |
+| @xterm/xterm | 6.0.0 | MIT |
 | @xyflow/react | 13.0.3 | MIT |
 | @xyflow/system | 1.0.1 | MIT |
 | any-promise | 1.3.0 | MIT |
