@@ -129,4 +129,166 @@ describe('useStitchStore multi-turn refinement history & runtime error bridge', 
         .consoleLogs.some((l) => l.message.includes('Reached auto-repair cap'))
     ).toBe(true);
   });
+
+  it('persists refinement history and HTML versions to IndexedDB and restores them on reload without changing #s= share URLs', async () => {
+    const localStorageMem = new Map<string, string>();
+    const localStorageStub = {
+      getItem: (key: string) => localStorageMem.get(key) ?? null,
+      setItem: (key: string, value: string) => void localStorageMem.set(key, String(value)),
+      removeItem: (key: string) => void localStorageMem.delete(key),
+      clear: () => localStorageMem.clear(),
+      key: (index: number) => [...localStorageMem.keys()][index] ?? null,
+      get length() {
+        return localStorageMem.size;
+      },
+    };
+    const idbBacking = new Map<string, unknown>();
+    const fakeIdb = {
+      open: () => {
+        const req: Record<string, unknown> = {
+          result: null,
+          onerror: null,
+          onsuccess: null,
+          onupgradeneeded: null,
+          onblocked: null,
+        };
+        const fakeDb = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => ({}),
+          close: () => {},
+          transaction: () => {
+            const tx: Record<string, unknown> = {
+              oncomplete: null,
+              onerror: null,
+              onabort: null,
+              objectStore: () => ({
+                put: (value: { workspaceKey: string }) => {
+                  const putReq: Record<string, unknown> = { onerror: null, onsuccess: null };
+                  queueMicrotask(() => {
+                    idbBacking.set(value.workspaceKey, structuredClone(value));
+                    (putReq.onsuccess as (() => void) | null)?.();
+                    (tx.oncomplete as (() => void) | null)?.();
+                  });
+                  return putReq;
+                },
+                get: (key: string) => {
+                  const getReq: Record<string, unknown> = {
+                    result: undefined,
+                    onerror: null,
+                    onsuccess: null,
+                  };
+                  queueMicrotask(() => {
+                    const found = idbBacking.get(key);
+                    getReq.result = found ? structuredClone(found) : undefined;
+                    (getReq.onsuccess as (() => void) | null)?.();
+                    (tx.oncomplete as (() => void) | null)?.();
+                  });
+                  return getReq;
+                },
+                delete: (key: string) => {
+                  const delReq: Record<string, unknown> = { onerror: null, onsuccess: null };
+                  queueMicrotask(() => {
+                    idbBacking.delete(key);
+                    (delReq.onsuccess as (() => void) | null)?.();
+                    (tx.oncomplete as (() => void) | null)?.();
+                  });
+                  return delReq;
+                },
+              }),
+            };
+            return tx;
+          },
+        };
+        queueMicrotask(() => {
+          req.result = fakeDb;
+          (req.onsuccess as (() => void) | null)?.();
+        });
+        return req as unknown as IDBOpenDBRequest;
+      },
+    } as unknown as IDBFactory;
+
+    vi.stubGlobal('localStorage', localStorageStub);
+    vi.stubGlobal('indexedDB', fakeIdb);
+    vi.stubGlobal('window', {
+      localStorage: localStorageStub,
+      indexedDB: fakeIdb,
+      location: { origin: 'http://localhost:5173', hash: '', pathname: '/workspace' },
+      history: { replaceState: () => {} },
+    });
+
+    vi.resetModules();
+    const { useStitchStore: freshStore1 } = await import('./useStitchStore');
+    const { decodeWorkspaceSnapshot } = await import('../services/shareState');
+
+    await freshStore1.getState().ensureWorkspaceInitialized();
+    await freshStore1.getState().refineDesign('Add compact telemetry cards');
+    await freshStore1.getState().refineDesign('Switch header to monochrome');
+    freshStore1.getState().selectHtmlVersion(1);
+
+    // Allow microtask queue for IndexedDB writes to settle
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Share URL must remain compact and unchanged (no refinementHistory or htmlVersions)
+    const shareUrl = freshStore1.getState().buildShareableUrl();
+    const hash = shareUrl.slice(shareUrl.indexOf('#s='));
+    const decoded = decodeWorkspaceSnapshot(hash);
+    expect(decoded).not.toBeNull();
+    expect(Object.keys(decoded ?? {}).sort()).toEqual([
+      'designPresetId',
+      'externalContextUrls',
+      'productBrief',
+      'projectTitle',
+      'repoSlugs',
+      'surfaceMode',
+      'v',
+    ]);
+
+    // Simulate full browser reload by resetting modules and calling restoreFromShareHashOrStorage
+    vi.resetModules();
+    const { useStitchStore: freshStore2 } = await import('./useStitchStore');
+    const restored = await freshStore2.getState().restoreFromShareHashOrStorage();
+    expect(restored).toBe(true);
+
+    const restoredState = freshStore2.getState();
+    expect(restoredState.refinementHistory.dashboard).toHaveLength(2);
+    expect(restoredState.refinementHistory.dashboard[0].instruction).toBe(
+      'Add compact telemetry cards'
+    );
+    expect(restoredState.refinementHistory.dashboard[1].instruction).toBe(
+      'Switch header to monochrome'
+    );
+    expect(restoredState.htmlVersions.dashboard.length).toBeGreaterThanOrEqual(3);
+    expect(restoredState.activeHtmlVersionIndex.dashboard).toBe(1);
+
+    // Clearing history clears active surface turns and persists
+    freshStore2.getState().clearRefinementHistory('dashboard');
+    expect(freshStore2.getState().refinementHistory.dashboard).toHaveLength(0);
+
+    // Starting a new workspace via inventProduct resets stored history cleanly
+    await freshStore2.getState().refineDesign('Temporary turn before invent');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(idbBacking.size).toBeGreaterThan(0);
+
+    await freshStore2.getState().inventProduct();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(freshStore2.getState().refinementHistory.dashboard).toHaveLength(0);
+    expect(idbBacking.size).toBe(0);
+  });
+
+  it('continues refining normally in memory when IndexedDB throws errors', async () => {
+    const brokenIdb = {
+      open: () => {
+        throw new Error('SecurityError: IndexedDB unavailable in private mode');
+      },
+    } as unknown as IDBFactory;
+
+    vi.stubGlobal('indexedDB', brokenIdb);
+    await useStitchStore.getState().ensureWorkspaceInitialized();
+    await expect(
+      useStitchStore.getState().refineDesign('Add rounded card borders')
+    ).resolves.toBeUndefined();
+
+    const turns = useStitchStore.getState().refinementHistory.dashboard;
+    expect(turns.some((t) => t.instruction === 'Add rounded card borders')).toBe(true);
+  });
 });

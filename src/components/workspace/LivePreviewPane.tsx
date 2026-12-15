@@ -13,6 +13,7 @@ import {
 } from '../../services/slashGraphDossier';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { RefinementHistoryDrawer } from './RefinementHistoryDrawer';
 import type {
   DesignPresetId,
   PreviewDevice,
@@ -34,6 +35,7 @@ export function LivePreviewPane() {
     setDesignPreset,
     htmlVersions,
     activeHtmlVersionIndex,
+    refinementHistory,
     selectHtmlVersion,
     isGeneratingDesign,
     generateDesign,
@@ -68,6 +70,7 @@ export function LivePreviewPane() {
       setDesignPreset: s.setDesignPreset,
       htmlVersions: s.htmlVersions,
       activeHtmlVersionIndex: s.activeHtmlVersionIndex,
+      refinementHistory: s.refinementHistory,
       selectHtmlVersion: s.selectHtmlVersion,
       isGeneratingDesign: s.isGeneratingDesign,
       generateDesign: s.generateDesign,
@@ -99,8 +102,11 @@ export function LivePreviewPane() {
   const [copiedDossier, setCopiedDossier] = useState(false);
   const [copiedArchitecture, setCopiedArchitecture] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState('');
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
+  const refineInputRef = useRef<HTMLInputElement>(null);
+  const historyToggleRef = useRef<HTMLButtonElement>(null);
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
@@ -134,6 +140,7 @@ export function LivePreviewPane() {
   );
 
   const currentVersions = htmlVersions[surfaceMode] ?? [];
+  const currentTurns = refinementHistory[surfaceMode] ?? [];
   const activeIdx = Math.min(
     activeHtmlVersionIndex[surfaceMode] ?? 0,
     Math.max(0, currentVersions.length - 1)
@@ -257,6 +264,11 @@ export function LivePreviewPane() {
     const text = refinePrompt;
     setRefinePrompt('');
     await refineDesign(text);
+  };
+
+  const handleReusePrompt = (promptText: string) => {
+    setRefinePrompt(promptText);
+    refineInputRef.current?.focus();
   };
 
   const handleDownloadHtml = () => {
@@ -576,7 +588,7 @@ export function LivePreviewPane() {
 
       {/* Collapsible Product Blueprint Banner + Version Switcher */}
       <div className="border-b border-outline bg-surface/80 shrink-0">
-        <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+        <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
           <button
             type="button"
             onClick={() => setBlueprintExpanded((v) => !v)}
@@ -649,8 +661,9 @@ export function LivePreviewPane() {
                     key={ver.id}
                     type="button"
                     onClick={() => selectHtmlVersion(realIdx)}
-                    title={ver.prompt}
-                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
+                    aria-pressed={isActive}
+                    aria-label={`Switch to ${ver.versionLabel}: ${ver.prompt}`}
+                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
                       isActive
                         ? 'bg-primary text-on-primary font-semibold'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -661,6 +674,24 @@ export function LivePreviewPane() {
                 );
               })}
             </div>
+            <button
+              ref={historyToggleRef}
+              type="button"
+              onClick={() => setIsHistoryOpen((prev) => !prev)}
+              aria-expanded={isHistoryOpen}
+              aria-controls="refinement-history-drawer"
+              aria-label={`Toggle refinement history (${currentTurns.length} ${currentTurns.length === 1 ? 'turn' : 'turns'}, ${currentVersions.length} ${currentVersions.length === 1 ? 'version' : 'versions'})`}
+              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+                isHistoryOpen
+                  ? 'bg-primary/20 border-primary text-primary font-semibold'
+                  : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-primary/60'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                history
+              </span>
+              <span>History ({currentTurns.length})</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -1383,6 +1414,12 @@ export function LivePreviewPane() {
         {/* Floating Stitch-Style "Refine Design" Prompt Bar */}
         {previewMode === 'stitch' && (
           <div className="flex flex-col gap-1.5 shrink-0">
+            <RefinementHistoryDrawer
+              isOpen={isHistoryOpen}
+              onClose={() => setIsHistoryOpen(false)}
+              onReusePrompt={handleReusePrompt}
+              toggleButtonRef={historyToggleRef}
+            />
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
                 Quick add
@@ -1412,6 +1449,7 @@ export function LivePreviewPane() {
                 auto_awesome
               </span>
               <input
+                ref={refineInputRef}
                 type="text"
                 value={refinePrompt}
                 onChange={(e) => setRefinePrompt(e.target.value)}
