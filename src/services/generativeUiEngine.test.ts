@@ -177,4 +177,32 @@ describe('generativeUiEngine local synthesis & refinement', () => {
     expect(once).toContain('unhandledrejection');
     expect(twice.match(/id="repostitch-runtime-bridge"/g)?.length).toBe(1);
   });
+
+  it('emits responsive topbar breakpoints and a single-line scrollable nav row across all surfaces', () => {
+    const surfaces = ['landing', 'dashboard', 'onboarding', 'pricing', 'mobile'] as const;
+    for (const surface of surfaces) {
+      const html = buildLocalStitchHtml({
+        blueprint: sampleBlueprint,
+        repos: sampleRepos,
+        surface,
+        presetId: 'framer',
+      });
+
+      expect(html).toContain('<nav aria-label="App routes" class="topbar-nav">');
+      expect(html).not.toContain('flex-wrap:wrap;background:transparent;');
+      expect(html).toContain('.top-route-btn { padding: 4px 9px; font-size: 11px; white-space: nowrap; flex-shrink: 0; }');
+      expect(html).toContain('@media (max-width: 900px)');
+      expect(html).toContain('@media (max-width: 520px)');
+      expect(html).toContain('order: 3; flex: 1 0 100%;');
+      expect(html).toContain('overflow-x: auto;');
+      expect(html).toContain('scrollbar-width: none;');
+      expect(html).toContain('.topbar-actions .pill { display: none; }');
+      expect(html).toContain('.brand-sub { display: none; }');
+      expect(html).toContain('id="open-runner-btn"');
+
+      for (const routeSurface of surfaces) {
+        expect(html).toContain(`data-route-surface="${routeSurface}"`);
+      }
+    }
+  });
 });
