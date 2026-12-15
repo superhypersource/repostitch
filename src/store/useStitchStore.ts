@@ -198,6 +198,7 @@ interface StitchState {
   lastRuntimeError: RuntimePreviewError | null;
   runtimeRepairAttempts: Record<string, number>;
   isGeneratingDesign: boolean;
+  generatingSurfaces: SurfaceMode[];
   productBlueprint: ProductBlueprint;
   externalContextUrls: ExternalContextUrl[];
   swarmSteps: SwarmStepEntry[];
@@ -640,24 +641,289 @@ function buildSyncOrDeferredGraphPatch(
 }
 
 const SHEET_IMPORT_MAX_CONCURRENCY = 4;
+export const MULTI_SCREEN_CONCURRENCY = 3;
+
+type StitchSet = (
+  partial:
+    | StitchState
+    | Partial<StitchState>
+    | ((state: StitchState) => StitchState | Partial<StitchState>)
+) => void;
+type StitchGet = () => StitchState;
+
+type SurfaceGenerationOutcome = 'succeeded' | 'fallback' | 'aborted' | 'failed';
+
+function addGeneratingSurface(
+  current: SurfaceMode[],
+  surface: SurfaceMode
+): { generatingSurfaces: SurfaceMode[]; isGeneratingDesign: boolean } {
+  const next = current.includes(surface) ? current : [...current, surface];
+  return { generatingSurfaces: next, isGeneratingDesign: next.length > 0 };
+}
+
+function removeGeneratingSurface(
+  current: SurfaceMode[],
+  surface: SurfaceMode,
+  keepGeneratingFlag = false
+): { generatingSurfaces: SurfaceMode[]; isGeneratingDesign: boolean } {
+  const next = current.filter((s) => s !== surface);
+  return {
+    generatingSurfaces: next,
+    isGeneratingDesign: keepGeneratingFlag || next.length > 0,
+  };
+}
 
 async function runWithConcurrency<T>(
   items: readonly T[],
   limit: number,
-  worker: (item: T) => Promise<void>
+  worker: (item: T) => Promise<void>,
+  signal?: AbortSignal
 ): Promise<void> {
-  if (items.length === 0) return;
+  if (items.length === 0 || signal?.aborted) return;
   const workerCount = Math.max(1, Math.min(limit, items.length));
   let nextIndex = 0;
 
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
-      while (nextIndex < items.length) {
+      while (nextIndex < items.length && !signal?.aborted) {
         const currentIndex = nextIndex++;
         await worker(items[currentIndex]);
       }
     })
   );
+}
+
+async function runInventProduct(
+  set: StitchSet,
+  get: StitchGet
+): Promise<{ aborted: boolean }> {
+  const state = get();
+  const targetRepos = getActiveWorkspaceRepos(state);
+  const llmConfig: LlmConfig = {
+    provider: state.llmProvider,
+    geminiApiKey: state.geminiApiKey,
+    openRouterApiKey: state.openRouterApiKey,
+    openRouterModel: state.openRouterModel,
+  };
+  const modelDesc = hasActiveLlmKey(llmConfig)
+    ? llmConfig.provider === 'openrouter'
+      ? `OpenRouter · ${llmConfig.openRouterModel}`
+      : `Gemini · ${DEFAULT_GEMINI_MODEL}`
+    : 'local engine';
+
+  const controller = startActiveAiRun();
+  set({
+    isSynthesizing: true,
+    isGeneratingDesign: false,
+    generatingSurfaces: [],
+    swarmSteps: [],
+  });
+  get().appendLog(
+    'info',
+    `[swarm] Starting Scout → Architect → Inventor → Bounded Retaker (${modelDesc})...`
+  );
+
+  try {
+    const [{ synthesizeProductBlueprint }, { buildLocalStitchHtml }] =
+      await loadWorkspaceEngines();
+    if (controller.signal.aborted) {
+      return { aborted: true };
+    }
+    const blueprint = await synthesizeProductBlueprint({
+      projectTitle: state.projectTitle,
+      repos: targetRepos,
+      designPresetId: state.designPresetId,
+      githubToken: state.githubToken,
+      geminiApiKey: state.geminiApiKey,
+      llmConfig,
+      productBrief: state.productBrief,
+      externalContextUrls: state.externalContextUrls,
+      signal: controller.signal,
+      onSwarmStep: (entry) => {
+        if (controller.signal.aborted) return;
+        set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+        get().appendLog(
+          entry.status === 'retake' ? 'warning' : 'info',
+          `[${entry.agentName}] ${entry.summary}`
+        );
+      },
+    });
+    if (controller.signal.aborted || blueprint.stopReason === 'aborted') {
+      if (activeAiAbortController === controller || activeAiAbortController === null) {
+        set({ isSynthesizing: false });
+      }
+      return { aborted: true };
+    }
+    workspaceInitialized = true;
+    graphSyncSeq += 1;
+    set((prev) => ({
+      productBlueprint: blueprint,
+      swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
+      isSynthesizing: false,
+      refinementHistory: createEmptyRefinementHistory(),
+      runtimeRepairAttempts: {},
+      htmlVersions: buildInitialHtmlVersions(
+        blueprint,
+        targetRepos,
+        prev.designPresetId,
+        buildLocalStitchHtml
+      ),
+      activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+      previewRefreshKey: prev.previewRefreshKey + 1,
+    }));
+    if (blueprint.synthesisError) {
+      get().appendLog(
+        'warning',
+        `! LLM synthesis fallback for "${blueprint.productName}": ${blueprint.synthesisError}`
+      );
+    } else {
+      get().appendLog(
+        'success',
+        `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.stopReason ? ` · ${blueprint.stopReason}` : ''}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
+      );
+    }
+    return { aborted: false };
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      set({ isSynthesizing: false });
+      const msg = err instanceof Error ? err.message : 'Synthesis failed';
+      get().appendLog('warning', `! ${msg}`);
+      return { aborted: false };
+    }
+    if (activeAiAbortController === controller || activeAiAbortController === null) {
+      set({ isSynthesizing: false });
+    }
+    return { aborted: true };
+  } finally {
+    finishActiveAiRun(controller);
+  }
+}
+
+async function runSurfaceDesignGeneration(
+  set: StitchSet,
+  get: StitchGet,
+  targetSurface: SurfaceMode,
+  signal: AbortSignal,
+  options?: { keepGeneratingFlag?: () => boolean }
+): Promise<SurfaceGenerationOutcome> {
+  if (signal.aborted) return 'aborted';
+
+  const state = get();
+  const targetRepos = getActiveWorkspaceRepos(state);
+  const llmConfig: LlmConfig = {
+    provider: state.llmProvider,
+    geminiApiKey: state.geminiApiKey,
+    openRouterApiKey: state.openRouterApiKey,
+    openRouterModel: state.openRouterModel,
+  };
+  const modelLabel = hasActiveLlmKey(llmConfig)
+    ? llmConfig.provider === 'openrouter'
+      ? `OpenRouter · ${llmConfig.openRouterModel}`
+      : `Gemini · ${DEFAULT_GEMINI_MODEL}`
+    : 'local generator';
+
+  set((prev) => ({
+    ...addGeneratingSurface(prev.generatingSurfaces, targetSurface),
+    previewMode: 'stitch',
+  }));
+  get().appendLog(
+    'info',
+    `[stitch-ui] Generating bespoke ${targetSurface} UI (${state.designPresetId} preset · ${modelLabel})...`
+  );
+
+  try {
+    await get().ensureWorkspaceInitialized();
+    if (signal.aborted) return 'aborted';
+
+    const { generateStitchHtml } = await loadGenerativeUiEngine();
+    if (signal.aborted) return 'aborted';
+
+    const result = await generateStitchHtml({
+      blueprint: get().productBlueprint,
+      repos: targetRepos,
+      surface: targetSurface,
+      presetId: state.designPresetId,
+      geminiApiKey: state.geminiApiKey,
+      llmConfig,
+      productBrief: state.productBrief,
+      externalContextUrls: state.externalContextUrls,
+      signal,
+      onSwarmStep: (entry) => {
+        if (signal.aborted) return;
+        set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+        get().appendLog(
+          entry.status === 'retake' ? 'warning' : 'info',
+          `[${entry.agentName}] ${entry.summary}`
+        );
+      },
+    });
+
+    if (signal.aborted || result.stopReason === 'aborted') {
+      return 'aborted';
+    }
+
+    const keepGenerating = options?.keepGeneratingFlag?.() ?? false;
+    set((prev) => {
+      const list = prev.htmlVersions[targetSurface] ?? [];
+      const nextVersionNum = list.length + 1;
+      const newEntry: StitchHtmlVersion = {
+        id: `v${nextVersionNum}-${targetSurface}-${Date.now()}`,
+        versionLabel: `v${nextVersionNum}`,
+        html: result.html,
+        prompt: `Generated ${targetSurface} (${prev.designPresetId})`,
+        presetId: prev.designPresetId,
+        source: result.source,
+        modelId: result.modelId,
+        fallbackReason: result.fallbackReason,
+        retakeCount: result.retakeCount ?? 0,
+        retakeNotes: result.retakeNotes ?? [],
+        stopReason: result.stopReason,
+        iterationsRun: result.iterationsRun,
+        defectScore: result.defectScore,
+        swarmLog: result.swarmLog,
+        budgetWarning: result.budgetWarning,
+        timestamp: nowTime(),
+      };
+      const updatedList = [...list, newEntry];
+      return {
+        ...removeGeneratingSurface(prev.generatingSurfaces, targetSurface, keepGenerating),
+        htmlVersions: {
+          ...prev.htmlVersions,
+          [targetSurface]: updatedList,
+        },
+        activeHtmlVersionIndex: {
+          ...prev.activeHtmlVersionIndex,
+          [targetSurface]: updatedList.length - 1,
+        },
+      };
+    });
+
+    if (result.fallbackReason) {
+      get().appendLog(
+        'warning',
+        `! LLM UI call failed (${result.fallbackReason}) — rendered Local Synthesizer fallback for ${targetSurface}`
+      );
+      return 'fallback';
+    }
+
+    get().appendLog(
+      'success',
+      `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.stopReason ? ` · ${result.stopReason}` : ''}${result.retakeCount ? ` · ${result.retakeCount} retakes` : ''})`
+    );
+    return 'succeeded';
+  } catch (err) {
+    if (signal.aborted) {
+      return 'aborted';
+    }
+    const msg = err instanceof Error ? err.message : 'Design generation failed';
+    get().appendLog('warning', `! ${msg}`);
+    return 'failed';
+  } finally {
+    if (!signal.aborted) {
+      const keepGenerating = options?.keepGeneratingFlag?.() ?? false;
+      set((prev) => removeGeneratingSurface(prev.generatingSurfaces, targetSurface, keepGenerating));
+    }
+  }
 }
 
 function buildWorkspaceSnapshot(state: StitchState): WorkspaceShareSnapshot {
@@ -716,6 +982,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   lastRuntimeError: null,
   runtimeRepairAttempts: {},
   isGeneratingDesign: false,
+  generatingSurfaces: [],
   productBlueprint: createEmptyBlueprint('My AI Workspace Stitch'),
   externalContextUrls: [],
   swarmSteps: [],
@@ -1580,180 +1847,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   inventProduct: async () => {
-    const state = get();
-    const targetRepos = getActiveWorkspaceRepos(state);
-    const llmConfig: LlmConfig = {
-      provider: state.llmProvider,
-      geminiApiKey: state.geminiApiKey,
-      openRouterApiKey: state.openRouterApiKey,
-      openRouterModel: state.openRouterModel,
-    };
-    const modelDesc = hasActiveLlmKey(llmConfig)
-      ? llmConfig.provider === 'openrouter'
-        ? `OpenRouter · ${llmConfig.openRouterModel}`
-        : `Gemini · ${DEFAULT_GEMINI_MODEL}`
-      : 'local engine';
-
-    const controller = startActiveAiRun();
-    set({ isSynthesizing: true, swarmSteps: [] });
-    get().appendLog(
-      'info',
-      `[swarm] Starting Scout → Architect → Inventor → Bounded Retaker (${modelDesc})...`
-    );
-
-    try {
-      const [{ synthesizeProductBlueprint }, { buildLocalStitchHtml }] =
-        await loadWorkspaceEngines();
-      const blueprint = await synthesizeProductBlueprint({
-        projectTitle: state.projectTitle,
-        repos: targetRepos,
-        designPresetId: state.designPresetId,
-        githubToken: state.githubToken,
-        geminiApiKey: state.geminiApiKey,
-        llmConfig,
-        productBrief: state.productBrief,
-        externalContextUrls: state.externalContextUrls,
-        signal: controller.signal,
-        onSwarmStep: (entry) => {
-          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
-          get().appendLog(
-            entry.status === 'retake' ? 'warning' : 'info',
-            `[${entry.agentName}] ${entry.summary}`
-          );
-        },
-      });
-      workspaceInitialized = true;
-      graphSyncSeq += 1;
-      set((prev) => ({
-        productBlueprint: blueprint,
-        swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
-        isSynthesizing: false,
-        refinementHistory: createEmptyRefinementHistory(),
-        runtimeRepairAttempts: {},
-        htmlVersions: buildInitialHtmlVersions(
-          blueprint,
-          targetRepos,
-          prev.designPresetId,
-          buildLocalStitchHtml
-        ),
-        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
-        previewRefreshKey: prev.previewRefreshKey + 1,
-      }));
-      if (blueprint.synthesisError) {
-        get().appendLog(
-          'warning',
-          `! LLM synthesis fallback for "${blueprint.productName}": ${blueprint.synthesisError}`
-        );
-      } else {
-        get().appendLog(
-          'success',
-          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.stopReason ? ` · ${blueprint.stopReason}` : ''}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
-        );
-      }
-    } catch (err) {
-      set({ isSynthesizing: false });
-      const msg = err instanceof Error ? err.message : 'Synthesis failed';
-      get().appendLog('warning', `! ${msg}`);
-    } finally {
-      finishActiveAiRun(controller);
-    }
+    await runInventProduct(set, get);
   },
 
   generateDesign: async (surfaceOverride) => {
     const state = get();
     const targetSurface = surfaceOverride ?? state.surfaceMode;
-    const targetRepos = getActiveWorkspaceRepos(state);
-    const llmConfig: LlmConfig = {
-      provider: state.llmProvider,
-      geminiApiKey: state.geminiApiKey,
-      openRouterApiKey: state.openRouterApiKey,
-      openRouterModel: state.openRouterModel,
-    };
-    const modelLabel = hasActiveLlmKey(llmConfig)
-      ? llmConfig.provider === 'openrouter'
-        ? `OpenRouter · ${llmConfig.openRouterModel}`
-        : `Gemini · ${DEFAULT_GEMINI_MODEL}`
-      : 'local generator';
-
     const controller = startActiveAiRun();
-    set({ isGeneratingDesign: true, previewMode: 'stitch' });
-    get().appendLog(
-      'info',
-      `[stitch-ui] Generating bespoke ${targetSurface} UI (${state.designPresetId} preset · ${modelLabel})...`
-    );
+    set({
+      generatingSurfaces: [targetSurface],
+      isGeneratingDesign: true,
+      previewMode: 'stitch',
+    });
 
     try {
-      await get().ensureWorkspaceInitialized();
-      const { generateStitchHtml } = await loadGenerativeUiEngine();
-      const result = await generateStitchHtml({
-        blueprint: get().productBlueprint,
-        repos: targetRepos,
-        surface: targetSurface,
-        presetId: state.designPresetId,
-        geminiApiKey: state.geminiApiKey,
-        llmConfig,
-        productBrief: state.productBrief,
-        externalContextUrls: state.externalContextUrls,
-        signal: controller.signal,
-        onSwarmStep: (entry) => {
-          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
-          get().appendLog(
-            entry.status === 'retake' ? 'warning' : 'info',
-            `[${entry.agentName}] ${entry.summary}`
-          );
-        },
-      });
-
-      set((prev) => {
-        const list = prev.htmlVersions[targetSurface] ?? [];
-        const nextVersionNum = list.length + 1;
-        const newEntry: StitchHtmlVersion = {
-          id: `v${nextVersionNum}-${targetSurface}-${Date.now()}`,
-          versionLabel: `v${nextVersionNum}`,
-          html: result.html,
-          prompt: `Generated ${targetSurface} (${prev.designPresetId})`,
-          presetId: prev.designPresetId,
-          source: result.source,
-          modelId: result.modelId,
-          fallbackReason: result.fallbackReason,
-          retakeCount: result.retakeCount ?? 0,
-          retakeNotes: result.retakeNotes ?? [],
-          stopReason: result.stopReason,
-          iterationsRun: result.iterationsRun,
-          defectScore: result.defectScore,
-          swarmLog: result.swarmLog,
-          budgetWarning: result.budgetWarning,
-          timestamp: nowTime(),
-        };
-        const updatedList = [...list, newEntry];
-        return {
-          isGeneratingDesign: false,
-          htmlVersions: {
-            ...prev.htmlVersions,
-            [targetSurface]: updatedList,
-          },
-          activeHtmlVersionIndex: {
-            ...prev.activeHtmlVersionIndex,
-            [targetSurface]: updatedList.length - 1,
-          },
-        };
-      });
-
-      if (result.fallbackReason) {
-        get().appendLog(
-          'warning',
-          `! LLM UI call failed (${result.fallbackReason}) — rendered Local Synthesizer fallback for ${targetSurface}`
-        );
-      } else {
-        get().appendLog(
-          'success',
-          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.stopReason ? ` · ${result.stopReason}` : ''}${result.retakeCount ? ` · ${result.retakeCount} retakes` : ''})`
-        );
-      }
-    } catch (err) {
-      set({ isGeneratingDesign: false });
-      const msg = err instanceof Error ? err.message : 'Design generation failed';
-      get().appendLog('warning', `! ${msg}`);
+      await runSurfaceDesignGeneration(set, get, targetSurface, controller.signal);
     } finally {
       finishActiveAiRun(controller);
     }
@@ -1761,28 +1869,80 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   generateAllSelectedScreens: async () => {
     const state = get();
-    const screens: SurfaceMode[] =
+    const rawScreens: SurfaceMode[] =
       state.productBrief.selectedScreens.length > 0
         ? state.productBrief.selectedScreens
         : ['landing', 'dashboard', 'mobile'];
+    const screens = Array.from(new Set(rawScreens));
 
     get().appendLog(
       'info',
       `[multi-screen] Building ${screens.length} screens from Product Brief (${screens.join(', ')})...`
     );
-    await get().inventProduct();
 
-    for (const screen of screens) {
-      await get().generateDesign(screen);
+    const { aborted: synthesisAborted } = await runInventProduct(set, get);
+    if (synthesisAborted) {
+      return;
     }
 
-    if (!screens.includes(get().surfaceMode)) {
-      set({ surfaceMode: screens[0] });
+    const controller = startActiveAiRun();
+    let batchSettled = false;
+    let succeededCount = 0;
+    let fallbackCount = 0;
+    let failedCount = 0;
+
+    set({
+      isGeneratingDesign: true,
+      generatingSurfaces: [],
+      previewMode: 'stitch',
+    });
+
+    try {
+      await runWithConcurrency(
+        screens,
+        MULTI_SCREEN_CONCURRENCY,
+        async (screen) => {
+          const outcome = await runSurfaceDesignGeneration(set, get, screen, controller.signal, {
+            keepGeneratingFlag: () => !controller.signal.aborted && !batchSettled,
+          });
+          if (outcome === 'succeeded') {
+            succeededCount += 1;
+          } else if (outcome === 'fallback') {
+            fallbackCount += 1;
+          } else if (outcome === 'failed') {
+            failedCount += 1;
+          }
+        },
+        controller.signal
+      );
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      if (!screens.includes(get().surfaceMode)) {
+        set({ surfaceMode: screens[0] });
+      }
+
+      if (fallbackCount === 0 && failedCount === 0) {
+        get().appendLog(
+          'success',
+          `✓ Built ${succeededCount}/${screens.length} selected screens (${screens.join(', ')})`
+        );
+      } else {
+        const failedPart = failedCount > 0 ? `, ${failedCount} failed` : '';
+        get().appendLog(
+          failedCount > 0 || succeededCount === 0 ? 'warning' : 'success',
+          `✓ Built ${screens.length} selected screens (${succeededCount} succeeded, ${fallbackCount} fallback${failedPart}) — ${screens.join(', ')}`
+        );
+      }
+    } finally {
+      batchSettled = true;
+      if (!controller.signal.aborted) {
+        set({ generatingSurfaces: [], isGeneratingDesign: false });
+      }
+      finishActiveAiRun(controller);
     }
-    get().appendLog(
-      'success',
-      `✓ Built all ${screens.length} selected screens (${screens.join(', ')})`
-    );
   },
 
   refineDesign: async (instruction) => {
@@ -1799,7 +1959,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     };
 
     const controller = startActiveAiRun();
-    set({ isGeneratingDesign: true, previewMode: 'stitch' });
+    set({ generatingSurfaces: [surface], isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
 
     try {
@@ -1871,7 +2031,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           versionLabel,
         };
         return {
-          isGeneratingDesign: false,
+          ...removeGeneratingSurface(prev.generatingSurfaces, surface),
           htmlVersions: {
             ...prev.htmlVersions,
             [surface]: updatedList,
@@ -1902,9 +2062,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         );
       }
     } catch (err) {
-      set({ isGeneratingDesign: false });
-      const msg = err instanceof Error ? err.message : 'Refinement failed';
-      get().appendLog('warning', `! ${msg}`);
+      if (!controller.signal.aborted) {
+        set((prev) => removeGeneratingSurface(prev.generatingSurfaces, surface));
+        const msg = err instanceof Error ? err.message : 'Refinement failed';
+        get().appendLog('warning', `! ${msg}`);
+      }
     } finally {
       finishActiveAiRun(controller);
     }
@@ -1914,7 +2076,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     if (activeAiAbortController) {
       activeAiAbortController.abort('Cancelled by user');
       activeAiAbortController = null;
-      set({ isGeneratingDesign: false, isSynthesizing: false });
+      set({ isGeneratingDesign: false, isSynthesizing: false, generatingSurfaces: [] });
       get().appendLog('warning', '[swarm] Cancelled active AI refinement run');
     }
   },
@@ -1968,6 +2130,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         ...prev.runtimeRepairAttempts,
         [attemptKey]: priorAttempts + 1,
       },
+      generatingSurfaces: [targetSurface],
       isGeneratingDesign: true,
     }));
 
@@ -2046,7 +2209,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         };
         const updatedList = [...list, repairedEntry];
         return {
-          isGeneratingDesign: false,
+          ...removeGeneratingSurface(prev.generatingSurfaces, targetSurface),
           htmlVersions: {
             ...prev.htmlVersions,
             [targetSurface]: updatedList,
@@ -2064,9 +2227,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         `✓ Auto-repaired ${targetSurface} after runtime error (${result.stopReason ?? 'passed'})`
       );
     } catch (err) {
-      set({ isGeneratingDesign: false });
-      const msg = err instanceof Error ? err.message : 'Runtime auto-repair failed';
-      get().appendLog('warning', `! [runtime-repair] ${msg}`);
+      if (!controller.signal.aborted) {
+        set((prev) => removeGeneratingSurface(prev.generatingSurfaces, targetSurface));
+        const msg = err instanceof Error ? err.message : 'Runtime auto-repair failed';
+        get().appendLog('warning', `! [runtime-repair] ${msg}`);
+      }
     } finally {
       finishActiveAiRun(controller);
     }

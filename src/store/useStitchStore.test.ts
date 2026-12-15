@@ -876,3 +876,472 @@ describe('useStitchStore canvas undo/redo history', () => {
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
 });
+
+describe('useStitchStore parallel multi-screen worker pool', () => {
+  it('caps concurrency at MULTI_SCREEN_CONCURRENCY (3) across 5 screens and finishes faster than serial execution', async () => {
+    vi.resetModules();
+
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+    const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
+      '../services/productSynthesizer'
+    );
+
+    const allFiveScreens = ['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const;
+    const delayMs = 40;
+    let inFlight = 0;
+    let maxObservedConcurrency = 0;
+
+    const synthesizeProductBlueprintSpy = vi.fn(async () => ({
+      ...actualSynth.buildLocalBlueprint('Parallel Suite', []),
+      productName: 'Parallel Suite',
+    }));
+
+    const generateStitchHtmlSpy = vi.fn(
+      async (input: Parameters<typeof actualUi.generateStitchHtml>[0]) => {
+        inFlight += 1;
+        maxObservedConcurrency = Math.max(maxObservedConcurrency, inFlight);
+        await delay(delayMs);
+        inFlight -= 1;
+        return {
+          html: `<html><body><h1>${input.surface} generated</h1></body></html>`,
+          source: 'local' as const,
+          stopReason: 'passed' as const,
+        };
+      }
+    );
+
+    vi.doMock('../services/productSynthesizer', () => ({
+      ...actualSynth,
+      synthesizeProductBlueprint: synthesizeProductBlueprintSpy,
+    }));
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      generateStitchHtml: generateStitchHtmlSpy,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore, MULTI_SCREEN_CONCURRENCY } = await import(
+        '../store/useStitchStore'
+      );
+
+      expect(MULTI_SCREEN_CONCURRENCY).toBe(3);
+
+      isolatedStore.setState((prev) => ({
+        productBrief: {
+          ...prev.productBrief,
+          selectedScreens: [...allFiveScreens],
+        },
+        consoleLogs: [],
+      }));
+
+      const start = performance.now();
+      await isolatedStore.getState().generateAllSelectedScreens();
+      const elapsedMs = performance.now() - start;
+
+      expect(synthesizeProductBlueprintSpy).toHaveBeenCalledTimes(1);
+      expect(generateStitchHtmlSpy).toHaveBeenCalledTimes(5);
+      expect(maxObservedConcurrency).toBe(MULTI_SCREEN_CONCURRENCY);
+      // 5 screens * 40ms = 200ms serially; 2 parallel waves should finish well under serial time
+      expect(elapsedMs).toBeLessThan(delayMs * allFiveScreens.length);
+
+      const finalState = isolatedStore.getState();
+      expect(finalState.isGeneratingDesign).toBe(false);
+      expect(finalState.generatingSurfaces).toEqual([]);
+      for (const screen of allFiveScreens) {
+        const versions = finalState.htmlVersions[screen];
+        const activeIdx = finalState.activeHtmlVersionIndex[screen];
+        expect(versions[activeIdx]?.html).toContain(`${screen} generated`);
+      }
+    } finally {
+      vi.doUnmock('../services/productSynthesizer');
+      vi.doUnmock('../services/generativeUiEngine');
+    }
+  });
+
+  it('commits concurrent out-of-order completions independently without resetting isGeneratingDesign early and logs summary counts', async () => {
+    vi.resetModules();
+
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+    const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
+      '../services/productSynthesizer'
+    );
+
+    const delaysBySurface: Record<string, number> = {
+      landing: 65,
+      dashboard: 15,
+      mobile: 35,
+      onboarding: 25,
+    };
+
+    const synthesizeProductBlueprintSpy = vi.fn(async () => ({
+      ...actualSynth.buildLocalBlueprint('Concurrent Commits', []),
+      productName: 'Concurrent Commits',
+    }));
+
+    const generateStitchHtmlSpy = vi.fn(
+      async (input: Parameters<typeof actualUi.generateStitchHtml>[0]) => {
+        await delay(delaysBySurface[input.surface] ?? 20);
+        if (input.surface === 'mobile') {
+          return {
+            html: `<html><body><h1>${input.surface} fallback</h1></body></html>`,
+            source: 'local' as const,
+            fallbackReason: 'Provider rate limit',
+            stopReason: 'provider_fallback' as const,
+          };
+        }
+        return {
+          html: `<html><body><h1>${input.surface} ok</h1></body></html>`,
+          source: 'gemini' as const,
+          stopReason: 'passed' as const,
+        };
+      }
+    );
+
+    vi.doMock('../services/productSynthesizer', () => ({
+      ...actualSynth,
+      synthesizeProductBlueprint: synthesizeProductBlueprintSpy,
+    }));
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      generateStitchHtml: generateStitchHtmlSpy,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const selected = ['landing', 'dashboard', 'mobile', 'onboarding'] as const;
+
+      isolatedStore.setState((prev) => ({
+        surfaceMode: 'pricing',
+        productBrief: {
+          ...prev.productBrief,
+          selectedScreens: [...selected],
+        },
+        consoleLogs: [],
+      }));
+
+      let sawGeneratingTrue = false;
+      let sawGeneratingFalseBeforeAllCommitted = false;
+      let peakGeneratingSurfaces = 0;
+
+      const unsubscribe = isolatedStore.subscribe((state) => {
+        if (state.isGeneratingDesign) {
+          sawGeneratingTrue = true;
+          peakGeneratingSurfaces = Math.max(
+            peakGeneratingSurfaces,
+            state.generatingSurfaces.length
+          );
+        } else if (sawGeneratingTrue) {
+          const allCommitted = selected.every((screen) => {
+            const list = state.htmlVersions[screen] ?? [];
+            const idx = state.activeHtmlVersionIndex[screen] ?? 0;
+            return (
+              list[idx]?.html.includes(`${screen} ok`) ||
+              list[idx]?.html.includes(`${screen} fallback`)
+            );
+          });
+          if (!allCommitted) {
+            sawGeneratingFalseBeforeAllCommitted = true;
+          }
+        }
+      });
+
+      await isolatedStore.getState().generateAllSelectedScreens();
+      unsubscribe();
+
+      expect(sawGeneratingTrue).toBe(true);
+      expect(peakGeneratingSurfaces).toBeGreaterThan(1);
+      expect(sawGeneratingFalseBeforeAllCommitted).toBe(false);
+
+      const finalState = isolatedStore.getState();
+      expect(finalState.isGeneratingDesign).toBe(false);
+      expect(finalState.generatingSurfaces).toEqual([]);
+      // Active surface switched to first selected screen because 'pricing' wasn't selected
+      expect(finalState.surfaceMode).toBe('landing');
+
+      for (const screen of selected) {
+        const list = finalState.htmlVersions[screen];
+        const activeIdx = finalState.activeHtmlVersionIndex[screen];
+        expect(list.length).toBe(2); // initial blueprint version + generated version
+        expect(activeIdx).toBe(1);
+        expect(list[activeIdx].html).toContain(screen);
+      }
+
+      // Completion summary log should report succeeded and fallback counts
+      expect(
+        finalState.consoleLogs.some(
+          (l) =>
+            l.message.includes('3 succeeded') &&
+            l.message.includes('1 fallback')
+        )
+      ).toBe(true);
+    } finally {
+      vi.doUnmock('../services/productSynthesizer');
+      vi.doUnmock('../services/generativeUiEngine');
+    }
+  });
+
+  it('aborts in-flight requests, skips queued screens, resets state, and ignores aborted fallbacks on cancelActiveAiRun mid-batch', async () => {
+    vi.resetModules();
+
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+    const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
+      '../services/productSynthesizer'
+    );
+
+    const startedSurfaces: string[] = [];
+    const abortEvents: string[] = [];
+    let resolveFirstWaveStarted: (() => void) | null = null;
+    const firstWaveStarted = new Promise<void>((resolve) => {
+      resolveFirstWaveStarted = resolve;
+    });
+
+    const synthesizeProductBlueprintSpy = vi.fn(async () => ({
+      ...actualSynth.buildLocalBlueprint('Cancel Mid-Batch', []),
+      productName: 'Cancel Mid-Batch',
+    }));
+
+    const generateStitchHtmlSpy = vi.fn(
+      (input: Parameters<typeof actualUi.generateStitchHtml>[0]) =>
+        new Promise<Awaited<ReturnType<typeof actualUi.generateStitchHtml>>>((resolve) => {
+          startedSurfaces.push(input.surface);
+          if (startedSurfaces.length === 3) {
+            resolveFirstWaveStarted?.();
+          }
+          const onAbort = () => {
+            abortEvents.push(input.surface);
+            // Simulate generativeUiEngine.ts returning an aborted local fallback
+            resolve({
+              html: `<html><body>ABORTED FALLBACK FOR ${input.surface}</body></html>`,
+              source: 'local',
+              fallbackReason: 'Cancelled by user',
+              stopReason: 'aborted',
+            });
+          };
+          if (input.signal?.aborted) {
+            onAbort();
+          } else {
+            input.signal?.addEventListener('abort', onAbort, { once: true });
+          }
+        })
+    );
+
+    vi.doMock('../services/productSynthesizer', () => ({
+      ...actualSynth,
+      synthesizeProductBlueprint: synthesizeProductBlueprintSpy,
+    }));
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      generateStitchHtml: generateStitchHtmlSpy,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const allFive = ['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const;
+
+      isolatedStore.setState((prev) => ({
+        productBrief: {
+          ...prev.productBrief,
+          selectedScreens: [...allFive],
+        },
+        consoleLogs: [],
+      }));
+
+      const batchPromise = isolatedStore.getState().generateAllSelectedScreens();
+
+      await firstWaveStarted;
+      expect(isolatedStore.getState().isGeneratingDesign).toBe(true);
+      expect(isolatedStore.getState().generatingSurfaces).toHaveLength(3);
+
+      // Runtime auto-repair should remain paused while batch is active
+      await isolatedStore.getState().handlePreviewRuntimeError({
+        message: 'Transient iframe error during batch',
+        source: 'iframe',
+        surface: 'dashboard',
+        timestamp: '12:00:00',
+      });
+
+      isolatedStore.getState().cancelActiveAiRun();
+      expect(isolatedStore.getState().isGeneratingDesign).toBe(false);
+      expect(isolatedStore.getState().generatingSurfaces).toEqual([]);
+
+      await batchPromise;
+
+      // Only the 3 screens in wave 1 should have started; queued onboarding & pricing never started
+      expect(startedSurfaces).toEqual(['landing', 'dashboard', 'mobile']);
+      expect(abortEvents.sort()).toEqual(['dashboard', 'landing', 'mobile']);
+      expect(generateStitchHtmlSpy).toHaveBeenCalledTimes(3);
+
+      // No aborted fallback HTML should have been committed to any surface
+      const finalState = isolatedStore.getState();
+      expect(finalState.isGeneratingDesign).toBe(false);
+      expect(finalState.generatingSurfaces).toEqual([]);
+      for (const screen of allFive) {
+        const versions = finalState.htmlVersions[screen];
+        expect(versions).toHaveLength(1); // Only initial blueprint version
+        expect(versions.some((v) => v.html.includes('ABORTED FALLBACK'))).toBe(false);
+      }
+
+      // Single cancellation notice logged, no "Built ... selected screens" completion log
+      const cancelLogs = finalState.consoleLogs.filter((l) =>
+        l.message.includes('Cancelled active AI')
+      );
+      expect(cancelLogs).toHaveLength(1);
+      expect(
+        finalState.consoleLogs.some((l) => l.message.includes('selected screens'))
+      ).toBe(false);
+    } finally {
+      vi.doUnmock('../services/productSynthesizer');
+      vi.doUnmock('../services/generativeUiEngine');
+    }
+  });
+
+  it('stops generateAllSelectedScreens before any screen starts when cancelled during inventProduct', async () => {
+    vi.resetModules();
+
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+    const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
+      '../services/productSynthesizer'
+    );
+
+    let resolveSynthStarted: (() => void) | null = null;
+    const synthStarted = new Promise<void>((resolve) => {
+      resolveSynthStarted = resolve;
+    });
+
+    const synthesizeProductBlueprintSpy = vi.fn(
+      (input: Parameters<typeof actualSynth.synthesizeProductBlueprint>[0]) =>
+        new Promise<Awaited<ReturnType<typeof actualSynth.synthesizeProductBlueprint>>>(
+          (resolve) => {
+            resolveSynthStarted?.();
+            const onAbort = () => {
+              resolve({
+                ...actualSynth.buildLocalBlueprint('Aborted Blueprint', []),
+                productName: 'Aborted Blueprint',
+                stopReason: 'aborted',
+              });
+            };
+            if (input.signal?.aborted) {
+              onAbort();
+            } else {
+              input.signal?.addEventListener('abort', onAbort, { once: true });
+            }
+          }
+        )
+    );
+
+    const generateStitchHtmlSpy = vi.fn(async () => ({
+      html: '<html><body>should not run</body></html>',
+      source: 'local' as const,
+    }));
+
+    vi.doMock('../services/productSynthesizer', () => ({
+      ...actualSynth,
+      synthesizeProductBlueprint: synthesizeProductBlueprintSpy,
+    }));
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      generateStitchHtml: generateStitchHtmlSpy,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      const initialBlueprintName = isolatedStore.getState().productBlueprint.productName;
+
+      const batchPromise = isolatedStore.getState().generateAllSelectedScreens();
+      await synthStarted;
+      expect(isolatedStore.getState().isSynthesizing).toBe(true);
+
+      isolatedStore.getState().cancelActiveAiRun();
+      await batchPromise;
+
+      expect(synthesizeProductBlueprintSpy).toHaveBeenCalledTimes(1);
+      expect(generateStitchHtmlSpy).not.toHaveBeenCalled();
+      expect(isolatedStore.getState().isSynthesizing).toBe(false);
+      expect(isolatedStore.getState().isGeneratingDesign).toBe(false);
+      expect(isolatedStore.getState().generatingSurfaces).toEqual([]);
+      expect(isolatedStore.getState().productBlueprint.productName).toBe(initialBlueprintName);
+    } finally {
+      vi.doUnmock('../services/productSynthesizer');
+      vi.doUnmock('../services/generativeUiEngine');
+    }
+  });
+
+  it('preserves single-screen generateDesign superseding behavior via startActiveAiRun', async () => {
+    vi.resetModules();
+
+    const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
+      '../services/generativeUiEngine'
+    );
+
+    let firstRunAborted = false;
+    let resolveFirstStarted: (() => void) | null = null;
+    const firstStarted = new Promise<void>((resolve) => {
+      resolveFirstStarted = resolve;
+    });
+
+    const generateStitchHtmlSpy = vi.fn(
+      (input: Parameters<typeof actualUi.generateStitchHtml>[0]) => {
+        if (input.surface === 'landing') {
+          return new Promise<Awaited<ReturnType<typeof actualUi.generateStitchHtml>>>((resolve) => {
+            resolveFirstStarted?.();
+            input.signal?.addEventListener(
+              'abort',
+              () => {
+                firstRunAborted = true;
+                resolve({
+                  html: '<html><body>SUPERSEDED LANDING FALLBACK</body></html>',
+                  source: 'local',
+                  fallbackReason: 'Superseded by new AI run',
+                  stopReason: 'aborted',
+                });
+              },
+              { once: true }
+            );
+          });
+        }
+        return Promise.resolve({
+          html: '<html><body>WINNING DASHBOARD</body></html>',
+          source: 'gemini' as const,
+          stopReason: 'passed' as const,
+        });
+      }
+    );
+
+    vi.doMock('../services/generativeUiEngine', () => ({
+      ...actualUi,
+      generateStitchHtml: generateStitchHtmlSpy,
+    }));
+
+    try {
+      const { useStitchStore: isolatedStore } = await import('../store/useStitchStore');
+      await isolatedStore.getState().ensureWorkspaceInitialized();
+      const initialLandingCount = isolatedStore.getState().htmlVersions.landing.length;
+
+      const firstRun = isolatedStore.getState().generateDesign('landing');
+      await firstStarted;
+
+      const secondRun = isolatedStore.getState().generateDesign('dashboard');
+      await Promise.all([firstRun, secondRun]);
+
+      expect(firstRunAborted).toBe(true);
+      const state = isolatedStore.getState();
+      expect(state.isGeneratingDesign).toBe(false);
+      expect(state.generatingSurfaces).toEqual([]);
+      // Superseded landing fallback was ignored
+      expect(state.htmlVersions.landing).toHaveLength(initialLandingCount);
+      // Second run committed cleanly to dashboard
+      const activeDashIdx = state.activeHtmlVersionIndex.dashboard;
+      expect(state.htmlVersions.dashboard[activeDashIdx].html).toContain('WINNING DASHBOARD');
+    } finally {
+      vi.doUnmock('../services/generativeUiEngine');
+    }
+  });
+});
