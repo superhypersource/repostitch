@@ -12,8 +12,8 @@ import type {
 import { buildDesignContract, DESIGN_PRESETS, type DesignSystemPreset } from './designPresets';
 import {
   callLlmCompletion,
-  getStoredLlmConfig,
   hasActiveLlmKey,
+  resolveEffectiveLlmConfig,
   type LlmConfig,
   type LlmMessage,
 } from './llmProvider';
@@ -1723,10 +1723,7 @@ export async function generateStitchHtml(params: {
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
     onSwarmStep,
   } = params;
-  const resolvedConfig: LlmConfig = llmConfig ?? {
-    ...getStoredLlmConfig(),
-    geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
-  };
+  const resolvedConfig: LlmConfig = resolveEffectiveLlmConfig(llmConfig, geminiApiKey);
   const preset = resolveEffectivePreset(presetId, repos);
   const contract = buildDesignContract(presetId, repos);
 
@@ -2150,10 +2147,7 @@ export async function refineStitchHtml(params: {
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
     onSwarmStep,
   } = params;
-  const resolvedConfig: LlmConfig = llmConfig ?? {
-    ...getStoredLlmConfig(),
-    geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
-  };
+  const resolvedConfig: LlmConfig = resolveEffectiveLlmConfig(llmConfig, geminiApiKey);
 
   if (!hasActiveLlmKey(resolvedConfig)) {
     const locallyRefined = applyLocalRefinement(

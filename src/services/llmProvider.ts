@@ -1,3 +1,4 @@
+import { getApiSessionToken } from './apiClient';
 import { fetchWithResilience } from './httpResilience';
 
 export type LlmProviderId = 'gemini' | 'openrouter';
@@ -41,6 +42,12 @@ export interface LlmConfig {
   geminiApiKey: string | null;
   openRouterApiKey: string | null;
   openRouterModel: string;
+  /** Route completions through the authenticated RepoStitch server proxy (/api/v1/llm/completions). */
+  useServerProxy?: boolean;
+  /** Optional explicit bearer token override for server proxy requests (defaults to getApiSessionToken()). */
+  authToken?: string | null;
+  /** Optional API base URL prefix (defaults to same-origin ''). */
+  apiBaseUrl?: string;
 }
 
 export interface LlmMessage {
@@ -114,10 +121,18 @@ export function setStoredOpenRouterKey(key: string | null): void {
   }
 }
 
+export function isServerProxyActive(config?: Partial<LlmConfig>): boolean {
+  if (config?.useServerProxy === false) return false;
+  if (config?.useServerProxy === true) return true;
+  const token = (config?.authToken ?? getApiSessionToken())?.trim();
+  return Boolean(token);
+}
+
 export function getStoredLlmProvider(): LlmProviderId {
   try {
     const val = localStorage.getItem(PROVIDER_STORAGE);
     if (val === 'openrouter' || val === 'gemini') return val;
+    if (getApiSessionToken()) return 'gemini';
     if (getStoredOpenRouterKey() && !getStoredGeminiKey()) return 'openrouter';
     return 'gemini';
   } catch {
@@ -151,6 +166,15 @@ export function setStoredOpenRouterModel(model: string): void {
 }
 
 export function getStoredLlmConfig(): LlmConfig {
+  if (getApiSessionToken()) {
+    return {
+      provider: getStoredLlmProvider(),
+      geminiApiKey: null,
+      openRouterApiKey: null,
+      openRouterModel: getStoredOpenRouterModel(),
+      useServerProxy: true,
+    };
+  }
   return {
     provider: getStoredLlmProvider(),
     geminiApiKey: getStoredGeminiKey(),
@@ -159,7 +183,40 @@ export function getStoredLlmConfig(): LlmConfig {
   };
 }
 
+export function resolveEffectiveLlmConfig(
+  llmConfig?: LlmConfig,
+  geminiApiKey?: string | null
+): LlmConfig {
+  if (llmConfig) {
+    if (isServerProxyActive(llmConfig)) {
+      return {
+        ...llmConfig,
+        geminiApiKey: null,
+        openRouterApiKey: null,
+        useServerProxy: true,
+      };
+    }
+    return llmConfig;
+  }
+  const stored = getStoredLlmConfig();
+  if (isServerProxyActive(stored)) {
+    return {
+      ...stored,
+      geminiApiKey: null,
+      openRouterApiKey: null,
+      useServerProxy: true,
+    };
+  }
+  return {
+    ...stored,
+    geminiApiKey: geminiApiKey ?? stored.geminiApiKey,
+  };
+}
+
 export function hasActiveLlmKey(config: LlmConfig): boolean {
+  if (isServerProxyActive(config)) {
+    return true;
+  }
   if (config.provider === 'openrouter') {
     return Boolean(config.openRouterApiKey?.trim());
   }
@@ -245,6 +302,71 @@ export async function callLlmCompletion(
     typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
       ? Math.floor(timeoutMs)
       : DEFAULT_LLM_TIMEOUT_MS;
+
+  // Authenticated workspace sessions route strictly through the server LLM proxy
+  // without reading or transmitting raw upstream API keys from browser localStorage.
+  if (isServerProxyActive(config)) {
+    const token = (config.authToken ?? getApiSessionToken())?.trim();
+    if (!token) {
+      throw new Error('Authentication required for RepoStitch server LLM proxy');
+    }
+    const baseUrl = (config.apiBaseUrl ?? '').replace(/\/$/, '');
+    const proxyPayload: Record<string, unknown> = {
+      provider: config.provider,
+      messages: normalizedMessages,
+      jsonMode,
+      temperature,
+    };
+    if (config.provider === 'openrouter' && config.openRouterModel?.trim()) {
+      proxyPayload.model = config.openRouterModel.trim();
+    }
+    if (resolvedMaxTokens !== undefined) {
+      proxyPayload.maxTokens = resolvedMaxTokens;
+    }
+
+    const res = await fetchWithResilience(
+      `${baseUrl}/api/v1/llm/completions`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(proxyPayload),
+        signal,
+      },
+      { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true }
+    );
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      let errDetail = errText.slice(0, 140);
+      try {
+        const parsed = JSON.parse(errText) as { error?: { message?: string } };
+        if (parsed?.error?.message) errDetail = parsed.error.message;
+      } catch {
+        // use raw text slice
+      }
+      throw new Error(`LLM proxy ${res.status}: ${errDetail || 'Request failed'}`);
+    }
+
+    const data = (await res.json()) as {
+      text?: string;
+      provider?: LlmProviderId;
+      model?: string;
+    };
+    const text = data.text?.trim();
+    if (!text) {
+      throw new Error('LLM proxy returned empty response');
+    }
+    return {
+      text,
+      provider: data.provider === 'openrouter' ? 'openrouter' : config.provider,
+      model:
+        data.model ||
+        (config.provider === 'openrouter' ? config.openRouterModel || DEFAULT_OPENROUTER_MODEL : DEFAULT_GEMINI_MODEL),
+    };
+  }
 
   if (config.provider === 'openrouter') {
     const apiKey = config.openRouterApiKey?.trim();
@@ -393,12 +515,13 @@ export async function callLlmCompletion(
     }
 
     const res = await fetchWithResilience(
-      `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent?key=${encodeURIComponent(
-        geminiKey
-      )}`,
+      `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': geminiKey,
+        },
         body: JSON.stringify(requestBody),
         signal,
       },

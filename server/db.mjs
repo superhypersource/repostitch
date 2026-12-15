@@ -538,7 +538,7 @@ export class RepoStitchDb {
     }
   }
 
-  appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
+  appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info', metadata }) {
     const entry = {
       id: uid('aud'),
       actor,
@@ -547,6 +547,7 @@ export class RepoStitchDb {
       ip,
       severity,
       at: nowIso(),
+      ...(metadata && typeof metadata === 'object' ? { metadata } : {}),
     };
     this.data.audit.unshift(entry);
     if (this.data.audit.length > 500) {
