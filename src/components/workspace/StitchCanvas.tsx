@@ -12,6 +12,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useShallow } from 'zustand/react/shallow';
+import { Icon } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import { RepoNode, type RepoFlowNode } from './RepoNode';
 import { MasterNode, type MasterFlowNode } from './MasterNode';
@@ -253,7 +254,7 @@ export function StitchCanvasInner() {
               onClick={() => setShowAddPopover(false)}
               className="text-on-surface-muted hover:text-on-surface"
             >
-              <span className="material-symbols-outlined text-[16px]">close</span>
+              <Icon name="close" className="w-4 h-4" />
             </button>
           </div>
           <div className="flex items-center gap-1.5">
@@ -301,9 +302,7 @@ export function StitchCanvasInner() {
             onClick={dismissCanvasUndoToast}
             className="text-on-surface-muted hover:text-on-surface flex items-center"
           >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              close
-            </span>
+            <Icon name="close" className="w-[15px] h-[15px]" />
           </button>
         </div>
       )}
@@ -317,9 +316,7 @@ export function StitchCanvasInner() {
             onClick={() => void zoomOut({ duration: 150 })}
             className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              remove
-            </span>
+            <Icon name="remove" className="w-4 h-4" />
           </button>
           <span className="px-2 font-mono text-mono-sm text-on-surface tabular-nums">
             {zoomPercent}%
@@ -330,9 +327,7 @@ export function StitchCanvasInner() {
             onClick={() => void zoomIn({ duration: 150 })}
             className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              add
-            </span>
+            <Icon name="add" className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -340,9 +335,7 @@ export function StitchCanvasInner() {
             onClick={() => void fitView({ padding: 0.2, duration: 200 })}
             className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              fit_screen
-            </span>
+            <Icon name="fit_screen" className="w-4 h-4" />
           </button>
           <span className="w-px h-4 bg-outline mx-0.5" aria-hidden="true" />
           <button
@@ -353,9 +346,7 @@ export function StitchCanvasInner() {
             onClick={undoCanvas}
             className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              undo
-            </span>
+            <Icon name="undo" className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -365,9 +356,7 @@ export function StitchCanvasInner() {
             onClick={redoCanvas}
             className="w-7 h-7 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-35 disabled:pointer-events-none"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              redo
-            </span>
+            <Icon name="redo" className="w-4 h-4" />
           </button>
         </div>
 
@@ -387,9 +376,7 @@ export function StitchCanvasInner() {
             }}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change"
           >
-            <span className="material-symbols-outlined text-[15px] text-on-surface-muted" aria-hidden="true">
-              account_tree
-            </span>
+            <Icon name="account_tree" className="w-[15px] h-[15px] text-on-surface-muted" />
             <span>Auto-Layout</span>
           </button>
           <button
@@ -397,9 +384,7 @@ export function StitchCanvasInner() {
             onClick={runStitch}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change shadow-[0_0_16px_rgba(139,92,246,0.4)]"
           >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              play_arrow
-            </span>
+            <Icon name="play_arrow" className="w-[15px] h-[15px]" />
             <span>Run Stitch</span>
           </button>
         </div>

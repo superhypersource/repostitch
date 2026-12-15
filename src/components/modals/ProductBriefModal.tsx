@@ -1,4 +1,5 @@
 import { useEffect, type FormEvent } from 'react';
+import { Icon } from '../../design-system';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -158,9 +159,7 @@ export function ProductBriefModal() {
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-secondary" aria-hidden="true">
-                design_services
-              </span>
+              <Icon name="design_services" className="w-[18px] h-[18px] text-secondary" />
             </span>
             <div className="min-w-0">
               <h1 id="product-brief-title" className="font-headline text-title-md text-on-background truncate">
@@ -186,9 +185,7 @@ export function ProductBriefModal() {
               aria-label="Close Product Brief modal"
               className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline hover:text-on-surface hover:border-outline-strong"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
+              <Icon name="close" className="w-[18px] h-[18px]" />
             </button>
           </div>
         </header>

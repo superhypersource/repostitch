@@ -21,6 +21,7 @@ import {
   DialogSection,
   Display,
   fontSize,
+  Icon,
   IconButton,
   Input,
   InputBar,
@@ -250,6 +251,59 @@ export function DesignSystemPage() {
                     <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
                   </svg>
                 </IconButton>
+              </div>
+            </Card>
+          </Container>
+        </Section>
+
+        {/* Badges & chips */}
+        <Section className="pt-0">
+          <Container>
+            <SectionHeader
+              eyebrow="Components"
+              title="Icons"
+              description="Local 24×24 stroke-based inline SVG primitives (strokeWidth 1.7). Decorative icons default to aria-hidden='true'; pass label to expose role='img' and aria-label."
+            />
+            <Card variant="minimal" padding="lg" className="flex flex-col gap-5">
+              <div className="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 gap-3">
+                {(
+                  [
+                    'grid',
+                    'canvas',
+                    'layers',
+                    'gitBranch',
+                    'search',
+                    'sparkles',
+                    'play',
+                    'refresh',
+                    'download',
+                    'copy',
+                    'check',
+                    'close',
+                    'tune',
+                    'account_tree',
+                    'folder_code',
+                    'rocket_launch',
+                  ] as const
+                ).map((iconName) => (
+                  <div
+                    key={iconName}
+                    className="flex flex-col items-center justify-center gap-2 rounded-md border border-outline bg-surface-muted/60 p-3"
+                  >
+                    <Icon name={iconName} className="w-5 h-5 text-on-surface" />
+                    <Mono className="text-[11px] truncate max-w-full">{iconName}</Mono>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-4 pt-3 border-t border-outline">
+                <div className="inline-flex items-center gap-2 text-body-md text-on-surface-muted">
+                  <Icon name="shield" className="w-4 h-4 text-secondary" label="Verified open design" />
+                  <span>Informative icon with <Mono className="text-on-surface">label</Mono> (<Mono>role="img"</Mono>)</span>
+                </div>
+                <div className="inline-flex items-center gap-2 text-body-md text-on-surface-muted">
+                  <Icon name="sparkles" className="w-4 h-4 text-primary" />
+                  <span>Decorative icon (<Mono>aria-hidden="true"</Mono> by default)</span>
+                </div>
               </div>
             </Card>
           </Container>

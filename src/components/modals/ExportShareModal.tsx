@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Icon } from '../../design-system';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -694,9 +695,7 @@ export function ExportShareModal() {
             aria-label="Close export modal"
             className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
+            <Icon name="close" className="w-[18px] h-[18px]" />
           </button>
         </header>
 
@@ -717,9 +716,10 @@ export function ExportShareModal() {
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <div className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 rounded bg-surface border border-outline-strong min-w-0">
-                <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
-                  {liveDeployUrl ? 'public' : 'link'}
-                </span>
+                <Icon
+                  name={liveDeployUrl ? 'public' : 'link'}
+                  className="w-4 h-4 text-secondary shrink-0"
+                />
                 <span className="font-mono text-mono-md text-on-surface truncate">{shareUrl}</span>
               </div>
 
@@ -728,9 +728,7 @@ export function ExportShareModal() {
                 onClick={() => void handleCopyLink()}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_20px_rgba(139,92,246,0.4)] shrink-0"
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  content_copy
-                </span>
+                <Icon name="content_copy" className="w-4 h-4" />
                 <span>{copiedLink ? 'Copied!' : liveDeployUrl ? 'Copy Live URL' : 'Copy Shareable Link'}</span>
               </button>
             </div>
@@ -796,7 +794,7 @@ export function ExportShareModal() {
               </div>
 
               <div className="hidden sm:flex sm:col-span-2 items-center justify-center" aria-hidden="true">
-                <svg className="w-full h-24 overflow-visible" viewBox="0 0 80 96" fill="none">
+                <svg className="w-full h-24 overflow-visible" viewBox="0 0 80 96" fill="none" aria-hidden="true">
                   <path d="M 0 12 C 40 12, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
                   <path d="M 0 36 C 40 36, 40 48, 80 48" stroke="#06B6D4" strokeWidth="1.75" />
                   <path d="M 0 60 C 40 60, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
@@ -855,9 +853,7 @@ export function ExportShareModal() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                    <span className="material-symbols-outlined text-[18px] text-secondary">
-                      rocket_launch
-                    </span>
+                    <Icon name="rocket_launch" className="w-[18px] h-[18px] text-secondary" />
                   </div>
                   <span className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary">
                     Vercel · Netlify
@@ -907,9 +903,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-secondary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-secondary">
-                    folder_zip
-                  </span>
+                  <Icon name="folder_zip" className="w-[18px] h-[18px] text-secondary" />
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="font-label text-label-lg text-on-surface">
@@ -927,9 +921,7 @@ export function ExportShareModal() {
                 className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-primary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px] text-on-primary-soft">
-                    code
-                  </span>
+                  <Icon name="code" className="w-[18px] h-[18px] text-on-primary-soft" />
                 </div>
                 <div className="flex flex-col gap-1">
                   <h3 className="font-label text-label-lg text-on-surface">Embed Iframe</h3>
@@ -1010,9 +1002,10 @@ export function ExportShareModal() {
                         aria-label={showDeployToken ? 'Hide provider token' : 'Show provider token'}
                         className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                       >
-                        <span className="material-symbols-outlined text-[17px]">
-                          {showDeployToken ? 'visibility_off' : 'visibility'}
-                        </span>
+                        <Icon
+                          name={showDeployToken ? 'visibility_off' : 'visibility'}
+                          className="w-[17px] h-[17px]"
+                        />
                       </button>
                     </div>
                     <button
