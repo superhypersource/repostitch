@@ -34,6 +34,7 @@ Welcome, coding agents and human contributors. Keep changes crisp, typed under s
 ```bash
 npm run typecheck   # tsc -b
 npm run test        # vitest run
+GITHUB_ACTIONS=true npm run test  # vitest run with GitHub Actions annotations
 npm run build       # tsc -b && vite build
 npm run check       # typecheck + test + build
 ```
