@@ -6,6 +6,7 @@
 
 import { type HTMLAttributes, forwardRef, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
+import { Tooltip } from './Tooltip';
 
 export type CardVariant =
   | 'elevated'      // Standard elevated card with border
@@ -150,6 +151,25 @@ export const InteractiveCard = forwardRef<HTMLButtonElement, InteractiveCardProp
   ) => {
     const Container = as;
 
+    const triggerButton = (
+      <button
+        ref={ref}
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-pressed={pressed}
+        onClick={onActivate}
+        className={cn(
+          'min-w-0 flex-1 text-left rounded transition-colors duration-state-change ease-state-change',
+          cardFocusRingStyles,
+          'disabled:opacity-50 disabled:cursor-not-allowed',
+          triggerClassName
+        )}
+      >
+        {children}
+      </button>
+    );
+
     return (
       <Container
         className={cn(
@@ -165,23 +185,13 @@ export const InteractiveCard = forwardRef<HTMLButtonElement, InteractiveCardProp
             {leading}
           </div>
         )}
-        <button
-          ref={ref}
-          type="button"
-          disabled={disabled}
-          aria-label={ariaLabel}
-          aria-pressed={pressed}
-          title={triggerTitle}
-          onClick={onActivate}
-          className={cn(
-            'min-w-0 flex-1 text-left rounded transition-colors duration-state-change ease-state-change',
-            cardFocusRingStyles,
-            'disabled:opacity-50 disabled:cursor-not-allowed',
-            triggerClassName
-          )}
-        >
-          {children}
-        </button>
+        {triggerTitle ? (
+          <Tooltip content={triggerTitle} wrapperClassName="min-w-0 flex-1">
+            {triggerButton}
+          </Tooltip>
+        ) : (
+          triggerButton
+        )}
         {actions && (
           <div className="shrink-0 flex items-center gap-1" data-card-part="actions">
             {actions}

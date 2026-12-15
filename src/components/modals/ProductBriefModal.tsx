@@ -1,4 +1,5 @@
 import { useEffect, type FormEvent } from 'react';
+import { Select, Textarea } from '../../design-system';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -351,8 +352,10 @@ export function ProductBriefModal() {
                 </button>
               </div>
               {productBrief.preferredProvider === 'openrouter' && (
-                <select
+                <Select
                   aria-label="Select OpenRouter Nemotron model"
+                  controlSize="sm"
+                  className="font-mono text-[11px]"
                   value={
                     OPENROUTER_MODEL_PRESETS.some((p) => p.id === productBrief.preferredModel)
                       ? productBrief.preferredModel
@@ -363,52 +366,39 @@ export function ProductBriefModal() {
                       updateProductBrief({ preferredModel: e.target.value });
                     }
                   }}
-                  className="w-full px-2.5 py-1.5 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface"
-                >
-                  {OPENROUTER_MODEL_PRESETS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
+                  options={OPENROUTER_MODEL_PRESETS.map((m) => ({
+                    value: m.id,
+                    label: m.label,
+                  }))}
+                />
               )}
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="brief-design-preset" className="font-label text-label-md text-on-surface">
-                5. Design System Preset
-              </label>
-              <select
-                id="brief-design-preset"
-                value={productBrief.designPresetId}
-                onChange={(e) =>
-                  updateProductBrief({ designPresetId: e.target.value as DesignPresetId })
-                }
-                className="w-full px-2.5 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
-              >
-                {DESIGN_PRESET_LIST.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.reference})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              id="brief-design-preset"
+              label="5. Design System Preset"
+              className="font-mono text-mono-sm"
+              value={productBrief.designPresetId}
+              onChange={(e) =>
+                updateProductBrief({ designPresetId: e.target.value as DesignPresetId })
+              }
+              options={DESIGN_PRESET_LIST.map((p) => ({
+                value: p.id,
+                label: `${p.name} (${p.reference})`,
+              }))}
+            />
           </div>
 
           {/* 6. Extra Guidance */}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="brief-notes" className="font-label text-label-md text-on-surface">
-              Extra Prompt / Domain Guidance (Optional)
-            </label>
-            <textarea
-              id="brief-notes"
-              rows={2}
-              value={productBrief.additionalNotes}
-              onChange={(e) => updateProductBrief({ additionalNotes: e.target.value })}
-              placeholder="e.g., Make it feel like Vercel + Linear, include INR/USD toggle, interactive workflow inspector..."
-              className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-            />
-          </div>
+          <Textarea
+            id="brief-notes"
+            label="Extra Prompt / Domain Guidance (Optional)"
+            rows={2}
+            className="font-mono text-mono-sm"
+            value={productBrief.additionalNotes}
+            onChange={(e) => updateProductBrief({ additionalNotes: e.target.value })}
+            placeholder="e.g., Make it feel like Vercel + Linear, include INR/USD toggle, interactive workflow inspector..."
+          />
 
           <footer className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[11px] text-on-surface-muted">
