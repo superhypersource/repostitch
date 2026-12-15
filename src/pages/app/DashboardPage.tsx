@@ -12,6 +12,7 @@ import {
   Button,
   Card,
   Dialog,
+  Icon,
   Input,
   Mono,
   StatusDot,
@@ -240,9 +241,7 @@ export function DashboardPage() {
               className="rounded-md border border-dashed border-outline hover:border-primary/60 bg-surface/30 hover:bg-surface/60 transition-colors min-h-[180px] flex flex-col items-center justify-center gap-2 text-on-surface-muted hover:text-on-surface"
             >
               <span className="w-9 h-9 rounded-full border border-outline-strong flex items-center justify-center">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-                </svg>
+                <Icon name="plus" size="md" />
               </span>
               <span className="font-label text-label-md">New stitch</span>
             </button>

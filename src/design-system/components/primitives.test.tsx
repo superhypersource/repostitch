@@ -4,6 +4,7 @@ import { Button } from './Button';
 import { CardDescription, CardTitle } from './Card';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
+import { Icon, ICON_SIZES, type IconName, type IconProps } from '../index';
 
 describe('Design system primitives', () => {
   describe('Button', () => {
@@ -134,6 +135,51 @@ describe('Design system primitives', () => {
 
       expect(repoHtml).not.toContain('aria-pressed');
       expect(actionHtml).not.toContain('aria-pressed');
+    });
+  });
+
+  describe('Icon', () => {
+    it('renders aria-hidden="true" and focusable="false" by default when label is omitted or blank', () => {
+      const name: IconName = 'plus';
+      const props: IconProps = { name };
+      const html = renderToStaticMarkup(<Icon {...props} />);
+      const blankLabelHtml = renderToStaticMarkup(<Icon name="check" label="   " />);
+
+      expect(html).toContain('aria-hidden="true"');
+      expect(html).toContain('focusable="false"');
+      expect(html).not.toContain('role="img"');
+      expect(html).not.toContain('aria-label=');
+      expect(html).toContain('stroke-width="1.75"');
+      expect(html).toContain('viewBox="0 0 24 24"');
+
+      expect(blankLabelHtml).toContain('aria-hidden="true"');
+      expect(blankLabelHtml).not.toContain('role="img"');
+    });
+
+    it('renders role="img" and aria-label instead of aria-hidden when label is provided', () => {
+      const html = renderToStaticMarkup(<Icon name="shield" label="Verified security" />);
+
+      expect(html).toContain('role="img"');
+      expect(html).toContain('aria-label="Verified security"');
+      expect(html).toContain('focusable="false"');
+      expect(html).not.toContain('aria-hidden="true"');
+    });
+
+    it('applies standardized sm (14px), md (16px), and lg (20px) size scale tokens', () => {
+      const smHtml = renderToStaticMarkup(<Icon name="plus" size="sm" />);
+      const mdHtml = renderToStaticMarkup(<Icon name="plus" size="md" />);
+      const lgHtml = renderToStaticMarkup(<Icon name="plus" size="lg" />);
+      const defaultHtml = renderToStaticMarkup(<Icon name="plus" />);
+
+      expect(ICON_SIZES).toEqual({ sm: 14, md: 16, lg: 20 });
+      expect(smHtml).toContain('width="14" height="14"');
+      expect(smHtml).toContain('w-3.5 h-3.5');
+      expect(mdHtml).toContain('width="16" height="16"');
+      expect(mdHtml).toContain('w-4 h-4');
+      expect(lgHtml).toContain('width="20" height="20"');
+      expect(lgHtml).toContain('w-5 h-5');
+      expect(defaultHtml).toContain('width="16" height="16"');
+      expect(defaultHtml).toContain('w-4 h-4');
     });
   });
 });

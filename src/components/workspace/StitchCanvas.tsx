@@ -253,7 +253,7 @@ export function StitchCanvasInner() {
               onClick={() => setShowAddPopover(false)}
               className="text-on-surface-muted hover:text-on-surface"
             >
-              <span className="material-symbols-outlined text-[16px]">close</span>
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
             </button>
           </div>
           <div className="flex items-center gap-1.5">

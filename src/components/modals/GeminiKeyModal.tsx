@@ -205,7 +205,7 @@ export function GeminiKeyModal() {
                     aria-label={showKey ? 'Hide API key' : 'Show API key'}
                     className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                   >
-                    <span className="material-symbols-outlined text-[17px]">
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                       {showKey ? 'visibility_off' : 'visibility'}
                     </span>
                   </button>
@@ -238,7 +238,7 @@ export function GeminiKeyModal() {
                   aria-label={showKey ? 'Hide API key' : 'Show API key'}
                   className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                 >
-                  <span className="material-symbols-outlined text-[17px]">
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                     {showKey ? 'visibility_off' : 'visibility'}
                   </span>
                 </button>
