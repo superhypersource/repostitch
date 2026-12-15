@@ -1,42 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NodeProps } from '@xyflow/react';
-
-const memory = new Map<string, string>();
-const localStorageStub = {
-  getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, String(value)),
-  removeItem: (key: string) => void memory.delete(key),
-  clear: () => memory.clear(),
-  key: (index: number) => [...memory.keys()][index] ?? null,
-  get length() {
-    return memory.size;
-  },
-};
-
-vi.stubGlobal('localStorage', localStorageStub);
-vi.stubGlobal('window', {
-  localStorage: localStorageStub,
-  crossOriginIsolated: false,
-  location: { origin: 'http://localhost:5173', hash: '', pathname: '/workspace' },
-  history: { replaceState: () => {} },
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  setTimeout: globalThis.setTimeout.bind(globalThis),
-  clearTimeout: globalThis.clearTimeout.bind(globalThis),
-});
 
 vi.mock('@xyflow/react', () => ({
   Handle: () => null,
   Position: { Right: 'right', Left: 'left', Top: 'top', Bottom: 'bottom' },
 }));
 
+vi.resetModules();
 const { Card, InteractiveCard } = await import('../../design-system');
 const { useStitchStore } = await import('../../store/useStitchStore');
 const { RepoLibrarySidebar } = await import('./RepoLibrarySidebar');
 const { RepoNode } = await import('./RepoNode');
 const { InspectorModal } = await import('../modals/InspectorModal');
 import type { RepoFlowNode } from './RepoNode';
+
+afterAll(() => {
+  vi.doUnmock('@xyflow/react');
+  vi.resetModules();
+});
 
 function hasNestedInteractiveInButton(html: string): boolean {
   let buttonDepth = 0;

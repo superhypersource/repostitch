@@ -1,24 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExternalContextUrl, RepoItem } from '../types/repostitch';
-
-const memory = new Map<string, string>();
-const localStorageStub = {
-  getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, String(value)),
-  removeItem: (key: string) => void memory.delete(key),
-  clear: () => memory.clear(),
-  key: (index: number) => [...memory.keys()][index] ?? null,
-  get length() {
-    return memory.size;
-  },
-};
-vi.stubGlobal('localStorage', localStorageStub);
-vi.stubGlobal('window', {
-  localStorage: localStorageStub,
-  crossOriginIsolated: false,
-  location: { origin: 'http://localhost:5173', hash: '' },
-  history: { replaceState: () => {} },
-});
 
 const fetchGitHubRepoSpy = vi.fn();
 const fetchRepoContextForSynthesisSpy = vi.fn();
@@ -65,11 +46,19 @@ vi.mock('../services/generativeUiEngine', async (importOriginal) => {
   };
 });
 
+vi.resetModules();
 const { useStitchStore } = await import('../store/useStitchStore');
 const { decodeWorkspaceSnapshot, loadLocalWorkspaceSnapshot } = await import(
   '../services/shareState'
 );
 const githubModule = await import('../services/github');
+
+afterAll(() => {
+  vi.doUnmock('../services/github');
+  vi.doUnmock('../services/shareState');
+  vi.doUnmock('../services/generativeUiEngine');
+  vi.resetModules();
+});
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -169,7 +158,7 @@ describe('useStitchStore canvas-to-preview reactivity', () => {
 describe('useStitchStore importReposFromSheet bounded concurrency and single sync', () => {
   beforeEach(async () => {
     await useStitchStore.getState().ensureWorkspaceInitialized();
-    memory.clear();
+    localStorage.clear();
     fetchGitHubRepoSpy.mockReset();
     fetchRepoContextForSynthesisSpy.mockReset();
     saveLocalWorkspaceSnapshotSpy.mockReset();
@@ -430,7 +419,7 @@ describe('useStitchStore lazy initialization', () => {
 
 describe('useStitchStore snapshot generation parity', () => {
   it('produces identical v1 WorkspaceShareSnapshot payloads for local persistence and shareable URLs', () => {
-    memory.clear();
+    localStorage.clear();
     const baseState = useStitchStore.getState();
     const templateRepo = baseState.workspaceRepos[0];
     expect(templateRepo).toBeDefined();
