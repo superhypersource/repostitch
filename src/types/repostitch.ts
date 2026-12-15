@@ -357,6 +357,7 @@ export interface StitchHtmlVersion {
   html: string;
   prompt: string;
   presetId: DesignPresetId;
+  workspaceRevision?: number;
   source: 'gemini' | 'openrouter' | 'local';
   modelId?: string;
   fallbackReason?: string;
