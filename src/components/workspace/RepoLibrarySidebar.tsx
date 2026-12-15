@@ -200,10 +200,10 @@ export function RepoLibrarySidebar() {
         )}
         {repoLibraryTab === 'private' && githubUser && (
           <div className="p-2.5 rounded bg-surface border border-outline flex flex-col gap-1">
-            <span className="font-mono text-[11px] text-success">
+            <span className="font-mono text-mono-sm text-success">
               ✓ Connected @{githubUser.login}
             </span>
-            <span className="font-mono text-[10px] text-on-surface-muted">
+            <span className="font-mono text-mono-sm text-on-surface-muted">
               Click or drag any private repo below—or paste a private <code className="text-secondary">owner/repo</code> URL above to analyze with PAT.
             </span>
           </div>
@@ -253,13 +253,13 @@ export function RepoLibrarySidebar() {
                       ★ {repo.starsFormatted}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[11px] ${getFrameworkColor(
+                      className={`px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm ${getFrameworkColor(
                         repo.framework
                       )}`}
                     >
                       {repo.framework}
                     </span>
-                    <span className="font-mono text-[10px] text-on-surface-muted truncate">
+                    <span className="font-mono text-mono-sm text-on-surface-muted truncate">
                       {repo.architectureLayer}
                     </span>
                   </span>
@@ -299,7 +299,7 @@ export function RepoLibrarySidebar() {
             disabled={invalidCount === 0}
             onClick={removeInvalidCanvasRepos}
             title="Remove errored or empty repositories from canvas"
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-warning hover:border-warning/60 transition-colors disabled:opacity-40"
+            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-mono-sm hover:text-warning hover:border-warning/60 transition-colors disabled:opacity-40"
           >
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               cleaning_services
@@ -318,7 +318,7 @@ export function RepoLibrarySidebar() {
                   setConfirmClearAll(false);
                 }}
                 title="Confirm clearing all repository nodes from canvas"
-                className="flex-1 inline-flex items-center justify-center px-1.5 py-1.5 rounded bg-error/15 text-error border border-error/60 font-mono text-[11px] hover:bg-error/25 transition-colors"
+                className="flex-1 inline-flex items-center justify-center px-1.5 py-1.5 rounded bg-error/15 text-error border border-error/60 font-mono text-mono-sm hover:bg-error/25 transition-colors"
               >
                 Confirm
               </button>
@@ -326,7 +326,7 @@ export function RepoLibrarySidebar() {
                 type="button"
                 onClick={() => setConfirmClearAll(false)}
                 title="Cancel clear all"
-                className="inline-flex items-center justify-center px-1.5 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-on-surface transition-colors"
+                className="inline-flex items-center justify-center px-1.5 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-mono-sm hover:text-on-surface transition-colors"
               >
                 Cancel
               </button>
@@ -337,7 +337,7 @@ export function RepoLibrarySidebar() {
               disabled={workspaceRepos.length === 0}
               onClick={() => setConfirmClearAll(true)}
               title="Clear all repository nodes from canvas"
-              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-[11px] hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
+              className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-surface text-on-surface-muted border border-outline font-mono text-mono-sm hover:text-error hover:border-error/60 transition-colors disabled:opacity-40"
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 delete_sweep

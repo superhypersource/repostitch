@@ -24,7 +24,7 @@ jobs:
       typecheck-command: 'npm run typecheck'
       test-command: 'npm run test'
       build-command: 'npm run build'
-      extra-verify-command: 'npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md'
+      extra-verify-command: 'npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md && node scripts/check-typography-floor.mjs --ignore src/services/generativeUiEngine.ts,src/services/webcontainer.ts'
       upload-dist-artifact: true
       dist-path: 'dist'
 

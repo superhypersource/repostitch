@@ -64,7 +64,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
           {repo.fetchStatus === 'loading' && (
             <span className="font-mono text-mono-sm text-secondary animate-pulse">sync</span>
           )}
-          <span className="font-mono text-[11px] text-on-surface-muted">{repo.versionLabel}</span>
+          <span className="font-mono text-mono-sm text-on-surface-muted">{repo.versionLabel}</span>
           <button
             type="button"
             aria-label={`Remove ${repo.slug} from canvas`}
@@ -80,23 +80,23 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
       </header>
 
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[10px] text-secondary">
+        <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm text-secondary">
           {repo.framework}
         </span>
-        <span className="px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-[10px] text-on-surface-muted">
+        <span className="px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
           {repo.architectureLayer}
         </span>
         {repo.licensePolicy === 'unlicensed' && repo.fetchStatus === 'live' ? (
           <span
             title="No permissive OSS license detected — verify before copying source"
-            className="px-1.5 py-0.5 rounded-sm bg-warning/15 border border-warning/40 font-mono text-[10px] text-warning"
+            className="px-1.5 py-0.5 rounded-sm bg-warning/15 border border-warning/40 font-mono text-mono-sm text-warning"
           >
             No License
           </span>
         ) : repo.licenseSpdx ? (
           <span
             title={`License: ${repo.licenseSpdx}`}
-            className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] ${
+            className={`px-1.5 py-0.5 rounded-sm border font-mono text-mono-sm ${
               repo.licensePolicy === 'copyleft'
                 ? 'bg-warning/15 border-warning/40 text-warning'
                 : 'bg-success/10 border-success/40 text-success'
