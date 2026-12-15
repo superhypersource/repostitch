@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
-import { apiRequest, extractZipBuffer, writeConfig } from './repostitch.mjs';
+import { apiRequest, extractZipBuffer, validateApiUrl, writeConfig } from './repostitch.mjs';
 
 const tempDirs: string[] = [];
 
@@ -33,12 +33,18 @@ describe('repostitch CLI security helpers', () => {
       zip.file('src/components/Button.tsx', 'export const Button = () => null;\n');
       const buf = await zip.generateAsync({ type: 'nodebuffer' });
 
-      await extractZipBuffer(buf, outDir);
+      const manifest = await extractZipBuffer(buf, outDir, { workspaceRoot: baseDir });
 
       expect(fs.readFileSync(path.join(outDir, 'README.md'), 'utf8')).toBe('# Hello RepoStitch\n');
       expect(fs.readFileSync(path.join(outDir, 'src', 'components', 'Button.tsx'), 'utf8')).toBe(
         'export const Button = () => null;\n'
       );
+      expect(manifest.fileCount).toBe(2);
+      expect(manifest.totalBytes).toBe(
+        Buffer.byteLength('# Hello RepoStitch\n') +
+          Buffer.byteLength('export const Button = () => null;\n')
+      );
+      expect(manifest.files).toEqual(['README.md', 'src/components/Button.tsx']);
     });
 
     it('rejects sibling prefix traversal (../out-canary/test.txt)', async () => {
@@ -51,7 +57,9 @@ describe('repostitch CLI security helpers', () => {
       zip.file('../out-canary/test.txt', 'escaped');
       const buf = await zip.generateAsync({ type: 'nodebuffer' });
 
-      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      await expect(extractZipBuffer(buf, outDir, { workspaceRoot: baseDir })).rejects.toThrow(
+        /escapes output directory/i
+      );
       expect(fs.existsSync(siblingPath)).toBe(false);
       expect(fs.existsSync(path.join(outDir, 'valid.txt'))).toBe(false);
     });
@@ -64,7 +72,9 @@ describe('repostitch CLI security helpers', () => {
       zip.file('../../etc/passwd', 'root:x:0:0:');
       const buf = await zip.generateAsync({ type: 'nodebuffer' });
 
-      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      await expect(extractZipBuffer(buf, outDir, { workspaceRoot: baseDir })).rejects.toThrow(
+        /escapes output directory/i
+      );
       expect(fs.existsSync(path.join(baseDir, 'etc', 'passwd'))).toBe(false);
     });
 
@@ -75,12 +85,16 @@ describe('repostitch CLI security helpers', () => {
       const absZip = new JSZip();
       absZip.file('/tmp/repostitch-abs-escape.txt', 'escaped');
       const absBuf = await absZip.generateAsync({ type: 'nodebuffer' });
-      await expect(extractZipBuffer(absBuf, outDir)).rejects.toThrow(/escapes output directory/i);
+      await expect(extractZipBuffer(absBuf, outDir, { workspaceRoot: baseDir })).rejects.toThrow(
+        /escapes output directory/i
+      );
 
       const nullZip = new JSZip();
       nullZip.file('safe\0.txt', 'bad');
       const nullBuf = await nullZip.generateAsync({ type: 'nodebuffer' });
-      await expect(extractZipBuffer(nullBuf, outDir)).rejects.toThrow(/unsafe archive entry path/i);
+      await expect(extractZipBuffer(nullBuf, outDir, { workspaceRoot: baseDir })).rejects.toThrow(
+        /unsafe archive entry path/i
+      );
     });
 
     it('rejects sibling-prefix absolute entries (<outDir>-sibling/canary.txt)', async () => {
@@ -93,7 +107,9 @@ describe('repostitch CLI security helpers', () => {
       zip.file(siblingEntry, 'zip-slip-marker\n');
       const buf = await zip.generateAsync({ type: 'nodebuffer' });
 
-      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      await expect(extractZipBuffer(buf, outDir, { workspaceRoot: baseDir })).rejects.toThrow(
+        /escapes output directory/i
+      );
       expect(fs.existsSync(siblingEntry)).toBe(false);
       expect(fs.existsSync(path.join(outDir, 'safe.txt'))).toBe(false);
     });
@@ -107,7 +123,9 @@ describe('repostitch CLI security helpers', () => {
       zip.file(absInsideEntry, 'injected');
       const buf = await zip.generateAsync({ type: 'nodebuffer' });
 
-      await expect(extractZipBuffer(buf, outDir)).rejects.toThrow(/escapes output directory/i);
+      await expect(extractZipBuffer(buf, outDir, { workspaceRoot: baseDir })).rejects.toThrow(
+        /escapes output directory/i
+      );
       expect(fs.existsSync(path.join(outDir, 'injected.txt'))).toBe(false);
     });
 
@@ -125,7 +143,7 @@ describe('repostitch CLI security helpers', () => {
         const unsafeZip = new JSZip();
         unsafeZip.file(unsafeEntry, 'escaped');
         const unsafeBuf = await unsafeZip.generateAsync({ type: 'nodebuffer' });
-        await expect(extractZipBuffer(unsafeBuf, outDir)).rejects.toThrow(
+        await expect(extractZipBuffer(unsafeBuf, outDir, { workspaceRoot: baseDir })).rejects.toThrow(
           /escapes output directory/i
         );
       }
@@ -135,10 +153,139 @@ describe('repostitch CLI security helpers', () => {
       const safeZip = new JSZip();
       safeZip.file('sub\\nested\\file.txt', 'nested-ok\n');
       const safeBuf = await safeZip.generateAsync({ type: 'nodebuffer' });
-      await extractZipBuffer(safeBuf, outDir);
+      await extractZipBuffer(safeBuf, outDir, { workspaceRoot: baseDir });
       expect(fs.readFileSync(path.join(outDir, 'sub', 'nested', 'file.txt'), 'utf8')).toBe(
         'nested-ok\n'
       );
+    });
+
+    it('enforces workspace-root containment and rejects paths outside workspaceRoot', async () => {
+      const workspaceDir = createTempDir('repostitch-ws-root-');
+      const outsideDir = createTempDir('repostitch-outside-');
+      const targetOutside = path.join(outsideDir, 'export-target');
+
+      const zip = new JSZip();
+      zip.file('index.ts', 'export const ok = true;\n');
+      const buf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(
+        extractZipBuffer(buf, targetOutside, { workspaceRoot: workspaceDir })
+      ).rejects.toThrow(/escapes workspace root/i);
+      expect(fs.existsSync(targetOutside)).toBe(false);
+
+      await expect(
+        extractZipBuffer(buf, '../outside-relative', { workspaceRoot: workspaceDir })
+      ).rejects.toThrow(/escapes workspace root/i);
+    });
+
+    it('rejects pre-existing symlinks on outDir, subdirectories, and target files with zero writes', async () => {
+      const workspaceDir = createTempDir('repostitch-symlink-ws-');
+      const outsideDir = createTempDir('repostitch-symlink-outside-');
+
+      // 1. Symlinked outDir pointing outside workspace
+      const linkedOut = path.join(workspaceDir, 'linked-out');
+      fs.symlinkSync(outsideDir, linkedOut);
+
+      const zip = new JSZip();
+      zip.file('a.txt', 'hello');
+      const buf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(
+        extractZipBuffer(buf, linkedOut, { workspaceRoot: workspaceDir })
+      ).rejects.toThrow(/symbolic link/i);
+      expect(fs.existsSync(path.join(outsideDir, 'a.txt'))).toBe(false);
+
+      // 2. Symlinked intermediate subdirectory inside outDir
+      const outWithSubLink = path.join(workspaceDir, 'sub-link-out');
+      fs.mkdirSync(outWithSubLink, { recursive: true });
+      fs.symlinkSync(outsideDir, path.join(outWithSubLink, 'src'));
+
+      const subZip = new JSZip();
+      subZip.file('first.txt', 'should-not-be-written');
+      subZip.file('src/nested.txt', 'escaped');
+      const subBuf = await subZip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(
+        extractZipBuffer(subBuf, outWithSubLink, { workspaceRoot: workspaceDir })
+      ).rejects.toThrow(/symbolic link/i);
+      expect(fs.existsSync(path.join(outWithSubLink, 'first.txt'))).toBe(false);
+      expect(fs.existsSync(path.join(outsideDir, 'nested.txt'))).toBe(false);
+
+      // 3. Symlinked target file inside outDir
+      const outWithFileLink = path.join(workspaceDir, 'file-link-out');
+      fs.mkdirSync(outWithFileLink, { recursive: true });
+      const targetRealFile = path.join(outsideDir, 'secret.txt');
+      fs.writeFileSync(targetRealFile, 'original');
+      fs.symlinkSync(targetRealFile, path.join(outWithFileLink, 'README.md'));
+
+      const fileZip = new JSZip();
+      fileZip.file('README.md', 'overwritten');
+      const fileBuf = await fileZip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(
+        extractZipBuffer(fileBuf, outWithFileLink, {
+          workspaceRoot: workspaceDir,
+          allowOverwrite: true,
+        })
+      ).rejects.toThrow(/symbolic link/i);
+      expect(fs.readFileSync(targetRealFile, 'utf8')).toBe('original');
+    });
+
+    it('enforces maxFiles and maxBytes caps with zero partial writes', async () => {
+      const workspaceDir = createTempDir('repostitch-caps-ws-');
+
+      // Exceeds maxFiles
+      const manyOut = path.join(workspaceDir, 'many-out');
+      const manyZip = new JSZip();
+      manyZip.file('a.txt', '1');
+      manyZip.file('b.txt', '2');
+      manyZip.file('c.txt', '3');
+      const manyBuf = await manyZip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(
+        extractZipBuffer(manyBuf, manyOut, { workspaceRoot: workspaceDir, maxFiles: 2 })
+      ).rejects.toThrow(/maximum file count limit/i);
+      expect(fs.existsSync(manyOut)).toBe(false);
+
+      // Exceeds maxBytes
+      const bigOut = path.join(workspaceDir, 'big-out');
+      const bigZip = new JSZip();
+      bigZip.file('small.txt', '1234');
+      bigZip.file('large.txt', 'x'.repeat(200));
+      const bigBuf = await bigZip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(
+        extractZipBuffer(bigBuf, bigOut, { workspaceRoot: workspaceDir, maxBytes: 100 })
+      ).rejects.toThrow(/maximum uncompressed size limit/i);
+      expect(fs.existsSync(bigOut)).toBe(false);
+    });
+
+    it('blocks overwriting existing files unless allowOverwrite is true', async () => {
+      const workspaceDir = createTempDir('repostitch-overwrite-ws-');
+      const outDir = path.join(workspaceDir, 'app');
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(path.join(outDir, 'existing.txt'), 'original-content');
+
+      const zip = new JSZip();
+      zip.file('new-file.txt', 'should-not-write-on-conflict');
+      zip.file('existing.txt', 'updated-content');
+      const buf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      await expect(
+        extractZipBuffer(buf, outDir, { workspaceRoot: workspaceDir })
+      ).rejects.toThrow(/refusing to overwrite/i);
+      expect(fs.readFileSync(path.join(outDir, 'existing.txt'), 'utf8')).toBe('original-content');
+      expect(fs.existsSync(path.join(outDir, 'new-file.txt'))).toBe(false);
+
+      const manifest = await extractZipBuffer(buf, outDir, {
+        workspaceRoot: workspaceDir,
+        allowOverwrite: true,
+      });
+      expect(fs.readFileSync(path.join(outDir, 'existing.txt'), 'utf8')).toBe('updated-content');
+      expect(fs.readFileSync(path.join(outDir, 'new-file.txt'), 'utf8')).toBe(
+        'should-not-write-on-conflict'
+      );
+      expect(manifest.fileCount).toBe(2);
     });
   });
 
@@ -169,7 +316,91 @@ describe('repostitch CLI security helpers', () => {
     });
   });
 
-  describe('apiRequest resilience', () => {
+  describe('apiRequest security & resilience', () => {
+    it('validates apiUrl scheme and loopback allowlist before issuing requests', async () => {
+      expect(validateApiUrl('https://api.repostitch.dev').origin).toBe('https://api.repostitch.dev');
+      expect(validateApiUrl('http://127.0.0.1:8787').origin).toBe('http://127.0.0.1:8787');
+      expect(validateApiUrl('http://localhost:8787').origin).toBe('http://localhost:8787');
+      expect(validateApiUrl('http://[::1]:8787').origin).toBe('http://[::1]:8787');
+
+      let fetchCalled = 0;
+      const spyFetch = async () => {
+        fetchCalled += 1;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      };
+
+      for (const badUrl of [
+        'http://evil.example.com',
+        'file:///etc/passwd',
+        'ftp://files.example.com',
+        'https://user:pass@api.example.com',
+      ]) {
+        await expect(
+          apiRequest(badUrl, 'tok', '/api/v1/auth/me', { fetchImpl: spyFetch })
+        ).rejects.toThrow();
+      }
+      expect(fetchCalled).toBe(0);
+    });
+
+    it('strips Authorization header on cross-origin redirects and preserves it on same-origin redirects', async () => {
+      const seenRequests: Array<{ url: string; auth: string | undefined }> = [];
+      const mockFetch = async (url: string, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenRequests.push({ url, auth: headers.Authorization });
+        if (url === 'https://api.repostitch.dev/api/v1/export') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://cdn.other-host.dev/archive.json' },
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      };
+
+      const res = await apiRequest('https://api.repostitch.dev', 'bearer-tok', '/api/v1/export', {
+        fetchImpl: mockFetch,
+      });
+      expect(res).toEqual({ ok: true });
+      expect(seenRequests).toEqual([
+        { url: 'https://api.repostitch.dev/api/v1/export', auth: 'Bearer bearer-tok' },
+        { url: 'https://cdn.other-host.dev/archive.json', auth: undefined },
+      ]);
+
+      // Same-origin redirect keeps Authorization
+      const sameOriginSeen: Array<{ url: string; auth: string | undefined }> = [];
+      const sameOriginFetch = async (url: string, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        sameOriginSeen.push({ url, auth: headers.Authorization });
+        if (url === 'https://api.repostitch.dev/api/v1/old') {
+          return new Response(null, {
+            status: 302,
+            headers: { location: '/api/v1/new' },
+          });
+        }
+        return new Response(JSON.stringify({ moved: true }), { status: 200 });
+      };
+
+      const moved = await apiRequest('https://api.repostitch.dev', 'bearer-tok', '/api/v1/old', {
+        fetchImpl: sameOriginFetch,
+      });
+      expect(moved).toEqual({ moved: true });
+      expect(sameOriginSeen).toEqual([
+        { url: 'https://api.repostitch.dev/api/v1/old', auth: 'Bearer bearer-tok' },
+        { url: 'https://api.repostitch.dev/api/v1/new', auth: 'Bearer bearer-tok' },
+      ]);
+
+      // Redirect to disallowed non-loopback HTTP scheme is blocked
+      const badRedirectFetch = async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'http://insecure.example.com/steal' },
+        });
+      await expect(
+        apiRequest('https://api.repostitch.dev', 'bearer-tok', '/api/v1/auth/me', {
+          fetchImpl: badRedirectFetch,
+        })
+      ).rejects.toThrow(/insecure HTTP/i);
+    });
+
     it('retries GET requests on transient 503 and recovers', async () => {
       let attempts = 0;
       const mockFetch = async (_url: string, init?: RequestInit) => {
