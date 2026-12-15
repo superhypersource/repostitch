@@ -1,15 +1,21 @@
 name: Dependabot License Sync
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ['CI']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Dependabot pull request number to sync THIRD_PARTY_NOTICES.md'
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: dependabot-license-sync-${{ github.event.pull_request.number }}
+  group: dependabot-license-sync-${{ github.event.workflow_run.head_branch || inputs.pr_number || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -17,14 +23,79 @@ jobs:
     name: Sync THIRD_PARTY_NOTICES.md
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
     if: >-
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
 
     steps:
+      - name: Resolve and validate Dependabot pull request
+        id: resolve-pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPO: ${{ github.repository }}
+          GITHUB_REPO_OWNER: ${{ github.repository_owner }}
+          INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+          WORKFLOW_RUN_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          WORKFLOW_RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          PR_NUMBER=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [[ ! "$INPUT_PR_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "::error::Invalid pr_number '$INPUT_PR_NUMBER'. Expected a numeric pull request number." >&2
+              exit 1
+            fi
+            PR_NUMBER="$INPUT_PR_NUMBER"
+          elif [ -n "$WORKFLOW_RUN_PR_NUMBER" ]; then
+            PR_NUMBER="$WORKFLOW_RUN_PR_NUMBER"
+          else
+            PR_NUMBER="$(
+              gh api "repos/${GITHUB_REPO}/pulls?state=open&head=${GITHUB_REPO_OWNER}:${WORKFLOW_RUN_HEAD_BRANCH}" \
+                | jq -r --arg sha "$WORKFLOW_RUN_HEAD_SHA" \
+                  '[.[] | select(.head.sha == $sha and .user.login == "dependabot[bot]")] | .[0].number // empty'
+            )"
+          fi
+
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No matching open Dependabot pull request found; skipping."
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_JSON="$(gh api "repos/${GITHUB_REPO}/pulls/${PR_NUMBER}")"
+          PR_STATE="$(printf '%s' "$PR_JSON" | jq -r '.state // empty')"
+          PR_AUTHOR="$(printf '%s' "$PR_JSON" | jq -r '.user.login // empty')"
+          PR_HEAD_REPO="$(printf '%s' "$PR_JSON" | jq -r '.head.repo.full_name // empty')"
+          PR_BASE_REF="$(printf '%s' "$PR_JSON" | jq -r '.base.ref // empty')"
+          PR_HEAD_REF="$(printf '%s' "$PR_JSON" | jq -r '.head.ref // empty')"
+          PR_BASE_SHA="$(printf '%s' "$PR_JSON" | jq -r '.base.sha // empty')"
+
+          if [ "$PR_STATE" != "open" ] || [ "$PR_AUTHOR" != "dependabot[bot]" ] || [ "$PR_HEAD_REPO" != "$GITHUB_REPO" ] || [ "$PR_BASE_REF" != "main" ]; then
+            echo "PR #${PR_NUMBER} did not pass Dependabot same-repo validation (state=${PR_STATE}, author=${PR_AUTHOR}, head_repo=${PR_HEAD_REPO}, base_ref=${PR_BASE_REF}); skipping."
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          {
+            echo "valid=true"
+            echo "pr_number=${PR_NUMBER}"
+            echo "head_ref=${PR_HEAD_REF}"
+            echo "base_sha=${PR_BASE_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Determine authentication mode
         id: auth-mode
+        if: steps.resolve-pr.outputs.valid == 'true'
         env:
           APP_ID: ${{ secrets.LICENSE_SYNC_APP_ID }}
           APP_KEY: ${{ secrets.LICENSE_SYNC_APP_PRIVATE_KEY }}
@@ -41,7 +112,7 @@ jobs:
 
       - name: Mint scoped GitHub App token
         id: app-token
-        if: steps.auth-mode.outputs.mode == 'app'
+        if: steps.resolve-pr.outputs.valid == 'true' && steps.auth-mode.outputs.mode == 'app'
         uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.LICENSE_SYNC_APP_ID }}
@@ -49,27 +120,31 @@ jobs:
           permission-contents: write
 
       - name: Checkout trusted license generator from base branch
-        uses: actions/checkout@v4
+        if: steps.resolve-pr.outputs.valid == 'true'
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ steps.resolve-pr.outputs.base_sha }}
           path: .trusted-base
           sparse-checkout: scripts/licenses.mjs
           persist-credentials: false
 
       - name: Stage trusted license generator outside workspace
+        if: steps.resolve-pr.outputs.valid == 'true'
         run: |
           cp .trusted-base/scripts/licenses.mjs "$RUNNER_TEMP/licenses.mjs"
           rm -rf .trusted-base
 
       - name: Checkout Dependabot PR branch
-        uses: actions/checkout@v4
+        if: steps.resolve-pr.outputs.valid == 'true'
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ steps.resolve-pr.outputs.head_ref }}
           token: ${{ steps.app-token.outputs.token || secrets.LICENSE_SYNC_TOKEN || github.token }}
           fetch-depth: 1
 
       - name: Guard against sync bot loops
         id: loop-guard
+        if: steps.resolve-pr.outputs.valid == 'true'
         run: |
           LAST_AUTHOR_NAME="$(git log -1 --pretty=%an)"
           LAST_SUBJECT="$(git log -1 --pretty=%s)"
@@ -81,19 +156,19 @@ jobs:
           fi
 
       - name: Set up Node.js
-        if: steps.loop-guard.outputs.skip != 'true'
-        uses: actions/setup-node@v4
+        if: steps.resolve-pr.outputs.valid == 'true' && steps.loop-guard.outputs.skip != 'true'
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
       - name: Regenerate THIRD_PARTY_NOTICES.md
-        if: steps.loop-guard.outputs.skip != 'true'
+        if: steps.resolve-pr.outputs.valid == 'true' && steps.loop-guard.outputs.skip != 'true'
         run: node "$RUNNER_TEMP/licenses.mjs"
 
       - name: Commit and push updated THIRD_PARTY_NOTICES.md
-        if: steps.loop-guard.outputs.skip != 'true'
+        if: steps.resolve-pr.outputs.valid == 'true' && steps.loop-guard.outputs.skip != 'true'
         env:
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REF: ${{ steps.resolve-pr.outputs.head_ref }}
         run: |
           if git diff --quiet -- THIRD_PARTY_NOTICES.md; then
             echo "THIRD_PARTY_NOTICES.md is already up to date; no commit needed."
