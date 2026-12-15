@@ -227,48 +227,94 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
     ).toBe(true);
   });
 
-  it('benchmarks serial baseline vs bounded parallel import and achieves >= 3x speedup', async () => {
+  it('compares serial addRepoToCanvas baseline against bounded 4-way parallel batch import deterministically', async () => {
     const slugs = Array.from({ length: 12 }, (_, i) => `bench/service-${i + 1}`);
-    const stubDelayMs = 25;
 
-    fetchGitHubRepoSpy.mockImplementation(async (input: string, options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }) => {
-      await delay(stubDelayMs);
-      return makeStubLiveRepo(input, options);
-    });
+    interface PendingFetch {
+      resolve: () => void;
+    }
+
+    const createDeferredQueue = () => {
+      const pending: PendingFetch[] = [];
+      let inFlight = 0;
+      let maxObservedConcurrency = 0;
+
+      fetchGitHubRepoSpy.mockImplementation(
+        (input: string, options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }) => {
+          inFlight += 1;
+          maxObservedConcurrency = Math.max(maxObservedConcurrency, inFlight);
+          return new Promise<RepoItem>((resolve) => {
+            pending.push({
+              resolve: () => {
+                inFlight -= 1;
+                resolve(makeStubLiveRepo(input, options));
+              },
+            });
+          });
+        }
+      );
+
+      const flushMicrotasks = async () => {
+        for (let i = 0; i < 4; i += 1) {
+          await Promise.resolve();
+        }
+      };
+
+      const drainWaves = async (): Promise<number[]> => {
+        const waveSizes: number[] = [];
+        await flushMicrotasks();
+        while (pending.length > 0) {
+          const wave = pending.splice(0, pending.length);
+          waveSizes.push(wave.length);
+          for (const item of wave) {
+            item.resolve();
+          }
+          await flushMicrotasks();
+        }
+        return waveSizes;
+      };
+
+      return {
+        drainWaves,
+        getMaxObservedConcurrency: () => maxObservedConcurrency,
+      };
+    };
 
     // Serial baseline: 12 sequential addRepoToCanvas calls + inventProduct
     resetStoreForBatchImport();
     buildLocalStitchHtmlSpy.mockClear();
     saveLocalWorkspaceSnapshotSpy.mockClear();
-    const serialStart = performance.now();
-    for (const slug of slugs) {
-      await useStitchStore.getState().addRepoToCanvas(slug);
-    }
-    await useStitchStore.getState().inventProduct();
-    const serialDurationMs = performance.now() - serialStart;
+    const serialQueue = createDeferredQueue();
+    const serialPromise = (async () => {
+      for (const slug of slugs) {
+        await useStitchStore.getState().addRepoToCanvas(slug);
+      }
+      await useStitchStore.getState().inventProduct();
+    })();
+    const serialWaves = await serialQueue.drainWaves();
+    await serialPromise;
     const serialHtmlBuilds = buildLocalStitchHtmlSpy.mock.calls.length;
     const serialPersists = saveLocalWorkspaceSnapshotSpy.mock.calls.length;
 
-    // Bounded parallel batch import
+    // Bounded parallel batch import (4-way concurrency)
     resetStoreForBatchImport();
     buildLocalStitchHtmlSpy.mockClear();
     saveLocalWorkspaceSnapshotSpy.mockClear();
-    const parallelStart = performance.now();
-    await useStitchStore.getState().importReposFromSheet(slugs);
-    const parallelDurationMs = performance.now() - parallelStart;
+    const parallelQueue = createDeferredQueue();
+    const parallelPromise = useStitchStore.getState().importReposFromSheet(slugs);
+    const parallelWaves = await parallelQueue.drainWaves();
+    await parallelPromise;
     const parallelHtmlBuilds = buildLocalStitchHtmlSpy.mock.calls.length;
     const parallelPersists = saveLocalWorkspaceSnapshotSpy.mock.calls.length;
 
-    const speedup = serialDurationMs / parallelDurationMs;
-    console.info(
-      `[benchmark] 12-repo import: serial=${serialDurationMs.toFixed(1)}ms (${serialHtmlBuilds} HTML builds, ${serialPersists} persists) vs parallel=${parallelDurationMs.toFixed(1)}ms (${parallelHtmlBuilds} HTML builds, ${parallelPersists} persists) -> ${speedup.toFixed(2)}x speedup`
-    );
-
+    expect(serialQueue.getMaxObservedConcurrency()).toBe(1);
+    expect(serialWaves).toEqual(Array(12).fill(1));
+    expect(parallelQueue.getMaxObservedConcurrency()).toBe(4);
+    expect(parallelWaves).toEqual([4, 4, 4]);
     expect(serialHtmlBuilds).toBe(65);
     expect(serialPersists).toBe(12);
     expect(parallelHtmlBuilds).toBe(5);
     expect(parallelPersists).toBe(1);
-    expect(speedup).toBeGreaterThanOrEqual(3);
   });
 
   it('produces identical workspaceRepos, connections, nodePositions, and error fields as serial addRepoToCanvas for mixed batches', async () => {
