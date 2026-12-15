@@ -215,8 +215,8 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
     expect(maxObservedConcurrency).toBeGreaterThan(1);
     expect(maxObservedConcurrency).toBeLessThanOrEqual(4);
     expect(saveLocalWorkspaceSnapshotSpy).toHaveBeenCalledTimes(1);
-    // 5 surfaces built once inside inventProduct (instead of 12 * 5 + 5 = 65)
-    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(5);
+    // Only the active surface is built once inside inventProduct (instead of 12 * 5 + 5 = 65)
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
     expect(state.workspaceRepos).toHaveLength(12);
     expect(state.workspaceRepos.every((r) => r.fetchStatus === 'live')).toBe(true);
     expect(state.externalContextUrls).toEqual(webUrls);
@@ -264,9 +264,9 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
       `[benchmark] 12-repo import: serial=${serialDurationMs.toFixed(1)}ms (${serialHtmlBuilds} HTML builds, ${serialPersists} persists) vs parallel=${parallelDurationMs.toFixed(1)}ms (${parallelHtmlBuilds} HTML builds, ${parallelPersists} persists) -> ${speedup.toFixed(2)}x speedup`
     );
 
-    expect(serialHtmlBuilds).toBe(65);
+    expect(serialHtmlBuilds).toBe(13);
     expect(serialPersists).toBe(12);
-    expect(parallelHtmlBuilds).toBe(5);
+    expect(parallelHtmlBuilds).toBe(1);
     expect(parallelPersists).toBe(1);
     expect(speedup).toBeGreaterThanOrEqual(3);
   });
@@ -365,7 +365,7 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
 
     await useStitchStore.getState().addRepoToCanvas('acme/single-repo');
 
-    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(5);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
     expect(saveLocalWorkspaceSnapshotSpy).toHaveBeenCalledTimes(1);
     expect(useStitchStore.getState().workspaceRepos).toHaveLength(1);
   });
@@ -414,12 +414,15 @@ describe('useStitchStore lazy initialization', () => {
 
       const initialized = isolatedStore.getState();
       expect(buildLocalBlueprintSpy).toHaveBeenCalledTimes(1);
-      expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(5);
-      expect(initialized.htmlVersions.landing).toHaveLength(1);
+      expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+      expect(buildLocalStitchHtmlSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ surface: initialized.surfaceMode })
+      );
       expect(initialized.htmlVersions.dashboard).toHaveLength(1);
-      expect(initialized.htmlVersions.mobile).toHaveLength(1);
-      expect(initialized.htmlVersions.onboarding).toHaveLength(1);
-      expect(initialized.htmlVersions.pricing).toHaveLength(1);
+      expect(initialized.htmlVersions.landing).toHaveLength(0);
+      expect(initialized.htmlVersions.mobile).toHaveLength(0);
+      expect(initialized.htmlVersions.onboarding).toHaveLength(0);
+      expect(initialized.htmlVersions.pricing).toHaveLength(0);
       expect(initialized.htmlVersions.dashboard[0].html.length).toBeGreaterThan(200);
     } finally {
       vi.doUnmock('../services/generativeUiEngine');
@@ -874,5 +877,195 @@ describe('useStitchStore canvas undo/redo history', () => {
     }
 
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
+  });
+});
+
+describe('useStitchStore lazy preview surface synthesis', () => {
+  beforeEach(async () => {
+    await useStitchStore.getState().ensureWorkspaceInitialized();
+    memory.clear();
+    fetchGitHubRepoSpy.mockReset();
+    fetchRepoContextForSynthesisSpy.mockReset();
+    saveLocalWorkspaceSnapshotSpy.mockReset();
+    buildLocalStitchHtmlSpy.mockReset();
+
+    saveLocalWorkspaceSnapshotSpy.mockImplementation(actualSaveLocalWorkspaceSnapshot);
+    buildLocalStitchHtmlSpy.mockImplementation(actualBuildLocalStitchHtml);
+    fetchRepoContextForSynthesisSpy.mockResolvedValue({
+      description: '',
+      topics: [],
+      readmeExcerpt: '',
+    });
+  });
+
+  it('builds only the active surface on canvas edits, inventProduct, and setDesignPreset', async () => {
+    const repoA = makeStubLiveRepo('acme/alpha', { accent: 'primary' });
+    const repoB = makeStubLiveRepo('acme/beta', { accent: 'secondary' });
+    resetStoreForBatchImport([repoA, repoB]);
+    useStitchStore.setState({ surfaceMode: 'dashboard', designPresetId: 'auto' });
+
+    // 1. toggleComponentSelection builds only active surface
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().toggleComponentSelection(repoA.id, repoA.components[0].id);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'dashboard' })
+    );
+    expect(useStitchStore.getState().htmlVersions.dashboard).toHaveLength(1);
+    expect(useStitchStore.getState().htmlVersions.landing).toHaveLength(0);
+    expect(useStitchStore.getState().htmlVersions.mobile).toHaveLength(0);
+    expect(useStitchStore.getState().htmlVersions.onboarding).toHaveLength(0);
+    expect(useStitchStore.getState().htmlVersions.pricing).toHaveLength(0);
+
+    // 2. removeConnection + connectRepoToMaster each build only active surface
+    buildLocalStitchHtmlSpy.mockClear();
+    const edgeId = useStitchStore.getState().connections[0].id;
+    useStitchStore.getState().removeConnection(edgeId);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'dashboard' })
+    );
+
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().connectRepoToMaster(repoA.id);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'dashboard' })
+    );
+
+    // 3. removeRepoFromCanvas + undoCanvas + redoCanvas each build only active surface
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().removeRepoFromCanvas(repoB.id);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().undoCanvas();
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().redoCanvas();
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+
+    // 4. inventProduct builds only active surface
+    buildLocalStitchHtmlSpy.mockClear();
+    await useStitchStore.getState().inventProduct();
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'dashboard' })
+    );
+
+    // 5. setDesignPreset builds only active surface
+    buildLocalStitchHtmlSpy.mockClear();
+    await useStitchStore.getState().setDesignPreset('dark-ops');
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'dashboard', presetId: 'dark-ops' })
+    );
+    expect(useStitchStore.getState().htmlVersions.landing).toHaveLength(0);
+  });
+
+  it('synthesizes target surface synchronously on setSurfaceMode, reuses on repeat switches, and rebuilds after edits', () => {
+    const repoA = makeStubLiveRepo('acme/alpha', { accent: 'primary' });
+    const repoB = makeStubLiveRepo('acme/beta', { accent: 'secondary' });
+    resetStoreForBatchImport([repoA, repoB]);
+    useStitchStore.setState({ surfaceMode: 'dashboard', designPresetId: 'auto' });
+
+    // Edit on dashboard -> clears inactive surfaces
+    useStitchStore.getState().removeConnection(`edge-${repoB.id}-to-master`);
+    expect(useStitchStore.getState().htmlVersions.dashboard).toHaveLength(1);
+    expect(useStitchStore.getState().htmlVersions.landing).toHaveLength(0);
+
+    // Switch to landing -> synthesizes synchronously using only connected active repos (repoA)
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().setSurfaceMode('landing');
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        surface: 'landing',
+        repos: [expect.objectContaining({ id: repoA.id })],
+      })
+    );
+    expect(useStitchStore.getState().htmlVersions.landing).toHaveLength(1);
+
+    // Repeat switch back to dashboard and then landing without edits -> reuses cached HTML
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().setSurfaceMode('dashboard');
+    useStitchStore.getState().setSurfaceMode('landing');
+    expect(buildLocalStitchHtmlSpy).not.toHaveBeenCalled();
+
+    // Edit on landing -> invalidates dashboard, then switching back to dashboard rebuilds fresh HTML
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().connectRepoToMaster(repoB.id);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ surface: 'landing' })
+    );
+    expect(useStitchStore.getState().htmlVersions.dashboard).toHaveLength(0);
+
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().setSurfaceMode('dashboard');
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(1);
+    expect(buildLocalStitchHtmlSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        surface: 'dashboard',
+        repos: expect.arrayContaining([
+          expect.objectContaining({ id: repoA.id }),
+          expect.objectContaining({ id: repoB.id }),
+        ]),
+      })
+    );
+  });
+
+  it('preserves active surface refinement/generation history across tab switches and keeps activeHtmlVersionIndex valid', async () => {
+    const repoA = makeStubLiveRepo('acme/alpha', { accent: 'primary' });
+    resetStoreForBatchImport([repoA]);
+    useStitchStore.setState({ surfaceMode: 'dashboard', designPresetId: 'auto' });
+
+    await useStitchStore.getState().inventProduct();
+    await useStitchStore.getState().refineDesign('Increase header contrast');
+
+    const beforeSwitch = useStitchStore.getState();
+    expect(beforeSwitch.htmlVersions.dashboard).toHaveLength(2);
+    expect(beforeSwitch.activeHtmlVersionIndex.dashboard).toBe(1);
+
+    // Switch to pricing and back to dashboard
+    useStitchStore.getState().setSurfaceMode('pricing');
+    expect(useStitchStore.getState().htmlVersions.pricing).toHaveLength(1);
+    expect(useStitchStore.getState().activeHtmlVersionIndex.pricing).toBe(0);
+
+    buildLocalStitchHtmlSpy.mockClear();
+    useStitchStore.getState().setSurfaceMode('dashboard');
+    expect(buildLocalStitchHtmlSpy).not.toHaveBeenCalled();
+
+    const afterSwitchBack = useStitchStore.getState();
+    expect(afterSwitchBack.htmlVersions.dashboard).toHaveLength(2);
+    expect(afterSwitchBack.activeHtmlVersionIndex.dashboard).toBe(1);
+    expect(afterSwitchBack.htmlVersions.dashboard[1].prompt).toBe('Increase header contrast');
+  });
+
+  it('synthesizes only missing or stale surfaces in ensureAllSurfacesSynthesized', async () => {
+    const repoA = makeStubLiveRepo('acme/alpha', { accent: 'primary' });
+    resetStoreForBatchImport([repoA]);
+    useStitchStore.setState({ surfaceMode: 'dashboard', designPresetId: 'auto' });
+
+    await useStitchStore.getState().inventProduct();
+    expect(useStitchStore.getState().htmlVersions.dashboard).toHaveLength(1);
+    expect(useStitchStore.getState().htmlVersions.landing).toHaveLength(0);
+
+    // First call synthesizes the 4 missing surfaces
+    buildLocalStitchHtmlSpy.mockClear();
+    await useStitchStore.getState().ensureAllSurfacesSynthesized();
+    expect(buildLocalStitchHtmlSpy).toHaveBeenCalledTimes(4);
+
+    const state = useStitchStore.getState();
+    for (const surface of ['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const) {
+      expect(state.htmlVersions[surface]).toHaveLength(1);
+      expect(state.htmlVersions[surface][0].html.length).toBeGreaterThan(200);
+    }
+
+    // Second call with no edits is a no-op
+    buildLocalStitchHtmlSpy.mockClear();
+    await useStitchStore.getState().ensureAllSurfacesSynthesized();
+    expect(buildLocalStitchHtmlSpy).not.toHaveBeenCalled();
   });
 });

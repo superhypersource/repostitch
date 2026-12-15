@@ -25,6 +25,7 @@ import {
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
 import { loadWebContainerModule } from '../../services/webcontainerLoader';
+import type { ProductBlueprint, RepoItem, SurfaceMode } from '../../types/repostitch';
 
 const importJSZip = () => import('jszip');
 let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
@@ -63,6 +64,186 @@ export function buildExportIndexHtml(productName: unknown): string {
   return `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${escapeHtml(productName)}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`;
 }
 
+export interface BuildExportProjectFilesInput {
+  projectTitle: string;
+  slugifiedTitle: string;
+  workspaceRepos: RepoItem[];
+  productBlueprint: ProductBlueprint;
+  surfaceMode: SurfaceMode;
+  includeDockerBundle: boolean;
+  ensureAllSurfacesSynthesized?: () => Promise<void>;
+}
+
+export async function buildExportProjectFiles({
+  projectTitle,
+  slugifiedTitle,
+  workspaceRepos,
+  productBlueprint,
+  surfaceMode,
+  includeDockerBundle,
+  ensureAllSurfacesSynthesized = () => useStitchStore.getState().ensureAllSurfacesSynthesized(),
+}: BuildExportProjectFilesInput): Promise<Array<{ path: string; content: string }>> {
+  const pkg = {
+    name: slugifiedTitle,
+    private: true,
+    version: '0.1.0',
+    type: 'module',
+    scripts: { dev: 'vite', build: 'vite build' },
+    dependencies: {
+      'lucide-react': '^0.468.0',
+      react: '^18.3.1',
+      'react-dom': '^18.3.1',
+    },
+    devDependencies: {
+      '@vitejs/plugin-react': '^4.3.4',
+      autoprefixer: '^10.4.20',
+      postcss: '^8.4.49',
+      tailwindcss: '^3.4.17',
+      vite: '^6.0.11',
+    },
+    repostitch: {
+      productName: productBlueprint.productName,
+      repos: workspaceRepos.map((r) => ({
+        slug: r.slug,
+        branch: r.selectedBranch,
+        components: r.components.filter((c) => c.selected && !c.isPlaceholder).map((c) => c.filePath),
+      })),
+    },
+  };
+
+  const [{ generateStandaloneThreeSurfaceAppTsx }, { buildLiveProjectArchitecture }] =
+    await Promise.all([loadWebContainerModule(), loadProductSynthesizerModule()]);
+
+  const appSource = generateStandaloneThreeSurfaceAppTsx(
+    projectTitle,
+    workspaceRepos,
+    productBlueprint
+  );
+
+  const liveArch =
+    productBlueprint.liveProjectArchitecture ??
+    buildLiveProjectArchitecture(productBlueprint.productName, workspaceRepos);
+
+  const archMarkdown = [
+    `# ${productBlueprint.productName} — Architecture & Shipping Guide`,
+    '',
+    productBlueprint.tagline,
+    '',
+    '## Project Structure & File Tree',
+    ...liveArch.fileTree.map((n) => `- \`${n.path}\` (${n.ownerRepo}) — ${n.purpose}`),
+    '',
+    '## Repo-to-Role Wiring, DDD & Git Reuse Strategy',
+    ...liveArch.wiringFlows.map(
+      (w) =>
+        `- **${w.sourceRepo}** → \`${w.dddLayer || w.targetLayer}\` (${w.reuseMethod || 'Subtree'}): ${w.ownership} — Flow: ${w.dataFlow}${w.cliCommand ? ` | CLI: \`${w.cliCommand}\`` : ''}${w.licenseNote ? ` | Rule: ${w.licenseNote}` : ''}`
+    ),
+    '',
+    '## Environment Variables',
+    ...liveArch.envChecklist.map(
+      (e) => `- \`${e.key}\` (${e.required ? 'required' : 'optional'}) — ${e.description}`
+    ),
+    '',
+    '## Shipping Steps',
+    ...liveArch.shippingSteps.map((s) => `- ${s.title}: \`${s.commandOrAction}\``),
+  ].join('\n');
+
+  const readmeMd = [
+    `# ${productBlueprint.productName}`,
+    '',
+    productBlueprint.tagline,
+    '',
+    `Stitched with [RepoStitch](https://repostitch.dev) from: ${workspaceRepos.map((r) => `\`${r.slug}\``).join(', ')}.`,
+    '',
+    '## Quick Start',
+    '```bash',
+    'npm install',
+    'npm run dev',
+    '```',
+  ].join('\n');
+
+  const files: Array<{ path: string; content: string }> = [
+    { path: 'package.json', content: JSON.stringify(pkg, null, 2) },
+    {
+      path: 'vite.config.js',
+      content:
+        "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default defineConfig({ plugins: [react()] });\n",
+    },
+    {
+      path: 'tailwind.config.js',
+      content:
+        "export default { darkMode: 'class', content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'], theme: { extend: {} }, plugins: [] };\n",
+    },
+    {
+      path: 'postcss.config.js',
+      content: 'export default { plugins: { tailwindcss: {}, autoprefixer: {} } };\n',
+    },
+    {
+      path: 'index.html',
+      content: buildExportIndexHtml(productBlueprint.productName),
+    },
+    { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
+    {
+      path: 'src/main.tsx',
+      content:
+        "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\nimport './index.css';\ncreateRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);\n",
+    },
+    { path: 'src/App.tsx', content: appSource },
+    { path: 'README.md', content: readmeMd },
+    { path: 'ARCHITECTURE.md', content: archMarkdown },
+    {
+      path: '.env.example',
+      content: liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n',
+    },
+    {
+      path: 'repostitch.architecture.json',
+      content: JSON.stringify(
+        {
+          productName: productBlueprint.productName,
+          tagline: productBlueprint.tagline,
+          liveProjectArchitecture: liveArch,
+          fourZoneArchitecture: productBlueprint.fourZoneArchitecture ?? null,
+        },
+        null,
+        2
+      ),
+    },
+  ];
+
+  await ensureAllSurfacesSynthesized();
+  const {
+    htmlVersions: latestHtmlVersions,
+    activeHtmlVersionIndex: latestActiveHtmlVersionIndex,
+  } = useStitchStore.getState();
+
+  const activeSurfaceVersions = latestHtmlVersions[surfaceMode] ?? [];
+  const activeSurfaceIdx = latestActiveHtmlVersionIndex[surfaceMode] ?? 0;
+  const activeStitchHtml = activeSurfaceVersions[activeSurfaceIdx]?.html;
+  if (activeStitchHtml) {
+    files.push({ path: 'stitched-design.html', content: activeStitchHtml });
+  }
+
+  (['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const).forEach((surfaceKey) => {
+    const list = latestHtmlVersions[surfaceKey] ?? [];
+    const idx = latestActiveHtmlVersionIndex[surfaceKey] ?? Math.max(0, list.length - 1);
+    const html = list[idx]?.html;
+    if (html) {
+      files.push({ path: `screens/${surfaceKey}.html`, content: html });
+    }
+  });
+
+  if (includeDockerBundle) {
+    files.push(
+      ...buildContainerBundleFiles({
+        projectName: productBlueprint.productName || projectTitle,
+        slugifiedTitle,
+        repos: workspaceRepos,
+      })
+    );
+  }
+
+  return files;
+}
+
 export function ExportShareModal() {
   const {
     isExportModalOpen,
@@ -71,8 +252,7 @@ export function ExportShareModal() {
     projectTitle,
     productBlueprint,
     surfaceMode,
-    htmlVersions,
-    activeHtmlVersionIndex,
+    ensureAllSurfacesSynthesized,
     allowRemix,
     setAllowRemix,
     appendLog,
@@ -88,8 +268,7 @@ export function ExportShareModal() {
       projectTitle: s.projectTitle,
       productBlueprint: s.productBlueprint,
       surfaceMode: s.surfaceMode,
-      htmlVersions: s.htmlVersions,
-      activeHtmlVersionIndex: s.activeHtmlVersionIndex,
+      ensureAllSurfacesSynthesized: s.ensureAllSurfacesSynthesized,
       allowRemix: s.allowRemix,
       setAllowRemix: s.setAllowRemix,
       appendLog: s.appendLog,
@@ -238,161 +417,16 @@ export function ExportShareModal() {
 
   const shareUrl = liveDeployUrl || generatedShareUrl || '';
 
-  const buildProjectFiles = async (): Promise<Array<{ path: string; content: string }>> => {
-    const pkg = {
-      name: slugifiedTitle,
-      private: true,
-      version: '0.1.0',
-      type: 'module',
-      scripts: { dev: 'vite', build: 'vite build' },
-      dependencies: {
-        'lucide-react': '^0.468.0',
-        react: '^18.3.1',
-        'react-dom': '^18.3.1',
-      },
-      devDependencies: {
-        '@vitejs/plugin-react': '^4.3.4',
-        autoprefixer: '^10.4.20',
-        postcss: '^8.4.49',
-        tailwindcss: '^3.4.17',
-        vite: '^6.0.11',
-      },
-      repostitch: {
-        productName: productBlueprint.productName,
-        repos: workspaceRepos.map((r) => ({
-          slug: r.slug,
-          branch: r.selectedBranch,
-          components: r.components.filter((c) => c.selected && !c.isPlaceholder).map((c) => c.filePath),
-        })),
-      },
-    };
-
-    const [{ generateStandaloneThreeSurfaceAppTsx }, { buildLiveProjectArchitecture }] =
-      await Promise.all([loadWebContainerModule(), loadProductSynthesizerModule()]);
-
-    const appSource = generateStandaloneThreeSurfaceAppTsx(
+  const buildProjectFiles = async (): Promise<Array<{ path: string; content: string }>> =>
+    buildExportProjectFiles({
       projectTitle,
+      slugifiedTitle,
       workspaceRepos,
-      productBlueprint
-    );
-
-    const liveArch =
-      productBlueprint.liveProjectArchitecture ??
-      buildLiveProjectArchitecture(productBlueprint.productName, workspaceRepos);
-
-    const archMarkdown = [
-      `# ${productBlueprint.productName} — Architecture & Shipping Guide`,
-      '',
-      productBlueprint.tagline,
-      '',
-      '## Project Structure & File Tree',
-      ...liveArch.fileTree.map((n) => `- \`${n.path}\` (${n.ownerRepo}) — ${n.purpose}`),
-      '',
-      '## Repo-to-Role Wiring, DDD & Git Reuse Strategy',
-      ...liveArch.wiringFlows.map(
-        (w) =>
-          `- **${w.sourceRepo}** → \`${w.dddLayer || w.targetLayer}\` (${w.reuseMethod || 'Subtree'}): ${w.ownership} — Flow: ${w.dataFlow}${w.cliCommand ? ` | CLI: \`${w.cliCommand}\`` : ''}${w.licenseNote ? ` | Rule: ${w.licenseNote}` : ''}`
-      ),
-      '',
-      '## Environment Variables',
-      ...liveArch.envChecklist.map(
-        (e) => `- \`${e.key}\` (${e.required ? 'required' : 'optional'}) — ${e.description}`
-      ),
-      '',
-      '## Shipping Steps',
-      ...liveArch.shippingSteps.map((s) => `- ${s.title}: \`${s.commandOrAction}\``),
-    ].join('\n');
-
-    const readmeMd = [
-      `# ${productBlueprint.productName}`,
-      '',
-      productBlueprint.tagline,
-      '',
-      `Stitched with [RepoStitch](https://repostitch.dev) from: ${workspaceRepos.map((r) => `\`${r.slug}\``).join(', ')}.`,
-      '',
-      '## Quick Start',
-      '```bash',
-      'npm install',
-      'npm run dev',
-      '```',
-    ].join('\n');
-
-    const files: Array<{ path: string; content: string }> = [
-      { path: 'package.json', content: JSON.stringify(pkg, null, 2) },
-      {
-        path: 'vite.config.js',
-        content:
-          "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default defineConfig({ plugins: [react()] });\n",
-      },
-      {
-        path: 'tailwind.config.js',
-        content:
-          "export default { darkMode: 'class', content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'], theme: { extend: {} }, plugins: [] };\n",
-      },
-      {
-        path: 'postcss.config.js',
-        content: 'export default { plugins: { tailwindcss: {}, autoprefixer: {} } };\n',
-      },
-      {
-        path: 'index.html',
-        content: buildExportIndexHtml(productBlueprint.productName),
-      },
-      { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
-      {
-        path: 'src/main.tsx',
-        content:
-          "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\nimport './index.css';\ncreateRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);\n",
-      },
-      { path: 'src/App.tsx', content: appSource },
-      { path: 'README.md', content: readmeMd },
-      { path: 'ARCHITECTURE.md', content: archMarkdown },
-      {
-        path: '.env.example',
-        content: liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n',
-      },
-      {
-        path: 'repostitch.architecture.json',
-        content: JSON.stringify(
-          {
-            productName: productBlueprint.productName,
-            tagline: productBlueprint.tagline,
-            liveProjectArchitecture: liveArch,
-            fourZoneArchitecture: productBlueprint.fourZoneArchitecture ?? null,
-          },
-          null,
-          2
-        ),
-      },
-    ];
-
-    const activeSurfaceVersions = htmlVersions[surfaceMode] ?? [];
-    const activeSurfaceIdx = activeHtmlVersionIndex[surfaceMode] ?? 0;
-    const activeStitchHtml = activeSurfaceVersions[activeSurfaceIdx]?.html;
-    if (activeStitchHtml) {
-      files.push({ path: 'stitched-design.html', content: activeStitchHtml });
-    }
-
-    (['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const).forEach((surfaceKey) => {
-      const list = htmlVersions[surfaceKey] ?? [];
-      const idx = activeHtmlVersionIndex[surfaceKey] ?? Math.max(0, list.length - 1);
-      const html = list[idx]?.html;
-      if (html) {
-        files.push({ path: `screens/${surfaceKey}.html`, content: html });
-      }
+      productBlueprint,
+      surfaceMode,
+      includeDockerBundle,
+      ensureAllSurfacesSynthesized,
     });
-
-    if (includeDockerBundle) {
-      files.push(
-        ...buildContainerBundleFiles({
-          projectName: productBlueprint.productName || projectTitle,
-          slugifiedTitle,
-          repos: workspaceRepos,
-        })
-      );
-    }
-
-    return files;
-  };
 
   const possibilities = analyzeStitchPossibilities(workspaceRepos);
 
