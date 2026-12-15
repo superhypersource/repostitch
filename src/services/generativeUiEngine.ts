@@ -1060,7 +1060,32 @@ export function buildLocalStitchHtml(params: {
     }
     .brand-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-nav {
+      display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
+      background: transparent; min-width: 0;
+    }
+    .topbar-nav::-webkit-scrollbar { display: none; }
     .topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    #open-runner-btn { min-width: 0; max-width: 100%; }
+    #open-runner-btn svg { flex-shrink: 0; }
+    #open-runner-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    @media (max-width: 900px) {
+      .topbar { flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; }
+      .brand { flex: 1 1 0%; min-width: 0; }
+      .topbar-actions { flex-shrink: 0; min-width: 0; max-width: 60%; }
+      .topbar-nav {
+        order: 3; flex: 1 0 100%; width: 100%; max-width: 100%; min-width: 0;
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        scrollbar-width: none; padding: 2px 0;
+      }
+    }
+    @media (max-width: 520px) {
+      .topbar { padding: 8px 12px; gap: 6px 8px; }
+      .brand-sub { display: none; }
+      .topbar-actions { max-width: 50%; }
+      .topbar-actions .pill { display: none; }
+      #open-runner-btn { padding: 6px 10px; font-size: 11px; }
+    }
     .pill {
       display: inline-flex; align-items: center; gap: 6px;
       padding: 4px 10px; border-radius: 9999px;
@@ -1077,6 +1102,7 @@ export function buildLocalStitchHtml(params: {
     .btn-secondary { background: var(--secondary); color: var(--on-primary); border-color: var(--secondary); }
     .btn-ghost { background: var(--surface); color: var(--text); border-color: var(--border); }
     .btn-ghost:hover { border-color: var(--primary); }
+    .top-route-btn { padding: 4px 9px; font-size: 11px; white-space: nowrap; flex-shrink: 0; }
     .input {
       background: var(--bg); color: var(--text); border: 1px solid var(--border);
       border-radius: var(--r-btn); padding: 8px 12px; font-size: 12px; outline: none;
@@ -1197,7 +1223,7 @@ export function buildLocalStitchHtml(params: {
         </div>
       </div>
 
-      <nav aria-label="App routes" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:transparent;">
+      <nav aria-label="App routes" class="topbar-nav">
         ${(
           [
             { key: 'landing', label: 'Overview' },
@@ -1211,7 +1237,7 @@ export function buildLocalStitchHtml(params: {
             (route) => `
         <button type="button" data-route-surface="${route.key}" class="top-route-btn btn ${
               surface === route.key ? 'btn-primary' : 'btn-ghost'
-            } mono" style="padding:4px 9px;font-size:11px;">
+            } mono">
           ${route.label}
         </button>`
           )
