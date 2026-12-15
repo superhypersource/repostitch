@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -37,8 +38,15 @@ function guardEntryBundlePlugin(): Plugin {
   };
 }
 
+const isGitHubActions =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+    ?.GITHUB_ACTIONS === 'true';
+
 export default defineConfig({
   plugins: [react(), guardEntryBundlePlugin()],
+  test: {
+    reporters: isGitHubActions ? ['default', 'github-actions'] : ['default'],
+  },
   server: {
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',
