@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearGitHubClientCache,
   fetchGitHubRepo,
+  fetchRepoContextForSynthesis,
   fetchUserRepos,
   formatStarCount,
   parseGitHubRepoUrl,
+  PRESET_REPOS,
   pushProjectAsPullRequest,
 } from './github';
 
 afterEach(() => {
+  clearGitHubClientCache();
   vi.unstubAllGlobals();
 });
 
@@ -355,6 +359,148 @@ describe('pushProjectAsPullRequest', () => {
         files: [{ path: 'README.md', content: 'hi' }],
       })
     ).rejects.toThrow(/rate limit exceeded/i);
+  });
+});
+
+describe('PRESET_REPOS offline synthesis metadata', () => {
+  it('provides non-empty topics and readmeSummary on every bundled preset', () => {
+    const entries = Object.values(PRESET_REPOS);
+    expect(entries.length).toBeGreaterThanOrEqual(10);
+    for (const preset of entries) {
+      expect(preset.fetchStatus).toBe('preset');
+      expect(Array.isArray(preset.topics)).toBe(true);
+      expect(preset.topics!.length).toBeGreaterThan(0);
+      expect(typeof preset.readmeSummary).toBe('string');
+      expect(preset.readmeSummary!.trim().length).toBeGreaterThan(20);
+    }
+  });
+});
+
+describe('fetchRepoContextForSynthesis caching, deduplication, and rate limits', () => {
+  it('caches successful responses within TTL and returns fromCache on subsequent calls', async () => {
+    const mockFetch = vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.endsWith('/readme')) {
+        return new Response('# Acme Toolkit\nFast composable primitives.', { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          full_name: 'acme/toolkit',
+          description: 'Composable UI toolkit',
+          topics: ['react', 'ui'],
+          stargazers_count: 100,
+          default_branch: 'main',
+          private: false,
+          language: 'TypeScript',
+          html_url: 'https://github.com/acme/toolkit',
+        }),
+        { status: 200 }
+      );
+    });
+
+    vi.stubGlobal('fetch', mockFetch);
+
+    const first = await fetchRepoContextForSynthesis('acme', 'toolkit', null);
+    expect(first).toEqual({
+      description: 'Composable UI toolkit',
+      topics: ['react', 'ui'],
+      readmeExcerpt: '# Acme Toolkit Fast composable primitives.',
+      rateLimited: false,
+      resetAt: null,
+      fromCache: false,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    const second = await fetchRepoContextForSynthesis('acme', 'toolkit', null);
+    expect(second).toEqual({
+      description: 'Composable UI toolkit',
+      topics: ['react', 'ui'],
+      readmeExcerpt: '# Acme Toolkit Fast composable primitives.',
+      rateLimited: false,
+      resetAt: null,
+      fromCache: true,
+    });
+    // Zero additional requests on cache hit
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('deduplicates concurrent in-flight requests for the same repository', async () => {
+    let resolveMeta!: (res: Response) => void;
+    let resolveReadme!: (res: Response) => void;
+    const mockFetch = vi.fn((input: string | URL) => {
+      const url = String(input);
+      if (url.endsWith('/readme')) {
+        return new Promise<Response>((resolve) => {
+          resolveReadme = resolve;
+        });
+      }
+      return new Promise<Response>((resolve) => {
+        resolveMeta = resolve;
+      });
+    });
+
+    vi.stubGlobal('fetch', mockFetch);
+
+    const p1 = fetchRepoContextForSynthesis('acme', 'dedupe', null);
+    const p2 = fetchRepoContextForSynthesis('acme', 'dedupe', null);
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    resolveMeta(
+      new Response(
+        JSON.stringify({
+          full_name: 'acme/dedupe',
+          description: 'Deduplicated repo',
+          topics: ['cache'],
+          stargazers_count: 10,
+          default_branch: 'main',
+          private: false,
+          language: 'TypeScript',
+          html_url: 'https://github.com/acme/dedupe',
+        }),
+        { status: 200 }
+      )
+    );
+    resolveReadme(new Response('Dedupe README body', { status: 200 }));
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.description).toBe('Deduplicated repo');
+    expect(r2.description).toBe('Deduplicated repo');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns structured rate-limit status on HTTP 403/429 and short-circuits subsequent unauthenticated calls', async () => {
+    const futureResetSeconds = Math.floor(Date.now() / 1000) + 1800;
+    const mockFetch = vi.fn(async () => {
+      return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
+        status: 403,
+        headers: {
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(futureResetSeconds),
+        },
+      });
+    });
+
+    vi.stubGlobal('fetch', mockFetch);
+
+    const first = await fetchRepoContextForSynthesis('acme', 'limited-a', null);
+    expect(first.rateLimited).toBe(true);
+    expect(first.resetAt).toBe(futureResetSeconds * 1000);
+    expect(first.fromCache).toBe(false);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    // Second unauthenticated call to a different repo should short-circuit without calling fetch
+    const second = await fetchRepoContextForSynthesis('acme', 'limited-b', null);
+    expect(second.rateLimited).toBe(true);
+    expect(second.resetAt).toBe(futureResetSeconds * 1000);
+    expect(second.fromCache).toBe(false);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    // fetchGitHubRepo unauthenticated should also short-circuit during the rate-limit window
+    await expect(fetchGitHubRepo('acme/limited-c', { token: null })).rejects.toThrow(
+      /rate limit/i
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });
 

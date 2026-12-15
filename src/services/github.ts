@@ -9,6 +9,232 @@ import { extractRepoDossierSignals } from './slashGraphDossier';
 import { fetchWithResilience } from './httpResilience';
 
 export const GITHUB_TOKEN_STORAGE_KEY = 'repostitch_github_token';
+export const GITHUB_CACHE_TTL_MS = 15 * 60 * 1000;
+const GITHUB_CACHE_STORAGE_KEY = 'repostitch_github_cache_v1';
+const GITHUB_RATE_LIMIT_STORAGE_KEY = 'repostitch_github_rate_limit_v1';
+const GITHUB_CACHE_MAX_ENTRIES = 40;
+const GITHUB_CACHE_MAX_STORAGE_BYTES = 128 * 1024;
+
+interface GitHubCacheEntry<T> {
+  value: T;
+  expiresAt: number;
+  updatedAt: number;
+}
+
+export interface RepoSynthesisContextResult {
+  description: string;
+  topics: string[];
+  readmeExcerpt: string;
+  rateLimited: boolean;
+  resetAt: number | null;
+  fromCache: boolean;
+}
+
+interface CachedRepoSynthesisContext {
+  description: string;
+  topics: string[];
+  readmeExcerpt: string;
+}
+
+const memoryCache = new Map<string, GitHubCacheEntry<unknown>>();
+const inFlightRepoRequests = new Map<string, Promise<RepoItem>>();
+const inFlightContextRequests = new Map<string, Promise<RepoSynthesisContextResult>>();
+let memoryUnauthRateLimitResetAt: number | null = null;
+let sessionHydrated = false;
+
+function getSessionStorageSafe(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function hydrateCacheFromSession(): void {
+  if (sessionHydrated) return;
+  sessionHydrated = true;
+  const storage = getSessionStorageSafe();
+  if (!storage) return;
+  try {
+    const raw = storage.getItem(GITHUB_CACHE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, GitHubCacheEntry<unknown>>;
+      const now = Date.now();
+      for (const [key, entry] of Object.entries(parsed)) {
+        if (
+          entry &&
+          typeof entry.expiresAt === 'number' &&
+          entry.expiresAt > now &&
+          !memoryCache.has(key)
+        ) {
+          memoryCache.set(key, entry);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage read/parse errors in private browsing or restricted contexts
+  }
+
+  try {
+    const rawReset = storage.getItem(GITHUB_RATE_LIMIT_STORAGE_KEY);
+    if (rawReset) {
+      const parsedReset = Number(rawReset);
+      if (Number.isFinite(parsedReset) && parsedReset > Date.now()) {
+        memoryUnauthRateLimitResetAt = parsedReset;
+      } else {
+        storage.removeItem(GITHUB_RATE_LIMIT_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function persistCacheToSession(): void {
+  const storage = getSessionStorageSafe();
+  if (!storage) return;
+  const now = Date.now();
+  const entries: Array<[string, GitHubCacheEntry<unknown>]> = [];
+  for (const [key, entry] of memoryCache.entries()) {
+    if (entry.expiresAt > now) {
+      entries.push([key, entry]);
+    } else {
+      memoryCache.delete(key);
+    }
+  }
+
+  // Keep only the newest bounded set of entries
+  while (entries.length > GITHUB_CACHE_MAX_ENTRIES) {
+    const oldest = entries.shift();
+    if (oldest) memoryCache.delete(oldest[0]);
+  }
+
+  try {
+    while (entries.length > 0) {
+      const payload = JSON.stringify(Object.fromEntries(entries));
+      if (payload.length <= GITHUB_CACHE_MAX_STORAGE_BYTES) {
+        storage.setItem(GITHUB_CACHE_STORAGE_KEY, payload);
+        return;
+      }
+      const evicted = entries.shift();
+      if (evicted) memoryCache.delete(evicted[0]);
+    }
+    storage.removeItem(GITHUB_CACHE_STORAGE_KEY);
+  } catch {
+    // Ignore storage quota or private mode failures
+  }
+}
+
+function getCachedValue<T>(key: string): T | null {
+  hydrateCacheFromSession();
+  const entry = memoryCache.get(key);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    memoryCache.delete(key);
+    persistCacheToSession();
+    return null;
+  }
+  return entry.value as T;
+}
+
+function setCachedValue<T>(key: string, value: T, ttlMs = GITHUB_CACHE_TTL_MS): void {
+  hydrateCacheFromSession();
+  const now = Date.now();
+  // Delete first so re-insertion refreshes recency order
+  memoryCache.delete(key);
+  while (memoryCache.size >= GITHUB_CACHE_MAX_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    memoryCache.delete(oldestKey);
+  }
+  memoryCache.set(key, {
+    value,
+    expiresAt: now + ttlMs,
+    updatedAt: now,
+  });
+  persistCacheToSession();
+}
+
+function setUnauthenticatedRateLimitResetAt(resetAtMs: number | null): void {
+  memoryUnauthRateLimitResetAt = resetAtMs;
+  const storage = getSessionStorageSafe();
+  if (!storage) return;
+  try {
+    if (resetAtMs && resetAtMs > Date.now()) {
+      storage.setItem(GITHUB_RATE_LIMIT_STORAGE_KEY, String(resetAtMs));
+    } else {
+      storage.removeItem(GITHUB_RATE_LIMIT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota or private mode failures
+  }
+}
+
+function getActiveUnauthenticatedRateLimitResetAt(): number | null {
+  hydrateCacheFromSession();
+  if (memoryUnauthRateLimitResetAt === null) return null;
+  if (memoryUnauthRateLimitResetAt <= Date.now()) {
+    setUnauthenticatedRateLimitResetAt(null);
+    return null;
+  }
+  return memoryUnauthRateLimitResetAt;
+}
+
+function parseRateLimitResetMs(res: Response): number | null {
+  const raw = res.headers?.get?.('X-RateLimit-Reset');
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return seconds * 1000;
+}
+
+function isRateLimitResponse(res: Response): boolean {
+  if (res.status === 429) return true;
+  if (res.status !== 403) return false;
+  const remaining = res.headers?.get?.('X-RateLimit-Remaining');
+  const reset = res.headers?.get?.('X-RateLimit-Reset');
+  // Unauthenticated 403s from GitHub API are rate-limit rejections even when CORS hides headers
+  return remaining === '0' || Boolean(reset) || remaining === null;
+}
+
+function recordRateLimitFromResponse(res: Response, isAuthenticated: boolean): number | null {
+  const resetAtMs = parseRateLimitResetMs(res);
+  const remaining = res.headers?.get?.('X-RateLimit-Remaining');
+  if (isAuthenticated) {
+    return isRateLimitResponse(res) ? resetAtMs : null;
+  }
+
+  if (isRateLimitResponse(res)) {
+    const effectiveReset =
+      resetAtMs && resetAtMs > Date.now() ? resetAtMs : Date.now() + 60_000;
+    setUnauthenticatedRateLimitResetAt(effectiveReset);
+    return effectiveReset;
+  }
+
+  if (remaining === '0' && resetAtMs && resetAtMs > Date.now()) {
+    setUnauthenticatedRateLimitResetAt(resetAtMs);
+    return resetAtMs;
+  }
+
+  return null;
+}
+
+export function clearGitHubClientCache(): void {
+  memoryCache.clear();
+  inFlightRepoRequests.clear();
+  inFlightContextRequests.clear();
+  memoryUnauthRateLimitResetAt = null;
+  sessionHydrated = false;
+  const storage = getSessionStorageSafe();
+  if (!storage) return;
+  try {
+    storage.removeItem(GITHUB_CACHE_STORAGE_KEY);
+    storage.removeItem(GITHUB_RATE_LIMIT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function getStoredGitHubToken(): string | null {
   if (typeof window === 'undefined') return null;
@@ -21,6 +247,9 @@ export function getStoredGitHubToken(): string | null {
 }
 
 export function setStoredGitHubToken(token: string | null): void {
+  if (token && token.trim().length > 0) {
+    setUnauthenticatedRateLimitResetAt(null);
+  }
   if (typeof window === 'undefined') return;
   try {
     if (token && token.trim().length > 0) {
@@ -272,6 +501,7 @@ export async function fetchGitHubRepo(
     accent?: RepoAccent;
     existing?: RepoItem;
     token?: string | null;
+    bypassCache?: boolean;
   }
 ): Promise<RepoItem> {
   const parsed = parseGitHubRepoUrl(input);
@@ -280,184 +510,246 @@ export async function fetchGitHubRepo(
   }
 
   const { owner, repo, displaySlug } = parsed;
-  const headers = buildGitHubHeaders(options?.token);
+  const activeToken = options?.token !== undefined ? options.token : getStoredGitHubToken();
+  const isAuthenticated = Boolean(activeToken && activeToken.trim().length > 0);
+  const authScope = isAuthenticated ? 'auth' : 'anon';
+  const branchKey = (options?.branchOverride || '').trim().toLowerCase();
+  const cacheKey = `repo:${authScope}:${owner.toLowerCase()}/${repo.toLowerCase()}@${branchKey}`;
 
-  const repoRes = await fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}`, { headers });
-  if (!repoRes.ok) {
-    if (repoRes.status === 404) {
-      throw new Error(
-        `Repository "${owner}/${repo}" was not found (or is private—connect a GitHub PAT to access private repos).`
-      );
+  const hydrateCachedRepo = (cached: RepoItem): RepoItem => ({
+    ...cached,
+    accent: options?.accent ?? options?.existing?.accent ?? cached.accent,
+    mockDataMode: options?.existing?.mockDataMode ?? cached.mockDataMode,
+    inheritTailwindTokens:
+      options?.existing?.inheritTailwindTokens ?? cached.inheritTailwindTokens,
+    overrideDarkTheme: options?.existing?.overrideDarkTheme ?? cached.overrideDarkTheme,
+  });
+
+  if (!options?.bypassCache) {
+    const cached = getCachedValue<RepoItem>(cacheKey);
+    if (cached) {
+      return hydrateCachedRepo(cached);
     }
-    if (repoRes.status === 403 || repoRes.status === 429) {
-      throw new Error(
-        `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
-      );
+
+    const inFlight = inFlightRepoRequests.get(cacheKey);
+    if (inFlight) {
+      return inFlight.then(hydrateCachedRepo);
     }
-    throw new Error(`GitHub API returned ${repoRes.status} for "${owner}/${repo}".`);
   }
 
-  const repoJson = (await repoRes.json()) as GitHubRepoApiResponse;
-  const targetBranch = options?.branchOverride || repoJson.default_branch || 'main';
+  if (!isAuthenticated) {
+    const activeResetAt = getActiveUnauthenticatedRateLimitResetAt();
+    if (activeResetAt !== null) {
+      const resetNote = ` Resets at ${new Date(activeResetAt).toLocaleTimeString()}.`;
+      throw new Error(
+        `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.${resetNote}`
+      );
+    }
+  }
 
-  const [branchesRes, treeRes] = await Promise.allSettled([
-    fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, { headers }),
-    fetchWithResilience(
-      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
-      { headers }
-    ),
-  ]);
+  const headers = buildGitHubHeaders(activeToken);
 
-  let branches: string[] = [repoJson.default_branch || 'main'];
-  if (branchesRes.status === 'fulfilled' && branchesRes.value.ok) {
-    const branchList = (await branchesRes.value.json()) as GitHubBranchItem[];
-    if (Array.isArray(branchList) && branchList.length > 0) {
-      branches = branchList.map((b) => b.name);
-      if (!branches.includes(targetBranch)) {
-        branches = [targetBranch, ...branches];
+  const requestPromise = (async (): Promise<RepoItem> => {
+    const repoRes = await fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}`, {
+      headers,
+    });
+    recordRateLimitFromResponse(repoRes, isAuthenticated);
+    if (!repoRes.ok) {
+      if (repoRes.status === 404) {
+        throw new Error(
+          `Repository "${owner}/${repo}" was not found (or is private—connect a GitHub PAT to access private repos).`
+        );
+      }
+      if (repoRes.status === 403 || repoRes.status === 429) {
+        throw new Error(
+          `GitHub API rate limit reached while fetching "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
+        );
+      }
+      throw new Error(`GitHub API returned ${repoRes.status} for "${owner}/${repo}".`);
+    }
+
+    const repoJson = (await repoRes.json()) as GitHubRepoApiResponse;
+    const targetBranch = options?.branchOverride || repoJson.default_branch || 'main';
+
+    const [branchesRes, treeRes] = await Promise.allSettled([
+      fetchWithResilience(`https://api.github.com/repos/${owner}/${repo}/branches?per_page=8`, {
+        headers,
+      }),
+      fetchWithResilience(
+        `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(targetBranch)}?recursive=1`,
+        { headers }
+      ),
+    ]);
+
+    let branches: string[] = [repoJson.default_branch || 'main'];
+    if (branchesRes.status === 'fulfilled') {
+      recordRateLimitFromResponse(branchesRes.value, isAuthenticated);
+      if (branchesRes.value.ok) {
+        const branchList = (await branchesRes.value.json()) as GitHubBranchItem[];
+        if (Array.isArray(branchList) && branchList.length > 0) {
+          branches = branchList.map((b) => b.name);
+          if (!branches.includes(targetBranch)) {
+            branches = [targetBranch, ...branches];
+          }
+        }
       }
     }
+
+    let treeItems: GitHubTreeItem[] = [];
+    if (treeRes.status === 'fulfilled') {
+      recordRateLimitFromResponse(treeRes.value, isAuthenticated);
+      if (treeRes.value.status === 403 || treeRes.value.status === 429) {
+        throw new Error(
+          `GitHub API rate limit reached while reading tree for "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
+        );
+      }
+      if (treeRes.value.ok) {
+        const treeJson = (await treeRes.value.json()) as GitHubTreeApiResponse;
+        treeItems = treeJson.tree ?? [];
+      }
+    }
+
+    // Single pass over treeItems to collect blobs, treePaths, and manifest/schema paths
+    const blobs: GitHubTreeItem[] = [];
+    const treePaths: string[] = [];
+    let pkgPath: string | undefined;
+    let pyprojectPath: string | undefined;
+    let cargoPath: string | undefined;
+    let goModPath: string | undefined;
+    let readmePath: string | undefined;
+    let envExamplePath: string | undefined;
+    let schemaPath: string | undefined;
+
+    for (const item of treeItems) {
+      if (item.type !== 'blob') continue;
+      blobs.push(item);
+      const { path } = item;
+      treePaths.push(path);
+
+      const lower = path.toLowerCase();
+      if (!pkgPath && lower === 'package.json') {
+        pkgPath = path;
+      } else if (!pyprojectPath && lower === 'pyproject.toml') {
+        pyprojectPath = path;
+      } else if (!cargoPath && lower === 'cargo.toml') {
+        cargoPath = path;
+      } else if (!goModPath && lower === 'go.mod') {
+        goModPath = path;
+      } else if (!readmePath && README_CANDIDATES.has(lower)) {
+        readmePath = path;
+      } else if (!envExamplePath && ENV_EXAMPLE_CANDIDATES.has(lower)) {
+        envExamplePath = path;
+      }
+
+      if (!schemaPath && SCHEMA_PATH_RE.test(path)) {
+        schemaPath = path;
+      }
+    }
+
+    const fetchOptionalText = async (filePath?: string): Promise<string> => {
+      if (!filePath) return '';
+      try {
+        const txt = await fetchRepoComponentSource(owner, repo, targetBranch, filePath, activeToken);
+        return txt.slice(0, 2500);
+      } catch {
+        return '';
+      }
+    };
+
+    const [
+      packageJsonText,
+      pyprojectText,
+      cargoTomlText,
+      goModText,
+      readmeText,
+      envExampleText,
+      schemaText,
+    ] = await Promise.all([
+      fetchOptionalText(pkgPath),
+      fetchOptionalText(pyprojectPath),
+      fetchOptionalText(cargoPath),
+      fetchOptionalText(goModPath),
+      fetchOptionalText(readmePath),
+      fetchOptionalText(envExamplePath),
+      fetchOptionalText(schemaPath),
+    ]);
+
+    const analysis = analyzeRepoStack({
+      repoName: repo,
+      repoSlug: displaySlug,
+      language: repoJson.language,
+      description: repoJson.description || '',
+      blobs,
+      packageJsonText,
+      pyprojectText,
+      cargoTomlText,
+      goModText,
+      readmeText,
+    });
+
+    const dossier = extractRepoDossierSignals({
+      slug: displaySlug,
+      framework: analysis.framework,
+      layer: analysis.architectureLayer,
+      detectedStacks: analysis.detectedStacks,
+      treePaths,
+      envExampleText,
+      schemaText: `${schemaText}\n${packageJsonText}\n${pyprojectText}`,
+      readmeText,
+    });
+
+    const accent: RepoAccent = options?.accent ?? options?.existing?.accent ?? 'primary';
+    const licenseMeta = classifyLicensePolicy(
+      repoJson.license?.spdx_id ?? repoJson.license?.name ?? null
+    );
+
+    const result: RepoItem = {
+      id: displaySlug,
+      slug: displaySlug,
+      owner,
+      repo,
+      url: repoJson.html_url || `https://github.com/${owner}/${repo}`,
+      stars: repoJson.stargazers_count ?? 0,
+      starsFormatted: formatStarCount(repoJson.stargazers_count ?? 0),
+      defaultBranch: repoJson.default_branch || 'main',
+      branches,
+      selectedBranch: targetBranch,
+      versionLabel: targetBranch,
+      framework: analysis.framework,
+      architectureLayer: analysis.architectureLayer,
+      detectedStacks: analysis.detectedStacks,
+      licenseSpdx: licenseMeta.licenseSpdx,
+      licensePolicy: licenseMeta.licensePolicy,
+      readmeSummary: analysis.readmeSummary,
+      dossier,
+      accent,
+      isPublic: !repoJson.private,
+      description: repoJson.description || 'Open-source repository linked into RepoStitch canvas.',
+      topics: Array.isArray(repoJson.topics) ? repoJson.topics : [],
+      components: analysis.modules,
+      mockDataMode: options?.existing?.mockDataMode ?? true,
+      inheritTailwindTokens: options?.existing?.inheritTailwindTokens ?? true,
+      overrideDarkTheme: options?.existing?.overrideDarkTheme ?? false,
+      fetchStatus: 'live',
+      statusNotice: analysis.modules.length === 0 ? 'No selectable modules found' : undefined,
+      isRateLimited: false,
+      fileTreeCount: blobs.length,
+    };
+
+    setCachedValue(cacheKey, result);
+    return result;
+  })();
+
+  if (!options?.bypassCache) {
+    inFlightRepoRequests.set(cacheKey, requestPromise);
   }
-
-  let treeItems: GitHubTreeItem[] = [];
-  if (treeRes.status === 'fulfilled') {
-    if (treeRes.value.status === 403 || treeRes.value.status === 429) {
-      throw new Error(
-        `GitHub API rate limit reached while reading tree for "${owner}/${repo}". Connect a GitHub PAT for 5,000 req/hr.`
-      );
-    }
-    if (treeRes.value.ok) {
-      const treeJson = (await treeRes.value.json()) as GitHubTreeApiResponse;
-      treeItems = treeJson.tree ?? [];
+  try {
+    return await requestPromise;
+  } finally {
+    if (inFlightRepoRequests.get(cacheKey) === requestPromise) {
+      inFlightRepoRequests.delete(cacheKey);
     }
   }
-
-  // Single pass over treeItems to collect blobs, treePaths, and manifest/schema paths
-  const blobs: GitHubTreeItem[] = [];
-  const treePaths: string[] = [];
-  let pkgPath: string | undefined;
-  let pyprojectPath: string | undefined;
-  let cargoPath: string | undefined;
-  let goModPath: string | undefined;
-  let readmePath: string | undefined;
-  let envExamplePath: string | undefined;
-  let schemaPath: string | undefined;
-
-  for (const item of treeItems) {
-    if (item.type !== 'blob') continue;
-    blobs.push(item);
-    const { path } = item;
-    treePaths.push(path);
-
-    const lower = path.toLowerCase();
-    if (!pkgPath && lower === 'package.json') {
-      pkgPath = path;
-    } else if (!pyprojectPath && lower === 'pyproject.toml') {
-      pyprojectPath = path;
-    } else if (!cargoPath && lower === 'cargo.toml') {
-      cargoPath = path;
-    } else if (!goModPath && lower === 'go.mod') {
-      goModPath = path;
-    } else if (!readmePath && README_CANDIDATES.has(lower)) {
-      readmePath = path;
-    } else if (!envExamplePath && ENV_EXAMPLE_CANDIDATES.has(lower)) {
-      envExamplePath = path;
-    }
-
-    if (!schemaPath && SCHEMA_PATH_RE.test(path)) {
-      schemaPath = path;
-    }
-  }
-
-  const fetchOptionalText = async (filePath?: string): Promise<string> => {
-    if (!filePath) return '';
-    try {
-      const txt = await fetchRepoComponentSource(owner, repo, targetBranch, filePath, options?.token);
-      return txt.slice(0, 2500);
-    } catch {
-      return '';
-    }
-  };
-
-  const [
-    packageJsonText,
-    pyprojectText,
-    cargoTomlText,
-    goModText,
-    readmeText,
-    envExampleText,
-    schemaText,
-  ] = await Promise.all([
-    fetchOptionalText(pkgPath),
-    fetchOptionalText(pyprojectPath),
-    fetchOptionalText(cargoPath),
-    fetchOptionalText(goModPath),
-    fetchOptionalText(readmePath),
-    fetchOptionalText(envExamplePath),
-    fetchOptionalText(schemaPath),
-  ]);
-
-  const analysis = analyzeRepoStack({
-    repoName: repo,
-    repoSlug: displaySlug,
-    language: repoJson.language,
-    description: repoJson.description || '',
-    blobs,
-    packageJsonText,
-    pyprojectText,
-    cargoTomlText,
-    goModText,
-    readmeText,
-  });
-
-  const dossier = extractRepoDossierSignals({
-    slug: displaySlug,
-    framework: analysis.framework,
-    layer: analysis.architectureLayer,
-    detectedStacks: analysis.detectedStacks,
-    treePaths,
-    envExampleText,
-    schemaText: `${schemaText}\n${packageJsonText}\n${pyprojectText}`,
-    readmeText,
-  });
-
-  const accent: RepoAccent = options?.accent ?? options?.existing?.accent ?? 'primary';
-  const licenseMeta = classifyLicensePolicy(
-    repoJson.license?.spdx_id ?? repoJson.license?.name ?? null
-  );
-
-  return {
-    id: displaySlug,
-    slug: displaySlug,
-    owner,
-    repo,
-    url: repoJson.html_url || `https://github.com/${owner}/${repo}`,
-    stars: repoJson.stargazers_count ?? 0,
-    starsFormatted: formatStarCount(repoJson.stargazers_count ?? 0),
-    defaultBranch: repoJson.default_branch || 'main',
-    branches,
-    selectedBranch: targetBranch,
-    versionLabel: targetBranch,
-    framework: analysis.framework,
-    architectureLayer: analysis.architectureLayer,
-    detectedStacks: analysis.detectedStacks,
-    licenseSpdx: licenseMeta.licenseSpdx,
-    licensePolicy: licenseMeta.licensePolicy,
-    readmeSummary: analysis.readmeSummary,
-    dossier,
-    accent,
-    isPublic: !repoJson.private,
-    description: repoJson.description || 'Open-source repository linked into RepoStitch canvas.',
-    topics: Array.isArray(repoJson.topics) ? repoJson.topics : [],
-    components: analysis.modules,
-    mockDataMode: options?.existing?.mockDataMode ?? true,
-    inheritTailwindTokens: options?.existing?.inheritTailwindTokens ?? true,
-    overrideDarkTheme: options?.existing?.overrideDarkTheme ?? false,
-    fetchStatus: 'live',
-    statusNotice: analysis.modules.length === 0 ? 'No selectable modules found' : undefined,
-    isRateLimited: false,
-    fileTreeCount: blobs.length,
-  };
 }
 
 /**
@@ -509,37 +801,124 @@ export async function fetchRepoContextForSynthesis(
   owner: string,
   repo: string,
   token?: string | null
-): Promise<{ description: string; topics: string[]; readmeExcerpt: string }> {
-  const [metaRes, readmeRes] = await Promise.allSettled([
-    fetchWithResilience(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
-      headers: buildGitHubHeaders(token),
-    }),
-    fetchWithResilience(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, {
-      headers: buildGitHubHeaders(token, 'application/vnd.github.raw+json'),
-    }),
-  ]);
+): Promise<RepoSynthesisContextResult> {
+  const activeToken = token !== undefined ? token : getStoredGitHubToken();
+  const isAuthenticated = Boolean(activeToken && activeToken.trim().length > 0);
+  const authScope = isAuthenticated ? 'auth' : 'anon';
+  const cacheKey = `ctx:${authScope}:${owner.toLowerCase()}/${repo.toLowerCase()}`;
 
-  let description = '';
-  let topics: string[] = [];
-  if (metaRes.status === 'fulfilled' && metaRes.value.ok) {
-    const json = (await metaRes.value.json()) as GitHubRepoApiResponse;
-    description = json.description ?? '';
-    topics = Array.isArray(json.topics) ? json.topics : [];
+  const cached = getCachedValue<CachedRepoSynthesisContext>(cacheKey);
+  if (cached) {
+    return {
+      description: cached.description,
+      topics: [...cached.topics],
+      readmeExcerpt: cached.readmeExcerpt,
+      rateLimited: false,
+      resetAt: null,
+      fromCache: true,
+    };
   }
 
-  let readmeExcerpt = '';
-  if (readmeRes.status === 'fulfilled' && readmeRes.value.ok) {
-    const raw = await readmeRes.value.text();
-    readmeExcerpt = raw
-      .replace(/```[\s\S]*?```/g, '')
-      .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 900);
+  const inFlight = inFlightContextRequests.get(cacheKey);
+  if (inFlight) {
+    return inFlight;
   }
 
-  return { description, topics, readmeExcerpt };
+  if (!isAuthenticated) {
+    const activeResetAt = getActiveUnauthenticatedRateLimitResetAt();
+    if (activeResetAt !== null) {
+      return {
+        description: '',
+        topics: [],
+        readmeExcerpt: '',
+        rateLimited: true,
+        resetAt: activeResetAt,
+        fromCache: false,
+      };
+    }
+  }
+
+  const requestPromise = (async (): Promise<RepoSynthesisContextResult> => {
+    const [metaRes, readmeRes] = await Promise.allSettled([
+      fetchWithResilience(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+        {
+          headers: buildGitHubHeaders(activeToken),
+        },
+        { maxRetries: 0 }
+      ),
+      fetchWithResilience(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`,
+        {
+          headers: buildGitHubHeaders(activeToken, 'application/vnd.github.raw+json'),
+        },
+        { maxRetries: 0 }
+      ),
+    ]);
+
+    let description = '';
+    let topics: string[] = [];
+    let rateLimited = false;
+    let resetAt: number | null = null;
+    let metaOk = false;
+
+    if (metaRes.status === 'fulfilled') {
+      const recordedReset = recordRateLimitFromResponse(metaRes.value, isAuthenticated);
+      if (isRateLimitResponse(metaRes.value)) {
+        rateLimited = true;
+        resetAt = recordedReset ?? parseRateLimitResetMs(metaRes.value);
+      } else if (metaRes.value.ok) {
+        metaOk = true;
+        const json = (await metaRes.value.json()) as GitHubRepoApiResponse;
+        description = json.description ?? '';
+        topics = Array.isArray(json.topics) ? json.topics : [];
+      }
+    }
+
+    let readmeExcerpt = '';
+    if (readmeRes.status === 'fulfilled') {
+      const recordedReset = recordRateLimitFromResponse(readmeRes.value, isAuthenticated);
+      if (isRateLimitResponse(readmeRes.value)) {
+        rateLimited = true;
+        resetAt = resetAt ?? recordedReset ?? parseRateLimitResetMs(readmeRes.value);
+      } else if (readmeRes.value.ok) {
+        const raw = await readmeRes.value.text();
+        readmeExcerpt = raw
+          .replace(/```[\s\S]*?```/g, '')
+          .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 900);
+      }
+    }
+
+    if (!rateLimited && (metaOk || readmeExcerpt.length > 0)) {
+      setCachedValue<CachedRepoSynthesisContext>(cacheKey, {
+        description,
+        topics,
+        readmeExcerpt,
+      });
+    }
+
+    return {
+      description,
+      topics,
+      readmeExcerpt,
+      rateLimited,
+      resetAt,
+      fromCache: false,
+    };
+  })();
+
+  inFlightContextRequests.set(cacheKey, requestPromise);
+  try {
+    return await requestPromise;
+  } finally {
+    if (inFlightContextRequests.get(cacheKey) === requestPromise) {
+      inFlightContextRequests.delete(cacheKey);
+    }
+  }
 }
 
 export const PRESET_REPOS: Record<string, RepoItem> = {
@@ -561,6 +940,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'primary',
     isPublic: true,
     description: 'Exports Command, Sidebar, and Dialog primitives.',
+    topics: ['react', 'tailwindcss', 'radix-ui', 'components', 'design-system', 'accessibility'],
+    readmeSummary:
+      'Accessible, customizable React UI components built with Radix UI primitives and Tailwind CSS. Copy-and-paste registry architecture for sidebars, data tables, command palettes, dialogs, and form controls with full theme token ownership.',
     components: [
       {
         id: 'shadcn/ui::Sidebar',
@@ -627,6 +1009,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'secondary',
     isPublic: true,
     description: 'Full-featured, hackable Next.js AI chatbot built by Vercel.',
+    topics: ['nextjs', 'ai', 'chatbot', 'vercel-ai-sdk', 'streaming', 'react'],
+    readmeSummary:
+      'Open-source Next.js AI chatbot starter powered by the Vercel AI SDK. Provides streaming chat messages, multimodal prompt input, markdown rendering, model switching, and artifact side-by-side collaboration.',
     components: [
       {
         id: 'vercel/ai-chatbot::ChatStream',
@@ -706,6 +1091,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'primary',
     isPublic: true,
     description: 'Whiteboard SDK for infinite canvas diagrams in React.',
+    topics: ['canvas', 'whiteboard', 'react', 'typescript', 'diagrams', 'collaboration'],
+    readmeSummary:
+      'Infinite canvas and whiteboard SDK for React applications. Includes customizable shape tools, persistent document stores, multiplayer sync primitives, and extensible canvas toolbars for visual workflows.',
     components: [
       {
         id: 'tldraw/tldraw::MiniCanvas',
@@ -758,6 +1146,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'secondary',
     isPublic: true,
     description: 'Progressive JavaScript framework core runtime and compiler.',
+    topics: ['vue', 'javascript', 'typescript', 'reactivity', 'compiler', 'frontend'],
+    readmeSummary:
+      'Core runtime, fine-grained reactivity system, and SFC template compiler for Vue 3. Enables declarative reactive state inspection, composable hooks, and incremental frontend architecture.',
     components: [
       {
         id: 'vuejs/core::ReactivityInspector',
@@ -796,6 +1187,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'secondary',
     isPublic: true,
     description: 'Streams prompt responses into local state.',
+    topics: ['llm', 'ai-chat', 'ollama', 'openai', 'fastapi', 'self-hosted'],
+    readmeSummary:
+      'Extensible self-hosted AI chat interface supporting Ollama, OpenAI-compatible APIs, RAG document pipelines, prompt libraries, and streaming multi-model conversations.',
     components: [
       {
         id: 'open-webui::ChatCore',
@@ -847,6 +1241,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'primary',
     isPublic: true,
     description: 'Renders collaborative vector diagrams inline.',
+    topics: ['excalidraw', 'diagramming', 'whiteboard', 'canvas', 'react', 'vector'],
+    readmeSummary:
+      'Virtual whiteboard for sketching hand-drawn architecture diagrams, wireframes, and flowcharts with end-to-end encrypted real-time collaboration and embeddable React canvas components.',
     components: [
       {
         id: 'excalidraw::Canvas',
@@ -885,6 +1282,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'primary',
     isPublic: true,
     description: 'Interactive MDX documentation pane and sidebar.',
+    topics: ['nextjs', 'mdx', 'documentation', 'search', 'react', 'typescript'],
+    readmeSummary:
+      'Fast, composable documentation framework for Next.js with MDX content pipelines, page tree navigation, built-in full-text search, and interactive API reference panes.',
     components: [
       {
         id: 'fumadocs::DocsPane',
@@ -923,6 +1323,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'secondary',
     isPublic: true,
     description: 'Client-side session and role switcher mocks.',
+    topics: ['authentication', 'typescript', 'oauth', 'rbac', 'sessions', 'security'],
+    readmeSummary:
+      'Framework-agnostic TypeScript authentication and authorization library with email/password, OAuth providers, organization roles, session management, and plugin architecture.',
     components: [
       {
         id: 'better-auth::SessionSwitcher',
@@ -961,6 +1364,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'primary',
     isPublic: true,
     description: 'Unstyled, accessible UI primitives for React.',
+    topics: ['radix-ui', 'react', 'accessibility', 'wai-aria', 'primitives', 'headless-ui'],
+    readmeSummary:
+      'Low-level, unstyled, WAI-ARIA compliant React UI primitives including dialogs, popovers, dropdown menus, tabs, and tooltips designed for building accessible design systems.',
     components: [
       {
         id: 'radix-ui::DialogPrimitive',
@@ -999,6 +1405,9 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     accent: 'secondary',
     isPublic: true,
     description: 'Live theme tokens and utility playground.',
+    topics: ['tailwindcss', 'css', 'design-tokens', 'utility-first', 'styling', 'theming'],
+    readmeSummary:
+      'Utility-first CSS framework and design token engine for rapid UI composition, responsive layouts, dark mode theming, and customizable design system scales.',
     components: [
       {
         id: 'tailwindcss::TokenInspector',

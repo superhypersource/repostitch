@@ -43,6 +43,8 @@ export function LivePreviewPane() {
     productBlueprint,
     productBrief,
     openBriefModal,
+    openGitHubModal,
+    githubToken,
     generateAllSelectedScreens,
     swarmSteps,
     isSynthesizing,
@@ -77,6 +79,8 @@ export function LivePreviewPane() {
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
       openBriefModal: s.openBriefModal,
+      openGitHubModal: s.openGitHubModal,
+      githubToken: s.githubToken,
       generateAllSelectedScreens: s.generateAllSelectedScreens,
       swarmSteps: s.swarmSteps,
       isSynthesizing: s.isSynthesizing,
@@ -101,6 +105,8 @@ export function LivePreviewPane() {
   const [refinePrompt, setRefinePrompt] = useState('');
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
+  const [dismissedWarningStepId, setDismissedWarningStepId] = useState<string | null>(null);
+  const prevGitHubTokenRef = useRef<string | null>(githubToken);
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
@@ -154,6 +160,26 @@ export function LivePreviewPane() {
       return true;
     });
   }, [swarmSteps, productBlueprint.swarmLog, activeVersion?.swarmLog]);
+
+  const scoutRateLimitWarning = useMemo(
+    () =>
+      activeSwarmLog.find(
+        (step) => step.stage === 'scout' && step.status === 'warning'
+      ) ?? null,
+    [activeSwarmLog]
+  );
+
+  useEffect(() => {
+    const hadToken = Boolean(prevGitHubTokenRef.current?.trim());
+    const hasToken = Boolean(githubToken?.trim());
+    prevGitHubTokenRef.current = githubToken;
+    if (!hadToken && hasToken && scoutRateLimitWarning) {
+      setDismissedWarningStepId(scoutRateLimitWarning.id);
+    }
+  }, [githubToken, scoutRateLimitWarning]);
+
+  const showRateLimitBanner =
+    Boolean(scoutRateLimitWarning) && scoutRateLimitWarning?.id !== dismissedWarningStepId;
 
   const handleCopyContract = async () => {
     try {
@@ -574,6 +600,49 @@ export function LivePreviewPane() {
         </div>
       </div>
 
+      {/* Inline GitHub Rate-Limit Degraded-Mode Notice */}
+      {showRateLimitBanner && scoutRateLimitWarning && (
+        <div
+          role="status"
+          className="px-3 py-2 border-b border-warning/40 bg-warning/10 shrink-0 flex flex-wrap items-center justify-between gap-2"
+        >
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <span
+              className="material-symbols-outlined text-[15px] text-warning shrink-0 mt-0.5"
+              aria-hidden="true"
+            >
+              warning
+            </span>
+            <p className="font-mono text-[11px] text-on-surface leading-snug">
+              <span className="text-warning font-semibold">Degraded Scout mode:</span>{' '}
+              {scoutRateLimitWarning.summary} Connect a GitHub token for 5,000 req/hr live enrichment.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={openGitHubModal}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-surface-muted border border-warning/50 font-mono text-mono-sm text-warning hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                key
+              </span>
+              <span>Connect GitHub</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedWarningStepId(scoutRateLimitWarning.id)}
+              aria-label="Dismiss rate limit notice"
+              className="inline-flex items-center justify-center w-6 h-6 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Collapsible Product Blueprint Banner + Version Switcher */}
       <div className="border-b border-outline bg-surface/80 shrink-0">
         <div className="px-3 py-1.5 flex items-center justify-between gap-2">
@@ -782,7 +851,7 @@ export function LivePreviewPane() {
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <span
                             className={
-                              step.status === 'retake'
+                              step.status === 'retake' || step.status === 'warning'
                                 ? 'text-warning shrink-0'
                                 : 'text-success shrink-0'
                             }
