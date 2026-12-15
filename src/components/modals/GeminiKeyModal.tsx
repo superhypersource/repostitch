@@ -203,7 +203,7 @@ export function GeminiKeyModal() {
                     type="button"
                     onClick={() => setShowKey((v) => !v)}
                     aria-label={showKey ? 'Hide API key' : 'Show API key'}
-                    className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
+                    className="absolute right-2 w-6 h-6 inline-flex items-center justify-center rounded-sm text-on-surface-muted hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <span className="material-symbols-outlined text-[17px]">
                       {showKey ? 'visibility_off' : 'visibility'}
@@ -236,7 +236,7 @@ export function GeminiKeyModal() {
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
                   aria-label={showKey ? 'Hide API key' : 'Show API key'}
-                  className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
+                  className="absolute right-2 w-6 h-6 inline-flex items-center justify-center rounded-sm text-on-surface-muted hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <span className="material-symbols-outlined text-[17px]">
                     {showKey ? 'visibility_off' : 'visibility'}

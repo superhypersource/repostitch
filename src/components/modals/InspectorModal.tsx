@@ -406,7 +406,7 @@ export function InspectorModal() {
                   <button
                     type="button"
                     onClick={() => setPreviewTab('render')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                    className={`min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded-sm font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       previewTab === 'render'
                         ? 'bg-primary text-on-primary'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -417,7 +417,7 @@ export function InspectorModal() {
                   <button
                     type="button"
                     onClick={() => setPreviewTab('source')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                    className={`min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded-sm font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       previewTab === 'source'
                         ? 'bg-primary text-on-primary'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -441,7 +441,7 @@ export function InspectorModal() {
                         setCopiedSource(true);
                         window.setTimeout(() => setCopiedSource(false), 1500);
                       }}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary"
+                      className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       {copiedSource ? 'Copied!' : 'Copy'}
                     </button>

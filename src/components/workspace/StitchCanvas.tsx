@@ -251,9 +251,9 @@ export function StitchCanvasInner() {
               type="button"
               aria-label="Close add repo popover"
               onClick={() => setShowAddPopover(false)}
-              className="text-on-surface-muted hover:text-on-surface"
+              className="w-6 h-6 inline-flex items-center justify-center rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <span className="material-symbols-outlined text-[16px]">close</span>
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
             </button>
           </div>
           <div className="flex items-center gap-1.5">
@@ -291,7 +291,7 @@ export function StitchCanvasInner() {
           <button
             type="button"
             onClick={undoCanvas}
-            className="px-2 py-0.5 rounded-sm bg-primary/20 border border-primary/50 font-label text-label-md text-on-primary-soft hover:bg-primary/30 transition-colors"
+            className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded-sm bg-primary/20 border border-primary/50 font-label text-label-md text-on-primary-soft hover:bg-primary/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             Undo
           </button>
@@ -299,7 +299,7 @@ export function StitchCanvasInner() {
             type="button"
             aria-label="Dismiss undo notification"
             onClick={dismissCanvasUndoToast}
-            className="text-on-surface-muted hover:text-on-surface flex items-center"
+            className="w-6 h-6 inline-flex items-center justify-center rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
               close
