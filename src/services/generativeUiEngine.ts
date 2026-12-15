@@ -1836,6 +1836,8 @@ CRITICAL Self-Containment & Styling Requirements:
     { role: 'user', content: prompt },
   ];
 
+  const deadlineMs = Date.now() + timeoutMs;
+
   try {
     const completion = await callLlmCompletion({
       config: resolvedConfig,
@@ -1855,6 +1857,9 @@ CRITICAL Self-Containment & Styling Requirements:
       initialCandidate: extracted,
       maxIterations,
       timeoutMs,
+      deadlineMs,
+      outputInstruction:
+        'Return ONLY the complete corrected HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences).',
       signal,
       surface,
       agentName: 'UI Retaker',
@@ -1863,14 +1868,7 @@ CRITICAL Self-Containment & Styling Requirements:
       repairWithLlm: async ({ messages, signal: iterSignal, remainingTimeoutMs }) => {
         const repairCompletion = await callLlmCompletion({
           config: resolvedConfig,
-          messages: [
-            ...messages,
-            {
-              role: 'user',
-              content:
-                'Return ONLY the complete corrected HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences).',
-            },
-          ],
+          messages,
           temperature: 0.45,
           signal: iterSignal,
           timeoutMs: Math.min(remainingTimeoutMs, 35_000),
@@ -2234,6 +2232,8 @@ Apply the user's requested changes cleanly to the complete HTML document while k
 
   messages.push({ role: 'user', content: currentUserPrompt });
 
+  const deadlineMs = Date.now() + timeoutMs;
+
   try {
     const completion = await callLlmCompletion({
       config: resolvedConfig,
@@ -2256,6 +2256,9 @@ Apply the user's requested changes cleanly to the complete HTML document while k
       initialCandidate: extracted,
       maxIterations,
       timeoutMs,
+      deadlineMs,
+      outputInstruction:
+        'Return ONLY the complete corrected HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences).',
       signal,
       surface,
       agentName: 'Refine Retaker',
@@ -2264,14 +2267,7 @@ Apply the user's requested changes cleanly to the complete HTML document while k
       repairWithLlm: async ({ messages: iterMessages, signal: iterSignal, remainingTimeoutMs }) => {
         const repairCompletion = await callLlmCompletion({
           config: resolvedConfig,
-          messages: [
-            ...iterMessages,
-            {
-              role: 'user',
-              content:
-                'Return ONLY the complete corrected HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences).',
-            },
-          ],
+          messages: iterMessages,
           temperature: 0.45,
           signal: iterSignal,
           timeoutMs: Math.min(remainingTimeoutMs, 35_000),
