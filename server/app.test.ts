@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createRequestListener,
+  createWebhookDispatcher,
   dispatchApiRequest,
   emitWebhookEvent,
   escapeHtml,
@@ -1777,5 +1778,237 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     process.env.REPOSTITCH_KEY_FLUSH_MS = '0';
     const { db: badEnvDb } = createFileBackedDb();
     expect(badEnvDb.flushIntervalMs).toBe(60_000);
+  });
+});
+
+describe('Detached background webhook dispatcher', () => {
+  it('returns HTTP 201 from POST /v1/projects/:id/stitch without waiting for live webhook delivery while keeping dry-run synchronous', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    const authHeaders = { Authorization: `Bearer ${token}` };
+
+    db.data.webhooks.push(
+      {
+        id: 'wh_dry',
+        url: 'https://dry.example.test/hook',
+        events: ['build.ready'],
+        secret: 'whsec_dry_secret',
+        dryRun: true,
+        createdAt: new Date().toISOString(),
+        lastDeliveryAt: null,
+        lastSignature: null,
+      },
+      {
+        id: 'wh_live_1',
+        url: 'https://live1.example.test/hook',
+        events: ['build.ready'],
+        secret: 'whsec_live_1',
+        dryRun: false,
+        createdAt: new Date().toISOString(),
+        lastDeliveryAt: null,
+        lastSignature: null,
+      },
+      {
+        id: 'wh_live_2',
+        url: 'https://live2.example.test/hook',
+        events: ['build.ready'],
+        secret: 'whsec_live_2',
+        dryRun: false,
+        createdAt: new Date().toISOString(),
+        lastDeliveryAt: null,
+        lastSignature: null,
+      }
+    );
+
+    const dispatcher = createWebhookDispatcher({ concurrency: 5 });
+    const deliveredUrls: string[] = [];
+    const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+    const slowFetch = async (url: string, init: RequestInit) => {
+      expect(init.redirect).toBe('error');
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      deliveredUrls.push(url);
+      return { ok: true, status: 200 };
+    };
+
+    const started = performance.now();
+    const stitch = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/proj_1/stitch',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db,
+      {
+        webhookDispatcher: dispatcher,
+        webhookLookup: lookup,
+        webhookFetchImpl: slowFetch,
+      }
+    );
+    const elapsedMs = performance.now() - started;
+
+    expect(stitch.status).toBe(201);
+    expect(elapsedMs).toBeLessThan(80);
+    // Dry-run webhook was signed synchronously before HTTP 201
+    expect(db.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
+    expect(db.data.webhooks[0].lastDeliveryAt).toBeTruthy();
+    // Live webhooks are still in flight off the HTTP 201 response path
+    expect(deliveredUrls).toHaveLength(0);
+    expect(dispatcher.getStats().inFlight).toBe(2);
+
+    const drainResult = await dispatcher.drain(2000);
+    expect(drainResult.drained).toBe(true);
+    expect(deliveredUrls).toHaveLength(2);
+    expect(db.data.webhooks[1].lastSignature).toMatch(/^sha256=/);
+    expect(db.data.webhooks[2].lastSignature).toMatch(/^sha256=/);
+  });
+
+  it('enforces bounded concurrency across live webhook deliveries', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    for (let i = 0; i < 8; i += 1) {
+      db.data.webhooks.push({
+        id: `wh_conc_${i}`,
+        url: `https://hook-${i}.example.test/cb`,
+        events: ['build.ready'],
+        secret: `whsec_conc_${i}`,
+        dryRun: false,
+        createdAt: new Date().toISOString(),
+        lastDeliveryAt: null,
+        lastSignature: null,
+      });
+    }
+
+    const dispatcher = createWebhookDispatcher({ concurrency: 3 });
+    let active = 0;
+    let peak = 0;
+
+    const results = await emitWebhookEvent(
+      db,
+      'build.ready',
+      { build_id: 'bld_conc', project_id: 'proj_1' },
+      {
+        dispatcher,
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async () => {
+          active += 1;
+          peak = Math.max(peak, active);
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          active -= 1;
+          return { ok: true, status: 200 };
+        },
+      }
+    );
+
+    expect(results).toHaveLength(8);
+    expect(results.every((r: { status: string }) => r.status === 'delivered')).toBe(true);
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(peak).toBeGreaterThanOrEqual(2);
+  });
+
+  it('applies drop-oldest backpressure and logs audit warnings when pending queue exceeds maxPending', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    for (let i = 0; i < 5; i += 1) {
+      db.data.webhooks.push({
+        id: `wh_cap_${i}`,
+        url: `https://cap-${i}.example.test/cb`,
+        events: ['build.ready'],
+        secret: `whsec_cap_${i}`,
+        dryRun: false,
+        createdAt: new Date().toISOString(),
+        lastDeliveryAt: null,
+        lastSignature: null,
+      });
+    }
+
+    const dispatcher = createWebhookDispatcher({ concurrency: 1, maxPending: 2 });
+    const results = await emitWebhookEvent(
+      db,
+      'build.ready',
+      { build_id: 'bld_cap', project_id: 'proj_1' },
+      {
+        dispatcher,
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return { ok: true, status: 200 };
+        },
+      }
+    );
+
+    expect(results).toHaveLength(5);
+    // wh_cap_0 started immediately; wh_cap_1 and wh_cap_2 were evicted by wh_cap_3 and wh_cap_4
+    expect(results[0].status).toBe('delivered');
+    expect(results[1].status).toBe('dropped');
+    expect(results[2].status).toBe('dropped');
+    expect(results[3].status).toBe('delivered');
+    expect(results[4].status).toBe('delivered');
+    expect(dispatcher.getStats().dropped).toBe(2);
+    expect(
+      db.data.audit.filter(
+        (entry: { action: string; severity: string }) =>
+          entry.action === 'webhook.delivery_dropped' && entry.severity === 'warning'
+      )
+    ).toHaveLength(2);
+  });
+
+  it('catches background delivery errors without unhandled rejections and records audit warnings', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    db.data.webhooks.push({
+      id: 'wh_err',
+      url: 'https://err.example.test/cb',
+      events: ['build.ready'],
+      secret: 'whsec_err',
+      dryRun: false,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+
+    const dispatcher = createWebhookDispatcher({ concurrency: 2 });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+
+    try {
+      const results = await emitWebhookEvent(
+        db,
+        'build.ready',
+        { build_id: 'bld_err', project_id: 'proj_1' },
+        {
+          detach: true,
+          dispatcher,
+          lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+          fetchImpl: async () => {
+            throw new Error('simulated network failure');
+          },
+        }
+      );
+
+      expect(results).toEqual([{ id: 'wh_err', status: 'queued' }]);
+      const drained = await dispatcher.drain(1000);
+      expect(drained.drained).toBe(true);
+      expect(unhandled).toHaveLength(0);
+      expect(
+        db.data.audit.some(
+          (entry: { action: string; severity: string; target: string }) =>
+            entry.action === 'webhook.delivery_failed' &&
+            entry.severity === 'warning' &&
+            entry.target === 'https://err.example.test/cb'
+        )
+      ).toBe(true);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 });

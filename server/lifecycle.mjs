@@ -94,6 +94,7 @@ export function createHttpLifecycle(server, options = {}) {
       return shutdownPromise;
     }
 
+    const startedAt = Date.now();
     draining = true;
     detachSignals();
     stderr.write(`[${serviceName}] Received ${reason}; draining connections (timeout: ${shutdownTimeoutMs}ms)...\n`);
@@ -109,9 +110,21 @@ export function createHttpLifecycle(server, options = {}) {
         if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') {
           stderr.write(`[${serviceName}] Error during server close: ${err.message || String(err)}\n`);
         }
-        const result = { reason, forced, error: err || null };
+        const elapsedMs = Date.now() - startedAt;
+        const remainingTimeoutMs = forced ? 0 : Math.max(0, shutdownTimeoutMs - elapsedMs);
+        const result = { reason, forced, error: err || null, remainingTimeoutMs };
         if (typeof onShutdownComplete === 'function') {
-          onShutdownComplete(result);
+          Promise.resolve()
+            .then(() => onShutdownComplete(result))
+            .catch((hookErr) => {
+              stderr.write(
+                `[${serviceName}] Error during shutdown completion hook: ${hookErr?.message || String(hookErr)}\n`
+              );
+            })
+            .finally(() => {
+              resolve(result);
+            });
+          return;
         }
         resolve(result);
       };
