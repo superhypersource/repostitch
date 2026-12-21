@@ -1,15 +1,16 @@
 name: Dependabot License Sync
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["dependabot/**"]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: dependabot-license-sync-${{ github.event.pull_request.number }}
+  group: dependabot-license-sync-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -17,10 +18,12 @@ jobs:
     name: Sync THIRD_PARTY_NOTICES.md
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     if: >-
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
 
     steps:
       - name: Determine authentication mode
@@ -51,7 +54,7 @@ jobs:
       - name: Checkout trusted license generator from base branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: main
           path: .trusted-base
           sparse-checkout: scripts/licenses.mjs
           persist-credentials: false
@@ -64,7 +67,7 @@ jobs:
       - name: Checkout Dependabot PR branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ github.event.workflow_run.head_branch }}
           token: ${{ steps.app-token.outputs.token || secrets.LICENSE_SYNC_TOKEN || github.token }}
           fetch-depth: 1
 
@@ -93,7 +96,7 @@ jobs:
       - name: Commit and push updated THIRD_PARTY_NOTICES.md
         if: steps.loop-guard.outputs.skip != 'true'
         env:
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REF: ${{ github.event.workflow_run.head_branch }}
         run: |
           if git diff --quiet -- THIRD_PARTY_NOTICES.md; then
             echo "THIRD_PARTY_NOTICES.md is already up to date; no commit needed."
