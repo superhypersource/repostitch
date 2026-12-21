@@ -153,7 +153,7 @@ export function ProductBriefModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="product-brief-title"
-        className="w-full max-w-[680px] max-h-[90vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.18)] flex flex-col overflow-hidden"
+        className="w-full max-w-[680px] max-h-[90vh] rounded bg-surface border border-outline-strong flex flex-col overflow-hidden"
       >
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -427,7 +427,7 @@ export function ProductBriefModal() {
               <button
                 type="submit"
                 disabled={isSynthesizing || isGeneratingDesign}
-                className="px-5 py-2 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md hover:opacity-90 shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-60"
+                className="px-5 py-2 rounded-sm bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-60"
               >
                 {`Generate All ${productBrief.selectedScreens.length} Selected Screens →`}
               </button>

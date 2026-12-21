@@ -31,13 +31,13 @@ export function OpenSourcePage() {
               href="https://github.com"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+              className="inline-flex items-center justify-center gap-2 h-[43px] px-5 rounded-sm bg-primary text-on-primary font-label text-label-lg hover:brightness-110 transition-all"
             >
               <Icon name="gitBranch" className="w-4 h-4" /> Star the repo
             </a>
             <Link
               to="/contributing"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-lg hover:border-primary transition-colors"
+              className="inline-flex items-center justify-center gap-2 h-[43px] px-5 rounded-sm bg-surface-elevated text-on-background border border-outline-strong font-label text-label-lg hover:border-on-surface-muted transition-colors"
             >
               Contributing guide
             </Link>

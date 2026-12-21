@@ -8,8 +8,8 @@ import {
   Chip,
   Container,
   Display,
+  Eyebrow,
   Mono,
-  StatusDot,
   Title,
 } from '../../design-system';
 import {
@@ -34,14 +34,10 @@ export interface PageHeroProps {
 export function PageHero({ eyebrow, title, description, actions, align = 'center', children }: PageHeroProps) {
   const centered = align === 'center';
   return (
-    <section className={`relative pt-14 pb-10 ${centered ? 'text-center' : ''}`}>
+    <section className={`relative pt-14 pb-10 border-b border-outline dot-grid-bg ${centered ? 'text-center' : ''}`}>
       <Container>
         <div className={`flex flex-col gap-gutter-md ${centered ? 'items-center' : 'items-start'} max-w-4xl ${centered ? 'mx-auto' : ''}`}>
-          {eyebrow && (
-            <Badge variant="outline" tone="secondary" icon={<StatusDot tone="secondary" pulse />}>
-              {eyebrow}
-            </Badge>
-          )}
+          {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
           <Display className="text-display-lg-mobile md:text-[48px] md:leading-[56px]">{title}</Display>
           {description && (
             <Body className={`text-body-lg max-w-2xl ${centered ? 'mx-auto text-pretty' : 'text-pretty'}`}>
@@ -59,10 +55,15 @@ export function PageHero({ eyebrow, title, description, actions, align = 'center
 /* ------------------------------- Stat grid -------------------------------- */
 export function StatGrid({ stats }: { stats: Array<{ value: string; label: string }> }) {
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
-      {stats.map((s) => (
-        <div key={s.label} className="rounded-md border border-outline bg-surface/60 p-5">
-          <div className="font-display text-headline-lg text-on-background">{s.value}</div>
+    <div className="grid grid-cols-2 lg:grid-cols-4 border border-outline bg-surface">
+      {stats.map((s, idx) => (
+        <div
+          key={s.label}
+          className={`p-5 border-outline ${idx > 0 ? 'border-t sm:border-t-0' : ''} ${
+            idx % 2 === 1 ? 'border-l' : ''
+          } ${idx >= 2 ? 'border-t lg:border-t-0' : ''} ${idx > 0 ? 'lg:border-l' : ''}`}
+        >
+          <div className="font-mono text-headline-lg text-primary tabular-nums">{s.value}</div>
           <div className="font-mono text-mono-sm text-on-surface-muted mt-1">{s.label}</div>
         </div>
       ))}
@@ -160,9 +161,9 @@ export function PricingCard({ plan, cycle, current = false, onSelect }: PricingC
   const savings = annualSavingsPercent(plan);
   return (
     <div
-      className={`relative flex flex-col rounded-lg border p-6 bg-surface/70 transition-colors ${
+      className={`relative flex flex-col rounded border p-6 bg-surface transition-colors ${
         plan.highlighted
-          ? 'border-primary/60 shadow-[0_0_40px_rgba(139,92,246,0.18)]'
+          ? 'border-primary'
           : 'border-outline hover:border-outline-strong'
       }`}
     >
@@ -275,21 +276,17 @@ export function CtaSection({ title, description, primary, secondary, note }: Cta
   return (
     <section className="pb-20">
       <Container>
-        <div className="relative rounded-lg border border-outline-strong bg-surface/80 overflow-hidden p-8 lg:p-12 text-center flex flex-col items-center gap-gutter-md">
-          <div
-            className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[560px] h-[260px] rounded-full bg-primary/20 blur-[100px]"
-            aria-hidden="true"
-          />
+        <div className="relative rounded-none border border-outline-strong bg-surface p-8 lg:p-12 text-center flex flex-col items-center gap-gutter-md">
           <h2 className="relative font-headline text-headline-lg-mobile md:text-headline-lg text-on-background text-balance max-w-2xl">
             {title}
           </h2>
           {description && <Body className="relative text-body-lg max-w-xl">{description}</Body>}
-          <div className="relative flex flex-wrap items-center justify-center gap-2">
+          <div className="relative flex flex-wrap items-center justify-center gap-2.5">
             {primary &&
               (primary.to ? (
                 <Link
                   to={primary.to}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+                  className="inline-flex items-center justify-center gap-2 h-[43px] px-5 rounded-sm bg-primary text-on-primary font-label text-label-lg hover:brightness-110 transition-all"
                 >
                   {primary.label}
                 </Link>
@@ -302,12 +299,12 @@ export function CtaSection({ title, description, primary, secondary, note }: Cta
               (secondary.to ? (
                 <Link
                   to={secondary.to}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-lg hover:border-primary transition-colors"
+                  className="inline-flex items-center justify-center gap-2 h-[43px] px-5 rounded-sm bg-surface-elevated text-on-background border border-outline-strong font-label text-label-lg hover:border-on-surface-muted transition-colors"
                 >
                   {secondary.label}
                 </Link>
               ) : (
-                <Button variant="outline" size="lg" onClick={secondary.onClick}>
+                <Button variant="secondary" size="lg" onClick={secondary.onClick}>
                   {secondary.label}
                 </Button>
               ))}

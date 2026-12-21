@@ -290,7 +290,7 @@ export function WorkspacePage() {
               type="button"
               disabled={isSynthesizing || isGeneratingDesign}
               onClick={() => void autoStitch()}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded-sm bg-primary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-all duration-state-change ease-state-change hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 auto_awesome
@@ -376,7 +376,7 @@ export function WorkspacePage() {
                   role="menu"
                   aria-label="Workspace actions"
                   onKeyDown={handleMoreMenuKeyDown}
-                  className="absolute right-0 mt-2 w-60 rounded-md bg-surface border border-outline-strong shadow-[0_24px_60px_rgba(0,0,0,0.65)] p-1.5 z-50 flex flex-col gap-0.5"
+                  className="absolute right-0 mt-2 w-60 rounded bg-surface border border-outline-strong p-1.5 z-50 flex flex-col gap-0.5"
                 >
                   <button
                     type="button"

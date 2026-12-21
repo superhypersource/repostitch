@@ -667,7 +667,7 @@ export function ExportShareModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-modal-title"
-        className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.12)] flex flex-col overflow-hidden"
+        className="w-full max-w-[760px] max-h-[92vh] rounded bg-surface border border-outline-strong flex flex-col overflow-hidden"
       >
         {/* Header */}
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
@@ -681,7 +681,7 @@ export function ExportShareModal() {
               className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface"
             >
               <span
-                className="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(6,182,212,0.8)] shrink-0"
+                className="w-2 h-2 rounded-full bg-primary shrink-0"
                 aria-hidden="true"
               />
               <span>{workspaceRepos.length} Repos Merged · Live</span>
@@ -726,7 +726,7 @@ export function ExportShareModal() {
               <button
                 type="button"
                 onClick={() => void handleCopyLink()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_20px_rgba(139,92,246,0.4)] shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-sm bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
               >
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   content_copy
@@ -797,11 +797,11 @@ export function ExportShareModal() {
 
               <div className="hidden sm:flex sm:col-span-2 items-center justify-center" aria-hidden="true">
                 <svg className="w-full h-24 overflow-visible" viewBox="0 0 80 96" fill="none">
-                  <path d="M 0 12 C 40 12, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
-                  <path d="M 0 36 C 40 36, 40 48, 80 48" stroke="#06B6D4" strokeWidth="1.75" />
-                  <path d="M 0 60 C 40 60, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
-                  <path d="M 0 84 C 40 84, 40 48, 80 48" stroke="#06B6D4" strokeWidth="1.75" />
-                  <circle cx="80" cy="48" r="4" fill="#06B6D4" />
+                  <path d="M 0 12 C 40 12, 40 48, 80 48" stroke="#08872b" strokeWidth="1.75" />
+                  <path d="M 0 36 C 40 36, 40 48, 80 48" stroke="var(--gh-rule-green)" strokeWidth="1.75" />
+                  <path d="M 0 60 C 40 60, 40 48, 80 48" stroke="#08872b" strokeWidth="1.75" />
+                  <path d="M 0 84 C 40 84, 40 48, 80 48" stroke="var(--gh-rule-green)" strokeWidth="1.75" />
+                  <circle cx="80" cy="48" r="4" fill="#08872b" />
                 </svg>
               </div>
 

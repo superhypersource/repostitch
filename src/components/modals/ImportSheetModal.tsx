@@ -204,7 +204,7 @@ export function ImportSheetModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="import-sheet-title"
-        className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.14)] flex flex-col overflow-hidden"
+        className="w-full max-w-[760px] max-h-[92vh] rounded bg-surface border border-outline-strong flex flex-col overflow-hidden"
       >
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -529,7 +529,7 @@ export function ImportSheetModal() {
               type="button"
               disabled={selectedSlugs.size === 0 && selectedWebUrls.size === 0}
               onClick={() => void handleLoadRepos()}
-              className="px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-50"
+              className="px-5 py-2 rounded-sm bg-primary text-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50"
             >
               {location.pathname === '/workspace' ? 'Load into Canvas' : 'Launch Canvas →'}
             </button>

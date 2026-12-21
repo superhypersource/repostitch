@@ -69,13 +69,13 @@ export function EnterprisePage() {
           <>
             <Link
               to="/contact?intent=enterprise"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity shadow-[0_0_24px_rgba(139,92,246,0.45)]"
+              className="inline-flex items-center justify-center gap-2 h-[43px] px-5 rounded-sm bg-primary text-on-primary font-label text-label-lg hover:brightness-110 transition-all"
             >
               Book a call <Icon name="arrowRight" className="w-4 h-4" />
             </Link>
             <Link
               to="/docs/enterprise"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-lg hover:border-primary transition-colors"
+              className="inline-flex items-center justify-center gap-2 h-[43px] px-5 rounded-sm bg-surface-elevated text-on-background border border-outline-strong font-label text-label-lg hover:border-on-surface-muted transition-colors"
             >
               Read enterprise docs
             </Link>

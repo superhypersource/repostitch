@@ -80,19 +80,19 @@ export function DesignSystemPage() {
     <div className="min-h-screen bg-background text-on-background dot-grid-bg">
       <SkipLink />
       {/* Nav */}
-      <header className="sticky top-0 z-30 border-b border-outline bg-background/80 backdrop-blur-md">
-        <Container className="h-16 flex items-center justify-between gap-gutter-md">
+      <header className="sticky top-0 z-30 border-b border-hairline-soft bg-background/95 backdrop-blur-sm">
+        <Container className="h-[68px] flex items-center justify-between gap-gutter-md">
           <Link to="/" className="inline-flex items-center gap-2.5" aria-label="Back to RepoStitch home">
-            <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center">
+            <span className="w-8 h-8 rounded-md bg-surface border border-outline-strong flex items-center justify-center text-on-background">
               <RepoStitchLogo size={18} />
             </span>
             <span className="font-headline text-title-md text-on-background">RepoStitch</span>
           </Link>
           <div className="flex items-center gap-2">
-            <Badge variant="soft" tone="secondary" className="whitespace-nowrap">Open design system</Badge>
+            <Badge variant="soft" tone="primary" className="whitespace-nowrap">GitHub design language</Badge>
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md hover:border-primary transition-colors"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-sm bg-surface-elevated text-on-background border border-outline-strong font-label text-label-md hover:border-on-surface-muted transition-colors"
             >
               ← Back to app
             </Link>
@@ -108,10 +108,10 @@ export function DesignSystemPage() {
                 Living style guide
               </Badge>
               <Display className="text-display-lg-mobile md:text-display-lg">
-                Obsidian design system.
+                GitHub design language.
               </Display>
               <Body className="text-body-lg">
-                Every token, primitive, and pattern used across RepoStitch — documented in the open.
+                Every token, hairline grid frame, and primitive used across RepoStitch — documented in the open.
                 Tokens are the single source of truth; components consume them, never hard-code values.
               </Body>
             </div>
@@ -124,7 +124,7 @@ export function DesignSystemPage() {
             <SectionHeader
               eyebrow="Foundations"
               title="Color"
-              description="Surface elevation steps outward from deep obsidian to elevated slate, separated by hairline borders. Violet and cyan accents highlight actions and live state."
+              description="Clean light and dark canvases bounded by 1px hairline borders. GitHub Green (#08872b) anchors primary CTAs and key stats; links reserve blue."
             />
             <Card variant="minimal" padding="lg">
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -142,7 +142,7 @@ export function DesignSystemPage() {
             <SectionHeader
               eyebrow="Foundations"
               title="Typography"
-              description="Inter for UI and headlines, JetBrains Mono for technical metadata. Tight negative tracking gives display sizes authority."
+              description="Mona Sans for UI and headlines (regular/medium weights relying on scale, not boldness), and Mona Sans Mono for stats, uppercase eyebrows, badges, and technical metadata."
             />
             <Card variant="minimal" padding="lg" className="flex flex-col gap-6">
               <div className="flex flex-col gap-2">

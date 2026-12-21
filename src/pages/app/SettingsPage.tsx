@@ -260,7 +260,7 @@ function TeamTab() {
                 <tr key={m.id} className="border-b border-outline/60 last:border-0">
                   <td className="px-2 py-3">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
+                      <span className="w-7 h-7 rounded-full bg-primary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
                         {m.name.slice(0, 1).toUpperCase()}
                       </span>
                       <div className="min-w-0">

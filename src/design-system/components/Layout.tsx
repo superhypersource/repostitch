@@ -62,6 +62,32 @@ export const Section = forwardRef<HTMLElement, SectionProps>(
 Section.displayName = 'Section';
 
 /**
+ * Eyebrow - Uppercase Mona Sans Mono label with 9x14px solid green block cursor.
+ */
+export interface EyebrowProps extends HTMLAttributes<HTMLSpanElement> {
+  children: ReactNode;
+  className?: string;
+}
+
+export function Eyebrow({ children, className = '', ...props }: EyebrowProps) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-2 font-mono text-mono-sm text-on-surface-muted uppercase tracking-[0.08em]',
+        className
+      )}
+      {...props}
+    >
+      <span
+        className="inline-block w-[9px] h-[14px] bg-eyebrow-cursor shrink-0"
+        aria-hidden="true"
+      />
+      <span>{children}</span>
+    </span>
+  );
+}
+
+/**
  * SectionHeader - Title + eyebrow + optional action.
  */
 export interface SectionHeaderProps {
@@ -76,12 +102,8 @@ export function SectionHeader({ eyebrow, title, description, action, className =
   return (
     <div className={cn('flex flex-col gap-3 mb-gutter-lg', className)}>
       <div className="flex items-end justify-between gap-gutter-md flex-wrap">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          {eyebrow && (
-            <span className="font-mono text-mono-sm text-secondary uppercase tracking-wider">
-              {eyebrow}
-            </span>
-          )}
+        <div className="flex flex-col gap-2 min-w-0">
+          {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
           <h2 className="font-headline text-headline-lg-mobile md:text-headline-lg text-on-background">
             {title}
           </h2>

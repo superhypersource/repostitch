@@ -98,6 +98,7 @@ export {
 export {
   Container,
   Section,
+  Eyebrow,
   SectionHeader,
   Display,
   Headline,
@@ -106,6 +107,7 @@ export {
   Mono,
   type ContainerProps,
   type SectionProps,
+  type EyebrowProps,
   type SectionHeaderProps,
   type TypographyProps,
 } from './components/Layout';
