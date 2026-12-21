@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { AppShell } from '../../components/layout/AppShell';
+import { CheckoutConfirmationModal } from '../../components/modals/CheckoutConfirmationModal';
 import { Icon } from '../../components/ui/Icon';
 import { useAuthStore } from '../../auth/authStore';
+import { getApiSessionToken } from '../../services/apiClient';
 import {
   ALL_SCOPES,
   getPeakReposPerProject,
@@ -240,8 +242,14 @@ function TeamTab() {
         }
       >
         {seatBlock && (
-          <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-body-md text-warning">
-            {seatBlock}
+          <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-body-md text-warning">
+            <span>{seatBlock}</span>
+            <Link
+              to="/settings?tab=billing"
+              className="inline-flex items-center justify-center rounded px-3 py-1.5 font-label text-label-md bg-primary text-on-primary hover:bg-primary/90 transition-colors shrink-0"
+            >
+              Upgrade plan
+            </Link>
           </div>
         )}
         <div className="overflow-x-auto -mx-2">
@@ -343,6 +351,18 @@ function TeamTab() {
         }
       >
         <div className="flex flex-col gap-3">
+          {seatBlock && (
+            <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-body-md text-warning">
+              <span>{seatBlock}</span>
+              <Link
+                to="/settings?tab=billing"
+                onClick={() => setOpen(false)}
+                className="inline-flex items-center justify-center rounded px-3 py-1.5 font-label text-label-md bg-primary text-on-primary hover:bg-primary/90 transition-colors shrink-0"
+              >
+                Upgrade plan
+              </Link>
+            </div>
+          )}
           <Input label="Name" placeholder="Ada Lovelace" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <Input label="Email" type="email" placeholder="ada@company.com" value={email} onChange={(e) => setEmail(e.target.value)} error={error ?? undefined} />
           <Select
@@ -358,19 +378,42 @@ function TeamTab() {
 }
 
 /* --------------------------------- Billing -------------------------------- */
+function formatBillingDate(iso?: string): string {
+  if (!iso) return 'the end of your billing period';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso.slice(0, 10);
+  return parsed.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
 function BillingTab() {
+  const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const org = useOrgStore((s) => s.org);
   const members = useOrgStore((s) => s.members);
   const projects = useOrgStore((s) => s.projects);
   const aiCreditsUsed = useOrgStore((s) => s.aiCreditsUsed);
   const invoices = useOrgStore((s) => s.invoices);
-  const setPlan = useOrgStore((s) => s.setPlan);
-  const setBillingCycle = useOrgStore((s) => s.setBillingCycle);
+  const commitBillingChange = useOrgStore((s) => s.commitBillingChange);
+  const cancelPendingDowngrade = useOrgStore((s) => s.cancelPendingDowngrade);
+  const hydrateOrgFromServer = useOrgStore((s) => s.hydrateOrgFromServer);
   const appendAudit = useOrgStore((s) => s.appendAudit);
 
+  const [checkoutTarget, setCheckoutTarget] = useState<{
+    plan: PlanId;
+    billingCycle: BillingCycle;
+  } | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelingDowngrade, setCancelingDowngrade] = useState(false);
   const [downloadedIds, setDownloadedIds] = useState<Record<string, boolean>>({});
   const timersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    void hydrateOrgFromServer();
+  }, [hydrateOrgFromServer]);
 
   useEffect(() => {
     return () => {
@@ -409,8 +452,49 @@ function BillingTab() {
     }, 3000);
   };
 
+  const handleCancelDowngrade = async () => {
+    setCancelError(null);
+    setCancelingDowngrade(true);
+    const res = await cancelPendingDowngrade();
+    setCancelingDowngrade(false);
+    if (!res.ok) {
+      setCancelError(res.error ?? 'Unable to cancel scheduled downgrade.');
+    }
+  };
+
   return (
     <div className="flex flex-col gap-gutter-md">
+      {org.pendingPlan && (
+        <div
+          role="status"
+          className="rounded-md border border-warning/40 bg-warning/10 p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <div className="font-label text-label-lg text-on-surface">
+              Scheduled downgrade to {PLANS[org.pendingPlan].name}
+            </div>
+            <p className="text-body-md text-on-surface-muted mt-0.5">
+              Your {PLANS[org.plan].name} entitlements stay active until{' '}
+              <span className="text-on-surface font-medium">{formatBillingDate(org.currentPeriodEnd)}</span>,
+              when your workspace switches to {PLANS[org.pendingPlan].name} ({org.pendingBillingCycle ?? org.billingCycle} billing).
+            </p>
+            {cancelError && (
+              <p role="alert" className="text-body-md text-error mt-1">
+                {cancelError}
+              </p>
+            )}
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={cancelingDowngrade}
+            onClick={() => void handleCancelDowngrade()}
+          >
+            {cancelingDowngrade ? 'Canceling…' : 'Cancel downgrade'}
+          </Button>
+        </div>
+      )}
+
       <SectionCard
         title="Current plan"
         description={`${PLANS[org.plan].name} · ${org.billingCycle} billing`}
@@ -421,7 +505,14 @@ function BillingTab() {
                 key={cycle}
                 type="button"
                 aria-pressed={org.billingCycle === cycle}
-                onClick={() => setBillingCycle(cycle)}
+                onClick={() => {
+                  if (cycle === org.billingCycle) return;
+                  if (org.plan === 'enterprise') {
+                    navigate('/contact?intent=enterprise');
+                    return;
+                  }
+                  setCheckoutTarget({ plan: org.plan, billingCycle: cycle });
+                }}
                 className={`px-3 py-1.5 font-label text-label-md capitalize transition-colors ${
                   org.billingCycle === cycle ? 'bg-surface-elevated text-on-surface' : 'text-on-surface-muted hover:text-on-surface'
                 }`}
@@ -454,31 +545,46 @@ function BillingTab() {
           {PLAN_ORDER.map((id: PlanId) => {
             const plan = PLANS[id];
             const current = org.plan === id;
+            const pending = org.pendingPlan === id;
+            const isEnterprise = id === 'enterprise';
             return (
               <div
                 key={id}
                 className={`rounded border p-4 flex flex-col gap-3 ${
-                  current ? 'border-primary/60 bg-primary/5' : 'border-outline bg-surface/60'
+                  current ? 'border-primary/60 bg-primary/5' : pending ? 'border-warning/50 bg-warning/5' : 'border-outline bg-surface/60'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-label text-label-lg text-on-surface">{plan.name}</span>
                   {current && <Badge variant="soft" tone="primary">Current</Badge>}
+                  {!current && pending && <Badge variant="soft" tone="warning">Scheduled</Badge>}
                 </div>
                 <div className="font-mono text-mono-sm text-on-surface-muted">
                   <span className="text-on-surface">{formatPrice(plan, org.billingCycle)}</span>{' '}
                   <span>{formatPriceSuffix(plan, org.billingCycle)}</span>
                 </div>
-                <Button
-                  variant={current ? 'outline' : plan.highlighted ? 'primary' : 'secondary'}
-                  size="sm"
-                  fullWidth
-                  disabled={current}
-                  onClick={() => setPlan(id)}
-                  className="mt-auto whitespace-nowrap"
-                >
-                  {current ? 'Current plan' : `Switch to ${plan.name}`}
-                </Button>
+                {isEnterprise && !current ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    fullWidth
+                    onClick={() => navigate('/contact?intent=enterprise')}
+                    className="mt-auto whitespace-nowrap"
+                  >
+                    Talk to sales
+                  </Button>
+                ) : (
+                  <Button
+                    variant={current ? 'outline' : plan.highlighted ? 'primary' : 'secondary'}
+                    size="sm"
+                    fullWidth
+                    disabled={current}
+                    onClick={() => setCheckoutTarget({ plan: id, billingCycle: org.billingCycle })}
+                    className="mt-auto whitespace-nowrap"
+                  >
+                    {current ? 'Current plan' : pending ? `Scheduled (${plan.name})` : `Switch to ${plan.name}`}
+                  </Button>
+                )}
               </div>
             );
           })}
@@ -486,7 +592,7 @@ function BillingTab() {
       </SectionCard>
 
       <SectionCard title="Invoices" description="Downloadable receipts for your finance team.">
-        {org.plan === 'free' ? (
+        {org.plan === 'free' && invoices.length === 0 ? (
           <div className="rounded border border-outline bg-surface/60 p-6 text-center">
             <p className="font-label text-label-md text-on-surface">No invoices on the Free plan</p>
             <p className="text-body-md text-on-surface-muted mt-1">
@@ -502,6 +608,13 @@ function BillingTab() {
               </p>
             </div>
             <Badge variant="soft" tone="primary">Custom contract</Badge>
+          </div>
+        ) : invoices.length === 0 ? (
+          <div className="rounded border border-outline bg-surface/60 p-6 text-center">
+            <p className="font-label text-label-md text-on-surface">No invoices yet</p>
+            <p className="text-body-md text-on-surface-muted mt-1">
+              Receipts appear here after your first confirmed paid transaction.
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -553,13 +666,28 @@ function BillingTab() {
           </div>
         )}
       </SectionCard>
+
+      {checkoutTarget && (
+        <CheckoutConfirmationModal
+          open={Boolean(checkoutTarget)}
+          onClose={() => setCheckoutTarget(null)}
+          currentPlan={org.plan}
+          currentBillingCycle={org.billingCycle}
+          currentPeriodEnd={org.currentPeriodEnd}
+          targetPlan={checkoutTarget.plan}
+          targetBillingCycle={checkoutTarget.billingCycle}
+          isSimulated={!getApiSessionToken()}
+          onConfirm={(payload) => commitBillingChange(payload)}
+        />
+      )}
     </div>
   );
 }
 
 /* ---------------------------------- SSO ----------------------------------- */
 function SsoTab() {
-  const { org, updateSso, setScim, setPlan } = useOrgStore();
+  const navigate = useNavigate();
+  const { org, updateSso, setScim } = useOrgStore();
   const canSso = planHasFeature(org.plan, 'ssoSaml');
   const canScim = planHasFeature(org.plan, 'scim');
   const [domain, setDomain] = useState(org.sso.domain);
@@ -588,8 +716,8 @@ function SsoTab() {
               Start an Enterprise trial to configure SAML/OIDC and SCIM provisioning.
             </p>
           </div>
-          <Button variant="primary" size="sm" onClick={() => setPlan('enterprise')}>
-            Enable Enterprise trial
+          <Button variant="primary" size="sm" onClick={() => navigate('/contact?intent=enterprise')}>
+            Talk to sales
           </Button>
         </div>
       )}

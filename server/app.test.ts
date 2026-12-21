@@ -1779,3 +1779,128 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(badEnvDb.flushIntervalMs).toBe(60_000);
   });
 });
+
+describe('Org billing persistence, enterprise 403 guard, downgrade scheduling, and honest invoices', () => {
+  it('validates self-serve plans, rejects enterprise with 403, schedules downgrades, and records real invoices only on paid charges', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    expect(login.status).toBe(200);
+    const { token } = JSON.parse(login.body as string);
+    const headers = { Authorization: `Bearer ${token}` };
+
+    // Initial GET /v1/org has zero fabricated invoices
+    const initialOrg = await dispatchApiRequest({ method: 'GET', url: '/api/v1/org', headers }, db);
+    expect(initialOrg.status).toBe(200);
+    const initialBody = JSON.parse(initialOrg.body as string);
+    expect(initialBody.data.plan).toBe('team');
+    expect(initialBody.invoices).toEqual([]);
+
+    // Self-serve upgrade to enterprise must fail with HTTP 403
+    const enterpriseRes = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers,
+        body: JSON.stringify({ plan: 'enterprise', billingCycle: 'annual' }),
+      },
+      db
+    );
+    expect(enterpriseRes.status).toBe(403);
+    expect(JSON.parse(enterpriseRes.body as string).error.code).toBe('enterprise_contact_required');
+    expect(db.data.org.plan).toBe('team');
+    expect(db.data.invoices).toEqual([]);
+
+    // Invalid plan or billingCycle must fail with HTTP 422
+    const invalidPlan = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers,
+        body: JSON.stringify({ plan: 'ultra' }),
+      },
+      db
+    );
+    expect(invalidPlan.status).toBe(422);
+
+    const invalidCycle = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers,
+        body: JSON.stringify({ billingCycle: 'weekly' }),
+      },
+      db
+    );
+    expect(invalidCycle.status).toBe(422);
+
+    // Downgrade from team -> pro schedules pendingPlan at period end without changing active plan or creating invoices
+    const downgradeRes = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers,
+        body: JSON.stringify({ plan: 'pro', billingCycle: 'monthly' }),
+      },
+      db
+    );
+    expect(downgradeRes.status).toBe(200);
+    const downgradeBody = JSON.parse(downgradeRes.body as string);
+    expect(downgradeBody.data.plan).toBe('team');
+    expect(downgradeBody.data.pendingPlan).toBe('pro');
+    expect(downgradeBody.data.pendingBillingCycle).toBe('monthly');
+    expect(downgradeBody.invoices).toEqual([]);
+
+    // Cancel pending downgrade clears pendingPlan
+    const cancelRes = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers,
+        body: JSON.stringify({ cancelPendingDowngrade: true }),
+      },
+      db
+    );
+    expect(cancelRes.status).toBe(200);
+    const cancelBody = JSON.parse(cancelRes.body as string);
+    expect(cancelBody.data.pendingPlan).toBeNull();
+    expect(cancelBody.data.pendingBillingCycle).toBeNull();
+
+    // Paid billing cycle switch records exactly one real invoice with coupon discount and never stores raw card data
+    const cycleRes = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers,
+        body: JSON.stringify({
+          plan: 'team',
+          billingCycle: 'monthly',
+          couponCode: 'SAVE20',
+          paymentMethodLast4: '4242',
+        }),
+      },
+      db
+    );
+    expect(cycleRes.status).toBe(200);
+    const cycleBody = JSON.parse(cycleRes.body as string);
+    expect(cycleBody.data.plan).toBe('team');
+    expect(cycleBody.data.billingCycle).toBe('monthly');
+    expect(cycleBody.invoices).toHaveLength(1);
+    expect(cycleBody.invoice.amount).toBe('$31.20');
+    expect(cycleBody.invoice.id).not.toBe('INV-2026-012');
+    expect(cycleBody.invoice.paymentMethodLast4).toBe('4242');
+
+    // Subsequent GET /v1/org reflects persisted billing state and real invoice
+    const reloaded = await dispatchApiRequest({ method: 'GET', url: '/api/v1/org', headers }, db);
+    expect(reloaded.status).toBe(200);
+    const reloadedBody = JSON.parse(reloaded.body as string);
+    expect(reloadedBody.data.billingCycle).toBe('monthly');
+    expect(reloadedBody.invoices).toHaveLength(1);
+  });
+});
