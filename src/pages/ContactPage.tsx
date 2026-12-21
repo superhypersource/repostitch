@@ -5,6 +5,7 @@ import { PageHero } from '../components/marketing/Marketing';
 import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { submitContactToBackend } from '../services/apiClient';
+import { TELEMETRY_EVENTS, trackEvent } from '../services/telemetry';
 
 const INTENT_LABELS: Record<string, string> = {
   enterprise: 'Enterprise sales',
@@ -48,6 +49,12 @@ export function ContactPage() {
         teamSize,
         intent,
         message: message.trim(),
+      });
+      trackEvent(TELEMETRY_EVENTS.CONTACT_SUBMITTED, {
+        intent,
+        teamSize,
+        hasCompany: Boolean(company.trim()),
+        backendSynced: Boolean(remote),
       });
       setSent(remote?.reference ?? `RS-${Date.now().toString(36).toUpperCase().slice(-6)}`);
     } finally {

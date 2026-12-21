@@ -26,6 +26,7 @@ import {
   type PlanId,
 } from '../../business/plans';
 import { downloadInvoiceReceipt } from '../../business/receiptPdf';
+import { TELEMETRY_EVENTS, trackEvent } from '../../services/telemetry';
 import {
   Badge,
   Button,
@@ -474,7 +475,15 @@ function BillingTab() {
                   size="sm"
                   fullWidth
                   disabled={current}
-                  onClick={() => setPlan(id)}
+                  onClick={() => {
+                    trackEvent(TELEMETRY_EVENTS.BILLING_PLAN_UPGRADED, {
+                      fromPlan: org.plan,
+                      toPlan: id,
+                      billingCycle: org.billingCycle,
+                      source: 'settings_billing',
+                    });
+                    setPlan(id);
+                  }}
                   className="mt-auto whitespace-nowrap"
                 >
                   {current ? 'Current plan' : `Switch to ${plan.name}`}

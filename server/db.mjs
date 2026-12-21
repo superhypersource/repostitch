@@ -297,6 +297,7 @@ export function createSeedState(options = {}) {
       : [],
     contacts: [],
     webhooks: [],
+    telemetryEvents: [],
   };
 
   applyEnvAdminBootstrap(state, env);
@@ -304,6 +305,7 @@ export function createSeedState(options = {}) {
 }
 
 const DEFAULT_KEY_FLUSH_MS = 60_000;
+const DEFAULT_MAX_TELEMETRY_EVENTS = 5000;
 
 function resolveFlushIntervalMs(optionValue) {
   const candidate = optionValue ?? process.env.REPOSTITCH_KEY_FLUSH_MS;
@@ -314,6 +316,17 @@ function resolveFlushIntervalMs(optionValue) {
     }
   }
   return DEFAULT_KEY_FLUSH_MS;
+}
+
+function resolveMaxTelemetryEvents(optionValue, env = process.env) {
+  const candidate = optionValue ?? env?.REPOSTITCH_MAX_TELEMETRY_EVENTS;
+  if (candidate !== undefined && candidate !== null && candidate !== '') {
+    const parsed = Number(candidate);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_MAX_TELEMETRY_EVENTS;
 }
 
 /**
@@ -338,6 +351,7 @@ export class RepoStitchDb {
       env.REPOSTITCH_DATA_FILE ||
       path.resolve(process.cwd(), 'data', 'repostitch.db.json');
     this.flushIntervalMs = resolveFlushIntervalMs(options.flushIntervalMs);
+    this.maxTelemetryEvents = resolveMaxTelemetryEvents(options.maxTelemetryEvents, env);
     this.saveDebounceMs = Number.isFinite(options.saveDebounceMs)
       ? Math.max(0, options.saveDebounceMs)
       : 10;
@@ -388,6 +402,9 @@ export class RepoStitchDb {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1) {
+          if (!Array.isArray(parsed.telemetryEvents)) {
+            parsed.telemetryEvents = [];
+          }
           if (applyEnvAdminBootstrap(parsed, env)) {
             this.data = parsed;
             this.#writeSync();
@@ -554,5 +571,41 @@ export class RepoStitchDb {
     }
     this.save();
     return entry;
+  }
+
+  appendTelemetryEvents(events) {
+    if (!Array.isArray(events) || events.length === 0) return [];
+    if (!Array.isArray(this.data.telemetryEvents)) {
+      this.data.telemetryEvents = [];
+    }
+    const stored = [];
+    const receivedAt = nowIso();
+    for (const evt of events) {
+      const record = {
+        id: evt.id || uid('tev'),
+        name: evt.name,
+        source: evt.source || 'client',
+        sessionId: evt.sessionId || 'anonymous',
+        path: evt.path || '/',
+        ...(evt.referrer ? { referrer: evt.referrer } : {}),
+        ...(evt.utm && Object.keys(evt.utm).length > 0 ? { utm: evt.utm } : {}),
+        properties: evt.properties || {},
+        timestamp: evt.timestamp || receivedAt,
+        receivedAt,
+      };
+      this.data.telemetryEvents.push(record);
+      stored.push(record);
+    }
+    const overflow = this.data.telemetryEvents.length - this.maxTelemetryEvents;
+    if (overflow > 0) {
+      this.data.telemetryEvents.splice(0, overflow);
+    }
+    this.markDirty();
+    return stored;
+  }
+
+  appendTelemetryEvent(event) {
+    const [stored] = this.appendTelemetryEvents([event]);
+    return stored;
   }
 }
