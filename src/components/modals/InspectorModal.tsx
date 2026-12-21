@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { InteractiveCard, cardFocusRingStyles } from '../../design-system';
+import {
+  Button,
+  Dialog,
+  IconButton,
+  Input,
+  InteractiveCard,
+  cardFocusRingStyles,
+} from '../../design-system';
 import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
@@ -53,15 +60,6 @@ export function InspectorModal() {
     }
   }, [repo?.id]);
 
-  useEffect(() => {
-    if (!repo) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeInspector();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [repo, closeInspector]);
-
   const activePreviewComponent =
     repo?.components.find((c) => c.id === previewComponentId) ?? repo?.components[0];
 
@@ -109,70 +107,69 @@ export function InspectorModal() {
     };
   }, [repo, activePreviewComponent, previewTab, sourceCacheKey, fetchedSources, githubToken]);
 
-  if (!repo) return null;
-
-  const filteredComponents = repo.components.filter((c) =>
-    c.name.toLowerCase().includes(filterQuery.trim().toLowerCase()) ||
-    c.filePath.toLowerCase().includes(filterQuery.trim().toLowerCase())
-  );
+  const filteredComponents = repo
+    ? repo.components.filter(
+        (c) =>
+          c.name.toLowerCase().includes(filterQuery.trim().toLowerCase()) ||
+          c.filePath.toLowerCase().includes(filterQuery.trim().toLowerCase())
+      )
+    : [];
 
   const componentIdentifier = (activePreviewComponent?.name ?? 'Module').replace(/[^a-zA-Z0-9]/g, '') || 'Module';
-  const activeSourceCode =
-    fetchedSources[sourceCacheKey] ||
-    [
-      `// Adapted from ${repo.slug} (${activePreviewComponent?.filePath ?? 'src/index.tsx'})`,
-      `export interface ${componentIdentifier}Props {`,
-      Object.entries(activePreviewComponent?.propsContract ?? {})
-        .map(([k, v]) => `  ${k}?: ${JSON.stringify(v)};`)
-        .join('\n') || '  children?: React.ReactNode;',
-      '}',
-      '',
-      `export function ${componentIdentifier}(props: ${componentIdentifier}Props) {`,
-      `  return <div data-repo="${repo.slug}">{JSON.stringify(props)}</div>;`,
-      '}',
-    ].join('\n');
+  const activeSourceCode = repo
+    ? fetchedSources[sourceCacheKey] ||
+      [
+        `// Adapted from ${repo.slug} (${activePreviewComponent?.filePath ?? 'src/index.tsx'})`,
+        `export interface ${componentIdentifier}Props {`,
+        Object.entries(activePreviewComponent?.propsContract ?? {})
+          .map(([k, v]) => `  ${k}?: ${JSON.stringify(v)};`)
+          .join('\n') || '  children?: React.ReactNode;',
+        '}',
+        '',
+        `export function ${componentIdentifier}(props: ${componentIdentifier}Props) {`,
+        `  return <div data-repo="${repo.slug}">{JSON.stringify(props)}</div>;`,
+        '}',
+      ].join('\n')
+    : '';
 
-  const selectedCount =
-    repo.components.filter((c) => c.selected).length +
-    (repo.inheritTailwindTokens ? 1 : 0) +
-    (repo.overrideDarkTheme ? 1 : 0);
+  const selectedCount = repo
+    ? repo.components.filter((c) => c.selected).length +
+      (repo.inheritTailwindTokens ? 1 : 0) +
+      (repo.overrideDarkTheme ? 1 : 0)
+    : 0;
 
-  const possibilities = analyzeStitchPossibilities([repo]);
+  const possibilities = repo ? analyzeStitchPossibilities([repo]) : [];
 
   return (
-    <div
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeInspector();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="inspector-repo-title"
-        className="w-full max-w-[960px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] flex flex-col overflow-hidden"
-      >
-        {/* Modal Header */}
-        <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
-            <span
-              className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0"
-              aria-hidden="true"
-            >
-              <span className="material-symbols-outlined text-[18px] text-secondary">
-                folder_code
-              </span>
-            </span>
-            <h1
-              id="inspector-repo-title"
-              className="font-mono text-title-md text-on-background truncate"
-            >
-              {repo.slug}
-            </h1>
-            <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted shrink-0">
+    <Dialog
+      open={Boolean(repo)}
+      onClose={closeInspector}
+      title={repo?.slug ?? 'Repository Inspector'}
+      description={
+        repo
+          ? `Inspect ${repo.framework} · ${repo.architectureLayer} modules, styling tokens, and props contract`
+          : undefined
+      }
+      maxWidth="960px"
+      bodyClassName="p-0"
+      closeLabel="Close inspector"
+      headerLeading={
+        <span
+          className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center shrink-0"
+          aria-hidden="true"
+        >
+          <span className="material-symbols-outlined text-[18px] text-secondary">
+            folder_code
+          </span>
+        </span>
+      }
+      headerSlot={
+        repo ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 rounded-full bg-background/70 border border-outline font-mono text-mono-sm text-on-surface-muted shrink-0">
               {repo.isPublic ? 'Public' : 'Private'}
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted tabular-nums shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-background/70 border border-outline font-mono text-mono-sm text-on-surface-muted tabular-nums shrink-0">
               ★ {repo.starsFormatted}
             </span>
 
@@ -188,7 +185,7 @@ export function InspectorModal() {
                 aria-label="Select branch"
                 value={repo.selectedBranch}
                 onChange={(e) => void setRepoBranch(repo.id, e.target.value)}
-                className="pl-7 pr-7 py-1 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+                className="pl-7 pr-7 py-1 rounded bg-background/70 border border-outline font-mono text-mono-sm text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {repo.branches.map((branch) => (
                   <option key={branch} value={branch}>
@@ -197,60 +194,78 @@ export function InspectorModal() {
                 ))}
               </select>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <button
+            <IconButton
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => void refreshRepoFromGitHub(repo.id)}
+              aria-label="Sync live file tree from GitHub"
               title="Sync live file tree from GitHub"
-              className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                 sync
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={closeInspector}
-              aria-label="Close inspector"
-              className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
-            </button>
+            </IconButton>
           </div>
-        </header>
+        ) : undefined
+      }
+      footerSlot={
+        repo ? (
+          <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+            <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
+              {selectedCount} components selected ·{' '}
+              {repo.fetchStatus === 'live' && repo.fileTreeCount
+                ? `${repo.fileTreeCount} files scanned`
+                : '0 backend dependencies required'}
+            </span>
 
-        {/* Modal Body (2 Columns) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-outline overflow-y-auto">
+            <div className="flex items-center gap-gutter-sm">
+              <Button type="button" variant="outline" size="md" onClick={closeInspector}>
+                Cancel
+              </Button>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  runStitch();
+                  closeInspector();
+                }}
+              >
+                Apply to Canvas
+              </Button>
+            </div>
+          </div>
+        ) : undefined
+      }
+    >
+      {repo && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-outline">
           {/* Left Column: Detected Components & Features */}
           <div className="lg:col-span-6 p-gutter-lg flex flex-col gap-5">
             {/* Search Filter */}
-            <div className="relative flex items-center">
-              <span
-                className="absolute left-3 text-on-surface-muted pointer-events-none"
-                aria-hidden="true"
-              >
-                <span className="material-symbols-outlined text-[17px]">search</span>
-              </span>
-              <input
-                type="search"
-                value={filterQuery}
-                onChange={(e) => setFilterQuery(e.target.value)}
-                aria-label="Filter detected components"
-                placeholder="Filter components..."
-                className="w-full pl-9 pr-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-              />
-            </div>
+            <Input
+              type="search"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              aria-label="Filter detected components"
+              placeholder="Filter components..."
+              startIcon={
+                <span className="material-symbols-outlined text-[17px] text-on-surface-muted">
+                  search
+                </span>
+              }
+              className="font-mono text-mono-sm"
+            />
 
             {/* Category 1: Detected Polyglot Modules */}
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-label text-label-md text-on-surface-muted">
+                <h3 className="font-label text-label-md text-on-surface-muted">
                   Detected Modules ({repo.framework} · {repo.architectureLayer})
-                </h2>
+                </h3>
                 <span className="font-mono text-mono-sm text-secondary truncate">
                   {repo.detectedStacks.slice(0, 3).join(', ') || 'Polyglot'}
                 </span>
@@ -306,23 +321,24 @@ export function InspectorModal() {
                   );
                 })}
                 {filteredComponents.length === 0 && (
-                  <div className="px-3 py-4 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface-muted text-center flex flex-col items-center gap-2">
+                  <div className="px-3 py-4 rounded bg-background/60 border border-outline font-mono text-mono-sm text-on-surface-muted text-center flex flex-col items-center gap-2">
                     <span>
                       {filterQuery.trim()
                         ? `No components match "${filterQuery}"`
                         : repo.statusNotice || 'No .tsx / .jsx UI components found'}
                     </span>
                     {repo.isRateLimited && !filterQuery.trim() && (
-                      <button
+                      <Button
                         type="button"
+                        variant="primary"
+                        size="sm"
                         onClick={() => {
                           closeInspector();
                           openGitHubModal();
                         }}
-                        className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
                       >
                         Connect GitHub PAT
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
@@ -331,9 +347,9 @@ export function InspectorModal() {
 
             {/* Category 2: Styling & Theme */}
             <div className="flex flex-col gap-2">
-              <h2 className="font-label text-label-md text-on-surface-muted">Styling &amp; Theme</h2>
+              <h3 className="font-label text-label-md text-on-surface-muted">Styling &amp; Theme</h3>
               <div className="flex flex-col gap-1.5">
-                <label className="flex items-center justify-between gap-3 px-3 py-2 rounded bg-surface border border-outline hover:border-outline-strong cursor-pointer">
+                <label className="flex items-center justify-between gap-3 px-3 py-2 rounded bg-background/60 border border-outline hover:border-outline-strong cursor-pointer">
                   <span className="flex items-center gap-2.5">
                     <input
                       type="checkbox"
@@ -341,7 +357,7 @@ export function InspectorModal() {
                       onChange={(e) =>
                         updateRepoSettings(repo.id, { inheritTailwindTokens: e.target.checked })
                       }
-                      className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary focus:ring-primary"
+                      className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                     <span className="font-label text-label-md text-on-surface">
                       Inherit Tailwind Tokens
@@ -350,7 +366,7 @@ export function InspectorModal() {
                   <span className="font-mono text-mono-sm text-secondary">Recommended</span>
                 </label>
 
-                <label className="flex items-center justify-between gap-3 px-3 py-2 rounded bg-surface border border-outline hover:border-outline-strong cursor-pointer">
+                <label className="flex items-center justify-between gap-3 px-3 py-2 rounded bg-background/60 border border-outline hover:border-outline-strong cursor-pointer">
                   <span className="flex items-center gap-2.5">
                     <input
                       type="checkbox"
@@ -358,7 +374,7 @@ export function InspectorModal() {
                       onChange={(e) =>
                         updateRepoSettings(repo.id, { overrideDarkTheme: e.target.checked })
                       }
-                      className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary focus:ring-primary"
+                      className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     />
                     <span className="font-label text-label-md text-on-surface">
                       Override Global Dark Theme
@@ -369,7 +385,7 @@ export function InspectorModal() {
             </div>
 
             {/* Category 3: Mock Data Mode */}
-            <div className="p-3 rounded-md bg-surface border border-outline flex items-center justify-between gap-3">
+            <div className="p-3 rounded-md bg-background/60 border border-outline flex items-center justify-between gap-3">
               <div className="flex flex-col gap-0.5">
                 <span className="font-label text-label-md text-on-surface">Mock Data Mode</span>
                 <span className="text-body-md text-on-surface-muted">
@@ -403,28 +419,26 @@ export function InspectorModal() {
                   {activePreviewComponent?.name ?? 'Component'} · {activePreviewComponent?.category ?? 'ui'}
                 </span>
                 <div className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline">
-                  <button
+                  <Button
                     type="button"
+                    variant={previewTab === 'render' ? 'primary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={previewTab === 'render'}
                     onClick={() => setPreviewTab('render')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
-                      previewTab === 'render'
-                        ? 'bg-primary text-on-primary'
-                        : 'text-on-surface-muted hover:text-on-surface'
-                    }`}
+                    className="px-2 py-0.5 font-mono text-[11px]"
                   >
                     Live Render
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant={previewTab === 'source' ? 'primary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={previewTab === 'source'}
                     onClick={() => setPreviewTab('source')}
-                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
-                      previewTab === 'source'
-                        ? 'bg-primary text-on-primary'
-                        : 'text-on-surface-muted hover:text-on-surface'
-                    }`}
+                    className="px-2 py-0.5 font-mono text-[11px]"
                   >
                     Source
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -434,17 +448,19 @@ export function InspectorModal() {
                     <span className="font-mono text-[11px] text-on-surface-muted truncate">
                       {activePreviewComponent?.filePath ?? 'src/components/Component.tsx'}
                     </span>
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
+                      size="sm"
                       onClick={() => {
                         void navigator.clipboard?.writeText(activeSourceCode);
                         setCopiedSource(true);
                         window.setTimeout(() => setCopiedSource(false), 1500);
                       }}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary"
+                      className="px-2 py-0.5 font-mono text-[11px] text-secondary"
                     >
                       {copiedSource ? 'Copied!' : 'Copy'}
-                    </button>
+                    </Button>
                   </div>
                   <pre className="p-3 font-mono text-[11px] text-on-surface overflow-auto leading-relaxed flex-1">
                     {loadingSource ? '// Fetching live source from GitHub...' : activeSourceCode}
@@ -611,38 +627,7 @@ export function InspectorModal() {
             )}
           </div>
         </div>
-
-        {/* Modal Footer */}
-        <footer className="px-gutter-lg py-3.5 border-t border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
-          <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-            {selectedCount} components selected ·{' '}
-            {repo.fetchStatus === 'live' && repo.fileTreeCount
-              ? `${repo.fileTreeCount} files scanned`
-              : '0 backend dependencies required'}
-          </span>
-
-          <div className="flex items-center gap-gutter-sm">
-            <button
-              type="button"
-              onClick={closeInspector}
-              className="inline-flex items-center justify-center px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              Cancel
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                runStitch();
-                closeInspector();
-              }}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)]"
-            >
-              Apply to Canvas
-            </button>
-          </div>
-        </footer>
-      </section>
-    </div>
+      )}
+    </Dialog>
   );
 }

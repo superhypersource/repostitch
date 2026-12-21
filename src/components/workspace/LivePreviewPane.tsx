@@ -12,6 +12,7 @@ import {
   getOrBuildRepoDossier,
 } from '../../services/slashGraphDossier';
 import { useShallow } from 'zustand/react/shallow';
+import { BareInput, Button, IconButton } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -332,13 +333,15 @@ export function LivePreviewPane() {
           {devices.map((dev) => {
             const active = previewDevice === dev.key;
             return (
-              <button
+              <IconButton
                 key={dev.key}
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-label={dev.label}
                 aria-pressed={active}
                 onClick={() => setPreviewDevice(dev.key)}
-                className={`p-1 rounded-sm transition-colors duration-state-change ease-state-change ${
+                className={`w-6 h-6 rounded-sm ${
                   active
                     ? 'bg-surface-elevated text-on-surface'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -347,7 +350,7 @@ export function LivePreviewPane() {
                 <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                   {dev.icon}
                 </span>
-              </button>
+              </IconButton>
             );
           })}
         </div>
@@ -361,68 +364,76 @@ export function LivePreviewPane() {
           {previewModes.map((m) => {
             const active = previewMode === m.key;
             return (
-              <button
+              <Button
                 key={m.key}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                variant="ghost"
+                size="sm"
                 onClick={() => setPreviewMode(m.key)}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
+                startIcon={
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      m.key === 'stitch'
+                        ? isGeneratingDesign
+                          ? 'bg-warning animate-pulse'
+                          : 'bg-primary'
+                        : webContainerUrl
+                          ? 'bg-success'
+                          : 'bg-secondary'
+                    }`}
+                    aria-hidden="true"
+                  />
+                }
+                className={`px-2 py-0.5 rounded-sm font-mono text-[11px] min-w-0 ${
                   active
                     ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-                    : 'text-on-surface-muted hover:text-on-surface'
+                    : 'text-on-surface-muted hover:text-on-surface border border-transparent'
                 }`}
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    m.key === 'stitch'
-                      ? isGeneratingDesign
-                        ? 'bg-warning animate-pulse'
-                        : 'bg-primary'
-                      : webContainerUrl
-                        ? 'bg-success'
-                        : 'bg-secondary'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">{m.label}</span>
-              </button>
+                {m.label}
+              </Button>
             );
           })}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             title="Download active HTML"
             aria-label="Download generated HTML"
             onClick={handleDownloadHtml}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-7 h-7 rounded-sm"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               download
             </span>
-          </button>
-          <button
+          </IconButton>
+          <IconButton
             type="button"
+            variant="ghost"
+            size="sm"
             aria-label="Refresh preview"
             onClick={() => {
               refreshPreview();
               appendLog('info', '[preview] Refreshed preview frame');
             }}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-7 h-7 rounded-sm"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               refresh
             </span>
-          </button>
+          </IconButton>
           {webContainerUrl && (
             <a
               href={webContainerUrl}
               target="_blank"
               rel="noreferrer"
               aria-label="Open WebContainer preview in New Tab"
-              className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+              className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 open_in_new
@@ -442,33 +453,39 @@ export function LivePreviewPane() {
           {surfaces.map((s) => {
             const active = surfaceMode === s.key;
             return (
-              <button
+              <Button
                 key={s.key}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                variant="ghost"
+                size="sm"
                 onClick={() => setSurfaceMode(s.key)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
+                startIcon={
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    {s.icon}
+                  </span>
+                }
+                className={`px-2 py-1 rounded-sm text-[11px] ${
                   active
-                    ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
-                    : 'text-on-surface-muted hover:text-on-surface'
+                    ? 'bg-primary-soft text-on-primary-soft border border-primary/50 hover:bg-primary-soft hover:text-on-primary-soft'
+                    : 'text-on-surface-muted hover:text-on-surface border border-transparent'
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {s.icon}
-                </span>
-                <span>{s.label}</span>
-              </button>
+                {s.label}
+              </Button>
             );
           })}
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={openBriefModal}
             title="Edit Product Goal, Target Audience & Screen Toggles"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
+            className="px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:text-secondary hover:bg-surface-elevated"
           >
-            <span>+ Screens / Brief</span>
-          </button>
+            + Screens / Brief
+          </Button>
         </div>
 
         {/* Design System Preset Selector */}
@@ -486,8 +503,10 @@ export function LivePreviewPane() {
             ))}
           </select>
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setIsContractOpen((v) => !v);
               setIsDossierOpen(false);
@@ -495,20 +514,24 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isContractOpen}
             title="Inspect OpenDesign System Contract"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            startIcon={
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                palette
+              </span>
+            }
+            className={`px-2 py-1 font-mono text-[11px] ${
               isContractOpen
-                ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
+                ? 'bg-primary-soft border-primary/50 text-on-primary-soft hover:bg-primary-soft'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              palette
-            </span>
-            <span>Contract</span>
-          </button>
+            Contract
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             onClick={() => {
               setIsDossierOpen((v) => !v);
               setIsContractOpen(false);
@@ -516,20 +539,24 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isDossierOpen}
             title="Inspect 4-Zone Architecture & Dense Repo Dossier"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            startIcon={
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                account_tree
+              </span>
+            }
+            className={`px-2 py-1 font-mono text-[11px] ${
               isDossierOpen
-                ? 'bg-secondary/15 border-secondary/60 text-secondary'
+                ? 'bg-secondary/15 border-secondary/60 text-secondary hover:bg-secondary/20'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              account_tree
-            </span>
-            <span>4-Zone</span>
-          </button>
+            4-Zone
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={() => {
               setIsArchitectureOpen((v) => !v);
               setIsContractOpen(false);
@@ -537,40 +564,48 @@ export function LivePreviewPane() {
             }}
             aria-expanded={isArchitectureOpen}
             title="Inspect Live Project File Tree, Repo Wiring & Shipping Checklist"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+            startIcon={
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                folder_code
+              </span>
+            }
+            className={`px-2 py-1 font-mono text-[11px] ${
               isArchitectureOpen
-                ? 'bg-success/15 border-success/60 text-success'
+                ? 'bg-success/15 border-success/60 text-success hover:bg-success/20'
                 : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
             }`}
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              folder_code
-            </span>
-            <span>Arch / Ship</span>
-          </button>
+            Arch / Ship
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateDesign()}
             title="Generate bespoke interactive UI for current surface"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
+            startIcon={
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                auto_fix_high
+              </span>
+            }
+            className="px-2 py-1 bg-surface border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary"
           >
-            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-              auto_fix_high
-            </span>
-            <span>{isGeneratingDesign ? 'Designing...' : 'Generate Design'}</span>
-          </button>
+            {isGeneratingDesign ? 'Designing...' : 'Generate Design'}
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateAllSelectedScreens()}
             title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
+            className="px-2 py-1 bg-primary/15 border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25"
           >
-            <span>Build All ({productBrief.selectedScreens.length})</span>
-          </button>
+            Build All ({productBrief.selectedScreens.length})
+          </Button>
         </div>
       </div>
 
@@ -581,7 +616,7 @@ export function LivePreviewPane() {
             type="button"
             onClick={() => setBlueprintExpanded((v) => !v)}
             aria-expanded={blueprintExpanded}
-            className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
+            className="flex items-center gap-2 min-w-0 text-left hover:opacity-90 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span
               className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
@@ -616,53 +651,61 @@ export function LivePreviewPane() {
 
           {/* Version History Switcher (v1, v2, v3) */}
           <div className="flex items-center gap-1 shrink-0">
-            <button
+            <IconButton
               type="button"
+              variant="ghost"
+              size="sm"
               disabled={activeIdx <= 0}
               onClick={() => selectHtmlVersion(activeIdx - 1)}
               aria-label="Undo to previous version"
               title="Undo to previous version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+              className="w-6 h-6 rounded"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 undo
               </span>
-            </button>
-            <button
+            </IconButton>
+            <IconButton
               type="button"
+              variant="ghost"
+              size="sm"
               disabled={activeIdx >= currentVersions.length - 1}
               onClick={() => selectHtmlVersion(activeIdx + 1)}
               aria-label="Redo to next version"
               title="Redo to next version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+              className="w-6 h-6 rounded"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 redo
               </span>
-            </button>
+            </IconButton>
             <div className="flex items-center gap-0.5 bg-surface-muted border border-outline rounded p-0.5">
               {currentVersions.slice(-4).map((ver) => {
                 const realIdx = currentVersions.indexOf(ver);
                 const isActive = realIdx === activeIdx;
                 return (
-                  <button
+                  <Button
                     key={ver.id}
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => selectHtmlVersion(realIdx)}
                     title={ver.prompt}
-                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
+                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] ${
                       isActive
-                        ? 'bg-primary text-on-primary font-semibold'
+                        ? 'bg-primary text-on-primary font-semibold hover:bg-primary hover:text-on-primary'
                         : 'text-on-surface-muted hover:text-on-surface'
                     }`}
                   >
                     {ver.versionLabel}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 if (swarmReplayActive) {
                   setSwarmReplayActive(false);
@@ -672,26 +715,30 @@ export function LivePreviewPane() {
               }}
               aria-pressed={swarmReplayActive}
               title="Toggle multiplayer agent cursor rebuild replay over preview"
-              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+              startIcon={
+                <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                  {swarmReplayActive ? 'stop_circle' : 'replay'}
+                </span>
+              }
+              className={`ml-1 px-2 py-0.5 font-mono text-[10px] ${
                 swarmReplayActive
-                  ? 'bg-secondary/20 border-secondary text-secondary'
+                  ? 'bg-secondary/20 border-secondary text-secondary hover:bg-secondary/25'
                   : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
               }`}
             >
-              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                {swarmReplayActive ? 'stop_circle' : 'replay'}
-              </span>
-              <span>Swarm Replay</span>
-            </button>
-            <button
+              Swarm Replay
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={isSynthesizing}
               onClick={() => void inventProduct()}
               title="Re-synthesize product blueprint"
-              className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
+              className="ml-1 px-2 py-0.5 bg-surface-elevated border-outline font-mono text-[10px] text-on-surface hover:border-primary"
             >
               {isSynthesizing ? '...' : 'Invent'}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -720,16 +767,18 @@ export function LivePreviewPane() {
                 <span className="font-mono text-[10px] uppercase tracking-wider text-secondary">
                   4-Zone Business Architecture
                 </span>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => {
                     setIsDossierOpen(true);
                     setIsContractOpen(false);
                   }}
-                  className="font-mono text-[10px] text-secondary hover:underline"
+                  className="px-1.5 py-0.5 font-mono text-[10px] text-secondary hover:text-secondary hover:underline"
                 >
                   Open Full Dossier →
-                </button>
+                </Button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {[
@@ -857,13 +906,15 @@ export function LivePreviewPane() {
                   {designContract.aesthetic}
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void handleCopyContract()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 bg-surface border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
               >
                 {copiedContract ? 'Copied!' : 'Copy Contract JSON'}
-              </button>
+              </Button>
             </div>
 
             {/* Palette Swatches */}
@@ -922,13 +973,15 @@ export function LivePreviewPane() {
                   {Math.max(1, Math.ceil(combinedDossierSummary.length / 4))} est. tokens)
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void handleCopyDossier()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 bg-surface border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
               >
                 {copiedDossier ? 'Copied!' : 'Copy Dossier'}
-              </button>
+              </Button>
             </div>
 
             {/* 4-Zone Architecture Grid */}
@@ -1074,13 +1127,15 @@ export function LivePreviewPane() {
                   {liveProjectArchitecture.summary}
                 </div>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void handleCopyArchitecture()}
-                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+                className="px-2.5 py-1 bg-surface border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
               >
                 {copiedArchitecture ? 'Copied!' : 'Copy Arch JSON'}
-              </button>
+              </Button>
             </div>
 
             {/* Project Tree & Repo-to-Role Wiring */}
@@ -1198,13 +1253,15 @@ export function LivePreviewPane() {
                     ? 'Running bounded blueprint synthesis & audit...'
                     : `Running bounded ${surfaceMode} refinement & rubric audit...`}
                 </span>
-                <button
+                <Button
                   type="button"
+                  variant="danger"
+                  size="sm"
                   onClick={cancelActiveAiRun}
-                  className="px-3 py-1 rounded bg-surface border border-error/50 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
+                  className="px-3 py-1 bg-surface font-mono text-[11px]"
                 >
                   Cancel Run
-                </button>
+                </Button>
               </div>
             )}
 
@@ -1268,47 +1325,55 @@ export function LivePreviewPane() {
 
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-1.5">
-                        <button
+                        <Button
                           type="button"
+                          variant="secondary"
+                          size="sm"
                           disabled={clampedReplayIndex <= 0}
                           onClick={() => setReplayStep((s) => Math.max(0, s - 1))}
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                          className="px-2 py-0.5 bg-surface-elevated border-outline font-mono text-[10px]"
                         >
                           ← Prev
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
+                          variant="secondary"
+                          size="sm"
                           disabled={clampedReplayIndex >= activeSwarmLog.length - 1}
                           onClick={() =>
                             setReplayStep((s) => Math.min(activeSwarmLog.length - 1, s + 1))
                           }
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                          className="px-2 py-0.5 bg-surface-elevated border-outline font-mono text-[10px]"
                         >
                           Next →
-                        </button>
+                        </Button>
                       </div>
-                      <button
+                      <Button
                         type="button"
+                        variant="primary"
+                        size="sm"
                         onClick={() => {
                           setSwarmReplayActive(false);
                           setReplayStep(0);
                         }}
-                        className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
+                        className="px-2 py-0.5 font-mono text-[10px]"
                       >
                         Close Replay
-                      </button>
+                      </Button>
                     </div>
                   </>
                 ) : (
                   <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-on-surface-muted">
                     <span>No swarm iterations recorded yet. Run Invent, Generate Design, or Refine to capture real telemetry.</span>
-                    <button
+                    <Button
                       type="button"
+                      variant="outline"
+                      size="sm"
                       onClick={() => setSwarmReplayActive(false)}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline text-[10px] text-on-surface shrink-0"
+                      className="px-2 py-0.5 bg-surface-elevated border-outline font-mono text-[10px] shrink-0"
                     >
                       Close
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -1357,23 +1422,29 @@ export function LivePreviewPane() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="primary"
+                    size="sm"
                     onClick={runStitch}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
+                    startIcon={
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        play_arrow
+                      </span>
+                    }
+                    className="px-3.5 py-2"
                   >
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      play_arrow
-                    </span>
-                    <span>{webContainerPhase === 'idle' ? 'Run Stitch Now' : 'Retry Stitch'}</span>
-                  </button>
-                  <button
+                    {webContainerPhase === 'idle' ? 'Run Stitch Now' : 'Retry Stitch'}
+                  </Button>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => setPreviewMode('stitch')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-md hover:border-outline-strong"
+                    className="px-3.5 py-2 bg-surface border-outline hover:border-outline-strong"
                   >
-                    <span>AI Stitch Design</span>
-                  </button>
+                    AI Stitch Design
+                  </Button>
                 </div>
               </div>
             )}
@@ -1393,39 +1464,43 @@ export function LivePreviewPane() {
                 { label: '+ Analytics', cmd: 'Add live analytics chart' },
                 { label: 'Light Mode', cmd: 'Switch to light mode' },
               ].map((chip) => (
-                <button
+                <Button
                   key={chip.label}
                   type="button"
+                  variant="outline"
+                  size="sm"
                   disabled={isGeneratingDesign}
                   onClick={() => void refineDesign(chip.cmd)}
-                  className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
+                  className="px-2 py-0.5 rounded-full bg-surface border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60"
                 >
                   {chip.label}
-                </button>
+                </Button>
               ))}
             </div>
             <form
               onSubmit={(e) => void handleRefineSubmit(e)}
-              className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+              className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary"
             >
               <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
                 auto_awesome
               </span>
-              <input
+              <BareInput
                 type="text"
                 value={refinePrompt}
                 onChange={(e) => setRefinePrompt(e.target.value)}
                 placeholder="Refine design: add pricing table, add agent console, switch to light mode..."
                 aria-label="Refine generated design prompt"
-                className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-sm focus:ring-0 focus:outline-none py-1"
+                className="min-w-0 text-mono-sm"
               />
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                size="sm"
                 disabled={isGeneratingDesign || !refinePrompt.trim()}
-                className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors disabled:opacity-45 shrink-0"
+                className="px-3 py-1.5 shrink-0"
               >
                 {isGeneratingDesign ? 'Refining...' : 'Refine'}
-              </button>
+              </Button>
             </form>
           </div>
         )}
@@ -1461,7 +1536,7 @@ export function PreviewConsoleDrawer() {
         onClick={toggleConsole}
         aria-expanded={isConsoleOpen}
         aria-controls="webcontainer-logs"
-        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
+        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       >
         <div className="flex items-center gap-2 min-w-0">
           <span
