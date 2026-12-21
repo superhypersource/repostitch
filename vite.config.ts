@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 
 const FORBIDDEN_ENTRY_MODULES = [
   { label: '@webcontainer/api', match: (id: string) => id.includes('/@webcontainer/api/') },
+  { label: '@xterm/xterm', match: (id: string) => id.includes('/@xterm/xterm/') },
+  { label: '@xterm/addon-fit', match: (id: string) => id.includes('/@xterm/addon-fit/') },
   { label: 'jszip', match: (id: string) => id.includes('/jszip/') },
   { label: 'src/services/webcontainer.ts', match: (id: string) => id.endsWith('/src/services/webcontainer.ts') },
   {

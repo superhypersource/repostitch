@@ -675,16 +675,80 @@ export interface WebContainerTimeoutOptions {
   devServerTimeoutMs?: number;
 }
 
+export interface TerminalDimensions {
+  cols: number;
+  rows: number;
+}
+
+export interface WebContainerSpawnOptions {
+  cwd?: string;
+  env?: Record<string, string | number | boolean>;
+  output?: boolean;
+  terminal?: TerminalDimensions;
+}
+
 export interface SpawnedWebContainerProcess {
   output: ReadableStream<string>;
+  input?: WritableStream<string>;
   exit: Promise<number>;
   kill: () => void;
+  resize?: (dimensions: TerminalDimensions) => void;
 }
 
 export interface WebContainerLike {
   mount: WebContainer['mount'];
-  spawn: (command: string, args: string[]) => Promise<SpawnedWebContainerProcess>;
+  spawn: (
+    command: string,
+    args: string[],
+    options?: WebContainerSpawnOptions
+  ) => Promise<SpawnedWebContainerProcess>;
   on: (event: 'server-ready', listener: (port: number, url: string) => void) => () => void;
+}
+
+const DEFAULT_TERMINAL_COLS = 80;
+const DEFAULT_TERMINAL_ROWS = 24;
+
+function normalizeTerminalDimensions(dimensions?: Partial<TerminalDimensions>): TerminalDimensions {
+  const cols =
+    typeof dimensions?.cols === 'number' && Number.isFinite(dimensions.cols)
+      ? Math.max(2, Math.floor(dimensions.cols))
+      : DEFAULT_TERMINAL_COLS;
+  const rows =
+    typeof dimensions?.rows === 'number' && Number.isFinite(dimensions.rows)
+      ? Math.max(2, Math.floor(dimensions.rows))
+      : DEFAULT_TERMINAL_ROWS;
+  return { cols, rows };
+}
+
+export async function newShellProcess(
+  wc: WebContainerLike,
+  dimensions?: Partial<TerminalDimensions>
+): Promise<SpawnedWebContainerProcess> {
+  const terminal = normalizeTerminalDimensions(dimensions);
+  return wc.spawn('/bin/jsh', ['--osc'], { terminal });
+}
+
+export interface SpawnWebContainerShellOptions {
+  dimensions?: Partial<TerminalDimensions>;
+  onLog?: LogCallback;
+  onPhase?: PhaseCallback;
+  ensureBaseTemplate?: boolean;
+}
+
+export async function spawnWebContainerShell(
+  options: SpawnWebContainerShellOptions = {}
+): Promise<SpawnedWebContainerProcess> {
+  const onLog: LogCallback = options.onLog ?? (() => {});
+  const wc = await bootWebContainerSingleton(onLog, options.onPhase);
+  const state = getWcState();
+
+  if (options.ensureBaseTemplate !== false && !state.baseMounted) {
+    await wc.mount(createBaseFiles());
+    state.baseMounted = true;
+    onLog('info', '[webcontainer] Mounted Vite + React + Tailwind + Lucide template');
+  }
+
+  return newShellProcess(wc, options.dimensions);
 }
 
 export async function ensureBaseAndServerWithInstance(
