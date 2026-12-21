@@ -34,6 +34,11 @@ jobs:
       run-npm-audit: true
       npm-audit-level: 'critical'
 
+  mcp-conformance:
+    uses: superhypersource/.github/.github/workflows/reusable-mcp-conformance-v1.yml@main
+    with:
+      current-repo: 'repostitch'
+
   docker:
     name: Build container
     runs-on: ubuntu-latest

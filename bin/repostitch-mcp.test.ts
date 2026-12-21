@@ -44,6 +44,7 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
     const names = list?.result?.tools?.map((t: { name: string }) => t.name) ?? [];
     expect(names).toEqual(
       expect.arrayContaining([
+        'repostitch_status',
         'repostitch_whoami',
         'repostitch_projects_list',
         'repostitch_projects_create',
@@ -51,7 +52,7 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
         'repostitch_export',
       ])
     );
-    expect(REPOSTITCH_MCP_TOOLS.length).toBe(5);
+    expect(REPOSTITCH_MCP_TOOLS.length).toBe(6);
 
     const unknown = await handleMcpMessage({
       jsonrpc: '2.0',
@@ -254,5 +255,77 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
       .map((l) => JSON.parse(l));
     expect(frames[0].result.protocolVersion).toBe('2025-03-26');
     expect(frames[1].result).toEqual({});
+  });
+
+  it('executes deterministic repostitch_status with progress events and enforces _meta.mesh deadlineMs', async () => {
+    const notifications: Array<{ method?: string; params?: Record<string, unknown> }> = [];
+    const statusRes = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 201,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_status',
+          arguments: {},
+          _meta: {
+            progressToken: 'status-1',
+            mesh: {
+              traceId: 'trace-rs-1',
+              hopCount: 1,
+              maxHops: 12,
+              depth: 1,
+              maxDepth: 4,
+              deadlineMs: Date.now() + 5_000,
+              visitedEdges: ['super-cli:super_mesh_run'],
+            },
+          },
+        },
+      },
+      { sendNotification: (frame: { method?: string; params?: Record<string, unknown> }) => notifications.push(frame) }
+    );
+    expect(statusRes?.result?.isError).toBe(false);
+    const parsed = JSON.parse(statusRes?.result?.content[0].text);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.traceId).toBe('trace-rs-1');
+    expect(
+      notifications.filter(
+        (n) => n.method === 'notifications/progress' && n.params?.progressToken === 'status-1'
+      ).length
+    ).toBeGreaterThanOrEqual(2);
+
+    let called = false;
+    const expiredRes = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 202,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_whoami',
+          arguments: {},
+          _meta: {
+            mesh: {
+              traceId: 'trace-rs-expired',
+              hopCount: 1,
+              maxHops: 12,
+              depth: 1,
+              maxDepth: 4,
+              deadlineMs: Date.now() - 1_000,
+              visitedEdges: ['super-cli:super_mesh_run'],
+            },
+          },
+        },
+      },
+      {
+        requestFn: async () => {
+          called = true;
+          return {};
+        },
+      }
+    );
+    expect(called).toBe(false);
+    expect(expiredRes?.result?.isError).toBe(true);
+    const expiredPayload = JSON.parse(expiredRes?.result?.content[0].text);
+    expect(expiredPayload.code).toBe('DEADLINE_EXCEEDED');
+    expect(expiredPayload.traceId).toBe('trace-rs-expired');
   });
 });
