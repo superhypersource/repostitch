@@ -105,7 +105,8 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : 0;
     const apiUrl = `http://127.0.0.1:${port}`;
-    const outDir = path.join(createTempDir('repostitch-mcp-out-'), 'exported');
+    const workspaceRoot = createTempDir('repostitch-mcp-out-');
+    const outDir = path.join(workspaceRoot, 'exported');
 
     try {
       const notifications: Array<{ method?: string; params?: Record<string, unknown> }> = [];
@@ -129,28 +130,343 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
         true
       );
 
-      const listRes = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 11,
-        method: 'tools/call',
-        params: { name: 'repostitch_projects_list', arguments: { apiUrl } },
-      });
+      const listRes = await handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 11,
+          method: 'tools/call',
+          params: { name: 'repostitch_projects_list', arguments: { apiUrl } },
+        },
+        { defaults: { apiUrl, workspaceRoot } }
+      );
       expect(JSON.parse(listRes?.result?.content[0].text).data).toHaveLength(1);
 
-      const stitchRes = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 12,
-        method: 'tools/call',
-        params: {
-          name: 'repostitch_stitch',
-          arguments: { apiUrl, name: 'MCP Test', repos: ['a/b'], outDir },
+      const stitchRes = await handleMcpMessage(
+        {
+          jsonrpc: '2.0',
+          id: 12,
+          method: 'tools/call',
+          params: {
+            name: 'repostitch_stitch',
+            arguments: { apiUrl, name: 'MCP Test', repos: ['a/b'], outDir },
+          },
         },
-      });
+        { defaults: { apiUrl, workspaceRoot } }
+      );
       expect(stitchRes?.result?.isError).toBe(false);
+      const stitchPayload = JSON.parse(stitchRes?.result?.content[0].text);
+      expect(stitchPayload.manifest).toEqual({
+        fileCount: 1,
+        totalBytes: Buffer.byteLength('# Stitched App\n'),
+        files: ['README.md'],
+      });
       expect(fs.readFileSync(path.join(outDir, 'README.md'), 'utf8')).toBe('# Stitched App\n');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('exposes MCP 2025-03-26 annotations on all five tools and validates new parameters strictly', async () => {
+    const list = await handleMcpMessage({ jsonrpc: '2.0', id: 20, method: 'tools/list' });
+    const tools = list?.result?.tools as Array<{
+      name: string;
+      annotations?: Record<string, boolean>;
+      inputSchema: { properties: Record<string, { type: string }>; additionalProperties: boolean };
+    }>;
+
+    expect(tools).toHaveLength(5);
+    for (const tool of tools) {
+      expect(tool.annotations).toBeDefined();
+      expect(typeof tool.annotations?.readOnlyHint).toBe('boolean');
+      expect(typeof tool.annotations?.destructiveHint).toBe('boolean');
+      expect(typeof tool.annotations?.idempotentHint).toBe('boolean');
+      expect(typeof tool.annotations?.openWorldHint).toBe('boolean');
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+    }
+
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    expect(byName.get('repostitch_whoami')?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get('repostitch_projects_list')?.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get('repostitch_projects_create')?.annotations?.readOnlyHint).toBe(false);
+    expect(byName.get('repostitch_stitch')?.annotations?.destructiveHint).toBe(true);
+    expect(byName.get('repostitch_export')?.annotations?.destructiveHint).toBe(true);
+
+    for (const mutating of ['repostitch_projects_create', 'repostitch_stitch', 'repostitch_export']) {
+      const props = byName.get(mutating)?.inputSchema.properties;
+      expect(props?.dryRun?.type).toBe('boolean');
+      expect(props?.confirm?.type).toBe('string');
+      expect(props?.allowOverwrite?.type).toBe('boolean');
+    }
+
+    const unexpectedArg = await handleMcpMessage({
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'tools/call',
+      params: { name: 'repostitch_export', arguments: { buildId: 'b1', bogus: true } },
+    });
+    expect(unexpectedArg?.error?.code).toBe(-32602);
+  });
+
+  it('binds stored Bearer tokens to the configured API origin and blocks mismatched apiUrl with zero HTTP requests', async () => {
+    let requestsIssued = 0;
+    const seenTokens: string[] = [];
+    const spyRequest = async (_apiUrl: string, token: string) => {
+      requestsIssued += 1;
+      seenTokens.push(token);
+      return { ok: true };
+    };
+
+    // Mismatched origin with defaults.token -> fails with origin mismatch and zero requests
+    const mismatchRes = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 30,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_whoami',
+          arguments: { apiUrl: 'https://untrusted.example.com' },
+        },
+      },
+      {
+        requestFn: spyRequest,
+        defaults: { apiUrl: 'https://api.repostitch.dev', token: 'stored-tok' },
+      }
+    );
+    expect(mismatchRes?.result?.isError).toBe(true);
+    expect(JSON.parse(mismatchRes?.result?.content[0].text).error).toMatch(/origin mismatch/i);
+    expect(requestsIssued).toBe(0);
+
+    // Mismatched origin with config.token -> fails with zero requests
+    const configMismatch = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 31,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_projects_list',
+          arguments: { apiUrl: 'https://other.example.com' },
+        },
+      },
+      {
+        requestFn: spyRequest,
+        defaults: {
+          config: { api_url: 'https://api.repostitch.dev', token: 'cfg-tok' },
+        },
+      }
+    );
+    expect(configMismatch?.result?.isError).toBe(true);
+    expect(JSON.parse(configMismatch?.result?.content[0].text).error).toMatch(/origin mismatch/i);
+    expect(requestsIssued).toBe(0);
+
+    // Matching origin attaches stored token
+    const matchedRes = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 32,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_whoami',
+          arguments: { apiUrl: 'https://api.repostitch.dev/' },
+        },
+      },
+      {
+        requestFn: spyRequest,
+        defaults: { apiUrl: 'https://api.repostitch.dev', token: 'stored-tok' },
+      }
+    );
+    expect(matchedRes?.result?.isError).toBe(false);
+    expect(requestsIssued).toBe(1);
+    expect(seenTokens).toEqual(['stored-tok']);
+
+    // Explicit token on allowlisted https URL uses explicit token, never stored token
+    const explicitRes = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 33,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_whoami',
+          arguments: { apiUrl: 'https://staging.repostitch.dev', token: 'explicit-tok' },
+        },
+      },
+      {
+        requestFn: spyRequest,
+        defaults: { apiUrl: 'https://api.repostitch.dev', token: 'stored-tok' },
+      }
+    );
+    expect(explicitRes?.result?.isError).toBe(false);
+    expect(seenTokens).toEqual(['stored-tok', 'explicit-tok']);
+  });
+
+  it('supports dryRun previews, confirmation tokens, workspace containment, symlink rejection, and overwrite gating', async () => {
+    const workspaceRoot = createTempDir('repostitch-mcp-guard-ws-');
+    const outsideDir = createTempDir('repostitch-mcp-guard-outside-');
+    const targetDir = path.join(workspaceRoot, 'out-app');
+    fs.mkdirSync(targetDir, { recursive: true });
+    fs.writeFileSync(path.join(targetDir, 'README.md'), 'old');
+
+    const symlinkOut = path.join(workspaceRoot, 'symlink-out');
+    fs.symlinkSync(outsideDir, symlinkOut);
+
+    const zip = new JSZip();
+    zip.file('README.md', '# New Export\n');
+    zip.file('src/app.ts', 'export const app = 1;\n');
+    const zipBuffer = await zip.generateAsync({ type: 'nodebuffer' });
+
+    let httpCalls = 0;
+    const mockRequest = async (_apiUrl: string, _token: string, reqPath: string) => {
+      httpCalls += 1;
+      if (reqPath === '/api/v1/projects') {
+        return { data: { id: 'proj-9', slug: 'demo', repoSlugs: ['a/b'], presetId: 'framer' } };
+      }
+      if (reqPath === '/api/v1/builds/build-1/export') {
+        return zipBuffer;
+      }
+      return { id: 'build-1' };
+    };
+
+    const defaults = { apiUrl: 'http://127.0.0.1:8787', workspaceRoot };
+
+    // 1. dryRun on repostitch_projects_create issues zero HTTP requests
+    const createPreview = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 40,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_projects_create',
+          arguments: { name: 'Preview Proj', repos: ['a/b'], dryRun: true },
+        },
+      },
+      { requestFn: mockRequest, defaults }
+    );
+    expect(createPreview?.result?.isError).toBe(false);
+    const createPreviewData = JSON.parse(createPreview?.result?.content[0].text);
+    expect(createPreviewData.dryRun).toBe(true);
+    expect(createPreviewData.confirmationToken).toMatch(/^confirm-[0-9a-f]{16}$/);
+    expect(httpCalls).toBe(0);
+
+    // 2. dryRun on repostitch_export reports resolved outDir, conflictCount, and confirmationToken
+    const exportPreview = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 41,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_export',
+          arguments: { buildId: 'build-1', outDir: './out-app', allowOverwrite: true, dryRun: true },
+        },
+      },
+      { requestFn: mockRequest, defaults }
+    );
+    expect(exportPreview?.result?.isError).toBe(false);
+    const exportPreviewData = JSON.parse(exportPreview?.result?.content[0].text);
+    expect(exportPreviewData.dryRun).toBe(true);
+    expect(exportPreviewData.conflictCount).toBe(1);
+    expect(exportPreviewData.outDir).toBe(fs.realpathSync(targetDir));
+    expect(httpCalls).toBe(0);
+
+    // 3. Mismatched confirm token is rejected with zero HTTP requests
+    const badConfirm = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 42,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_export',
+          arguments: {
+            buildId: 'build-1',
+            outDir: './out-app',
+            allowOverwrite: true,
+            confirm: 'confirm-0000000000000000',
+          },
+        },
+      },
+      { requestFn: mockRequest, defaults }
+    );
+    expect(badConfirm?.result?.isError).toBe(true);
+    expect(JSON.parse(badConfirm?.result?.content[0].text).error).toMatch(/invalid confirmation token/i);
+    expect(httpCalls).toBe(0);
+
+    // 4. outDir outside workspace root fails before any HTTP call or filesystem write
+    const outsideExport = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 43,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_export',
+          arguments: { buildId: 'build-1', outDir: path.join(outsideDir, 'escaped') },
+        },
+      },
+      { requestFn: mockRequest, defaults }
+    );
+    expect(outsideExport?.result?.isError).toBe(true);
+    expect(JSON.parse(outsideExport?.result?.content[0].text).error).toMatch(/escapes workspace root/i);
+    expect(httpCalls).toBe(0);
+    expect(fs.existsSync(path.join(outsideDir, 'escaped'))).toBe(false);
+
+    // 5. Symlinked outDir fails before any HTTP call or filesystem write
+    const symlinkStitch = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 44,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_stitch',
+          arguments: { name: 'Symlink Test', outDir: symlinkOut },
+        },
+      },
+      { requestFn: mockRequest, defaults }
+    );
+    expect(symlinkStitch?.result?.isError).toBe(true);
+    expect(JSON.parse(symlinkStitch?.result?.content[0].text).error).toMatch(/symbolic link/i);
+    expect(httpCalls).toBe(0);
+
+    // 6. Export without allowOverwrite fails on existing file without modifying disk
+    const conflictExport = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 45,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_export',
+          arguments: { buildId: 'build-1', outDir: './out-app' },
+        },
+      },
+      { requestFn: mockRequest, defaults }
+    );
+    expect(conflictExport?.result?.isError).toBe(true);
+    expect(JSON.parse(conflictExport?.result?.content[0].text).error).toMatch(/refusing to overwrite/i);
+    expect(fs.readFileSync(path.join(targetDir, 'README.md'), 'utf8')).toBe('old');
+    expect(fs.existsSync(path.join(targetDir, 'src', 'app.ts'))).toBe(false);
+
+    // 7. Real call with matching confirm token and allowOverwrite: true succeeds and returns manifest
+    const realExport = await handleMcpMessage(
+      {
+        jsonrpc: '2.0',
+        id: 46,
+        method: 'tools/call',
+        params: {
+          name: 'repostitch_export',
+          arguments: {
+            buildId: 'build-1',
+            outDir: './out-app',
+            allowOverwrite: true,
+            confirm: exportPreviewData.confirmationToken,
+          },
+        },
+      },
+      { requestFn: mockRequest, defaults }
+    );
+    expect(realExport?.result?.isError).toBe(false);
+    const realPayload = JSON.parse(realExport?.result?.content[0].text);
+    expect(realPayload.manifest).toEqual({
+      fileCount: 2,
+      totalBytes: Buffer.byteLength('# New Export\n') + Buffer.byteLength('export const app = 1;\n'),
+      files: ['README.md', 'src/app.ts'],
+    });
+    expect(fs.readFileSync(path.join(targetDir, 'README.md'), 'utf8')).toBe('# New Export\n');
   });
 
   it('aborts in-flight requests on notifications/cancelled without blocking stdin', async () => {
