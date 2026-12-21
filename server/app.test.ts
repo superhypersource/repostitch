@@ -66,12 +66,12 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(contact.status).toBe(201);
     expect(JSON.parse(contact.body as string).reference).toMatch(/^RS-/);
-    expect(db.data.contacts).toHaveLength(1);
+    expect(db.listContacts()).toHaveLength(1);
   });
 
   it('requires member invites for signup, hashes passwords with scrypt, and never mutates org.plan', async () => {
     const db = new RepoStitchDb({ inMemory: true });
-    const initialPlan = db.data.org.plan;
+    const initialPlan = db.getOrg().plan;
 
     // Uninvited signup must be rejected with 403 and leave org.plan unchanged
     const uninvited = await dispatchApiRequest(
@@ -89,7 +89,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(uninvited.status).toBe(403);
     expect(JSON.parse(uninvited.body as string).error.code).toBe('invite_required');
-    expect(db.data.org.plan).toBe(initialPlan);
+    expect(db.getOrg().plan).toBe(initialPlan);
 
     // Owner invites Grace Hopper
     const ownerLogin = await dispatchApiRequest(
@@ -131,7 +131,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(signup.status).toBe(201);
     const { token, user } = JSON.parse(signup.body as string);
     expect(user.email).toBe('grace@navy.mil');
-    expect(db.data.org.plan).toBe(initialPlan);
+    expect(db.getOrg().plan).toBe(initialPlan);
 
     const me = await dispatchApiRequest(
       {
@@ -215,7 +215,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(stitch.status).toBe(201);
     const build = JSON.parse(stitch.body as string);
     expect(build.status).toBe('ready');
-    expect(db.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
+    expect(db.listWebhooks()[0].lastSignature).toMatch(/^sha256=/);
     expect(signWebhookPayload(webhookSecret, '{"test":1}')).toMatch(/^sha256=/);
 
     // Export build as a real ZIP archive
@@ -262,9 +262,9 @@ describe('RepoStitch full-stack HTTP API', () => {
       inMemory: true,
       env: { NODE_ENV: 'production' },
     });
-    expect(prodDb.data.users).toHaveLength(0);
-    expect(prodDb.data.apiKeys).toHaveLength(0);
-    expect(prodDb.data.members).toHaveLength(0);
+    expect(prodDb.listUsers()).toHaveLength(0);
+    expect(prodDb.listApiKeys()).toHaveLength(0);
+    expect(prodDb.listMembers()).toHaveLength(0);
 
     const demoLogin = await dispatchApiRequest(
       {
@@ -291,8 +291,8 @@ describe('RepoStitch full-stack HTTP API', () => {
       inMemory: true,
       env: { NODE_ENV: 'production', REPOSTITCH_DEMO_MODE: 'true' },
     });
-    expect(demoOverrideDb.data.users.some((u: { email: string }) => u.email === 'demo@repostitch.dev')).toBe(true);
-    expect(demoOverrideDb.data.apiKeys).toHaveLength(1);
+    expect(demoOverrideDb.listUsers().some((u: { email: string }) => u.email === 'demo@repostitch.dev')).toBe(true);
+    expect(demoOverrideDb.listApiKeys()).toHaveLength(1);
   });
 
   it('supports initial owner bootstrap via env vars or one-time signup and locks afterward', async () => {
@@ -305,9 +305,9 @@ describe('RepoStitch full-stack HTTP API', () => {
         REPOSTITCH_ADMIN_PASSWORD: 'super-secret-password',
       },
     });
-    expect(envBootDb.data.users).toHaveLength(1);
-    expect(envBootDb.data.members).toHaveLength(1);
-    expect(envBootDb.data.members[0].role).toBe('owner');
+    expect(envBootDb.listUsers()).toHaveLength(1);
+    expect(envBootDb.listMembers()).toHaveLength(1);
+    expect(envBootDb.listMembers()[0].role).toBe('owner');
 
     const envOwnerLogin = await dispatchApiRequest(
       {
@@ -353,8 +353,8 @@ describe('RepoStitch full-stack HTTP API', () => {
       emptyProdDb
     );
     expect(firstSignup.status).toBe(201);
-    expect(emptyProdDb.data.members[0].role).toBe('owner');
-    expect(emptyProdDb.data.org.plan).toBe('team');
+    expect(emptyProdDb.listMembers()[0].role).toBe('owner');
+    expect(emptyProdDb.getOrg().plan).toBe('team');
 
     const { token: ownerToken } = JSON.parse(firstSignup.body as string);
     const ownerAudit = await dispatchApiRequest(
@@ -717,7 +717,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
     expect(String(tmpSource)).toContain(`${filePath}.${process.pid}.`);
 
     const onDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    expect(onDisk).toEqual(db.data);
+    expect(onDisk).toEqual(db.getSnapshot());
   });
 
   it('throttles apiKey.lastUsedAt disk persistence across 20 consecutive GET /v1/projects requests', async () => {
@@ -733,7 +733,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
     const renameSpy = vi.spyOn(fs.promises, 'rename');
     const apiKeyHeaders = { Authorization: 'Bearer rsk_live_demo_ci_token' };
 
-    let previousTimestamp = db.data.apiKeys[0].lastUsedAt;
+    let previousTimestamp = db.listApiKeys()[0].lastUsedAt;
     for (let i = 0; i < 20; i++) {
       const res = await dispatchApiRequest(
         {
@@ -744,9 +744,10 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         db
       );
       expect(res.status).toBe(200);
-      expect(db.data.apiKeys[0].lastUsedAt).toBeTruthy();
-      expect(db.data.apiKeys[0].lastUsedAt >= previousTimestamp).toBe(true);
-      previousTimestamp = db.data.apiKeys[0].lastUsedAt;
+      const currentLastUsedAt = db.listApiKeys()[0].lastUsedAt;
+      expect(currentLastUsedAt).toBeTruthy();
+      expect(currentLastUsedAt >= previousTimestamp).toBe(true);
+      previousTimestamp = currentLastUsedAt;
     }
 
     // No disk writes occur during read-only rsk_* requests before flush
@@ -786,8 +787,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
       .mockRejectedValueOnce(new Error('EACCES: simulated failure'))
       .mockImplementation(realRename);
 
-    db.data.org.name = 'Retry Labs';
-    db.save();
+    db.updateOrg({ name: 'Retry Labs' });
     await db.flush();
 
     expect(errorSpy).toHaveBeenCalled();
@@ -871,7 +871,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
     );
     expect(keyRes.status).toBe(201);
     const { data: createdKey, token: rawApiKey } = JSON.parse(keyRes.body as string);
-    const storedKey = db.data.apiKeys.find((k: { id: string }) => k.id === createdKey.id);
+    const storedKey = db.getSnapshot().apiKeys.find((k: { id: string }) => k.id === createdKey.id);
     expect(storedKey.tokenHash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
 
     // First and second requests succeed (second hits the verified-token cache)
@@ -1177,11 +1177,11 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
       let shouldThrow = true;
       const flakyDb = {
         inMemory: true,
-        get data() {
+        getCounts() {
           if (shouldThrow) {
             throw new Error('SENSITIVE_DB_SECRET_FAILURE');
           }
-          return realDb.data;
+          return realDb.getCounts();
         },
       };
 
@@ -1289,7 +1289,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
     }
 
-    expect(db.data.webhooks).toHaveLength(0);
+    expect(db.listWebhooks()).toHaveLength(0);
   });
 
   it('validates IP ranges, multi-record DNS responses, DNS failures, and insecure http opt-in', async () => {
@@ -1349,15 +1349,11 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
 
   it('re-validates DNS before delivery to mitigate DNS rebinding and logs an audit warning', async () => {
     const db = new RepoStitchDb({ inMemory: true });
-    db.data.webhooks.push({
-      id: 'wh_rebind',
+    db.createWebhook({
       url: 'https://rebind.example.test/hook',
       events: ['build.ready'],
       secret: 'whsec_test_secret',
       dryRun: false,
-      createdAt: new Date().toISOString(),
-      lastDeliveryAt: null,
-      lastSignature: null,
     });
 
     const fetchSpy = vi.fn();
@@ -1375,7 +1371,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
     expect(results).toHaveLength(1);
     expect(results[0].status).toBe('blocked');
     expect(
-      db.data.audit.some(
+      db.listAudit({ severity: 'warning' }).some(
         (entry: { action: string; severity: string; target: string }) =>
           entry.action === 'webhook.delivery_blocked' &&
           entry.severity === 'warning' &&
@@ -1421,15 +1417,11 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
 
       // 1. Redirect must be aborted and /secret-internal must never be requested
       const dbRedirect = new RepoStitchDb({ inMemory: true });
-      dbRedirect.data.webhooks.push({
-        id: 'wh_redirect',
+      dbRedirect.createWebhook({
         url: 'https://hooks.public.test/redirect',
         events: ['build.ready'],
         secret: 'whsec_redirect',
         dryRun: false,
-        createdAt: new Date().toISOString(),
-        lastDeliveryAt: null,
-        lastSignature: null,
       });
 
       const redirectResults = await emitWebhookEvent(
@@ -1450,7 +1442,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(redirectResults[0].status).toBe('failed');
       expect(secretHit).toBe(false);
       expect(
-        dbRedirect.data.audit.some(
+        dbRedirect.listAudit({ severity: 'warning' }).some(
           (e: { action: string; severity: string }) =>
             e.action === 'webhook.delivery_failed' && e.severity === 'warning'
         )
@@ -1458,15 +1450,11 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
 
       // 2. Slow endpoint must be aborted by AbortSignal.timeout
       const dbTimeout = new RepoStitchDb({ inMemory: true });
-      dbTimeout.data.webhooks.push({
-        id: 'wh_slow',
+      dbTimeout.createWebhook({
         url: 'https://hooks.public.test/slow',
         events: ['build.ready'],
         secret: 'whsec_slow',
         dryRun: false,
-        createdAt: new Date().toISOString(),
-        lastDeliveryAt: null,
-        lastSignature: null,
       });
 
       const timeoutResults = await emitWebhookEvent(
@@ -1488,7 +1476,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(timeoutResults[0].status).toBe('failed');
       expect(timeoutResults[0].errorName).toBe('TimeoutError');
       expect(
-        dbTimeout.data.audit.some(
+        dbTimeout.listAudit({ severity: 'warning' }).some(
           (e: { action: string; severity: string }) =>
             e.action === 'webhook.delivery_failed' && e.severity === 'warning'
         )
@@ -1499,6 +1487,349 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('RepoStitchDb encapsulation, slug uniqueness, and schema validation', () => {
+  async function loginDemo(db: RepoStitchDb) {
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    return { Authorization: `Bearer ${token}` };
+  }
+
+  it('assigns deterministic unique slugs for duplicate project names and resolves all operations accurately', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    // Seed already contains "AI Agent Studio" with slug "ai-agent-studio" (proj_1).
+    const firstDup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'AI Agent Studio', description: 'Second copy', preset: 'obsidian' }),
+      },
+      db
+    );
+    expect(firstDup.status).toBe(201);
+    const projA = JSON.parse(firstDup.body as string).data;
+    expect(projA.slug).toBe('ai-agent-studio-2');
+
+    const secondDup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'AI Agent Studio', description: 'Third copy', preset: 'webflow' }),
+      },
+      db
+    );
+    expect(secondDup.status).toBe(201);
+    const projB = JSON.parse(secondDup.body as string).data;
+    expect(projB.slug).toBe('ai-agent-studio-3');
+
+    // Original project is NOT shadowed when fetched by slug
+    const getOriginal = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/projects/ai-agent-studio', headers: authHeaders },
+      db
+    );
+    expect(getOriginal.status).toBe(200);
+    expect(JSON.parse(getOriginal.body as string).data.id).toBe('proj_1');
+
+    // Second project resolves by its unique slug
+    const getSecond = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/projects/ai-agent-studio-2', headers: authHeaders },
+      db
+    );
+    expect(getSecond.status).toBe(200);
+    expect(JSON.parse(getSecond.body as string).data.id).toBe(projA.id);
+
+    // PATCH by slug updates the targeted project and handles rename collision
+    const patchRename = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/projects/ai-agent-studio-2',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Billing Portal', status: 'archived' }),
+      },
+      db
+    );
+    expect(patchRename.status).toBe(200);
+    const renamed = JSON.parse(patchRename.body as string).data;
+    expect(renamed.id).toBe(projA.id);
+    expect(renamed.slug).toBe('billing-portal-2');
+    expect(renamed.status).toBe('archived');
+
+    // POST /stitch by slug targets the exact project without shadowing
+    const stitchRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects/ai-agent-studio-3/stitch',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      },
+      db
+    );
+    expect(stitchRes.status).toBe(201);
+    expect(JSON.parse(stitchRes.body as string).project_id).toBe(projB.id);
+
+    // DELETE by slug removes only the targeted project
+    const deleteRes = await dispatchApiRequest(
+      { method: 'DELETE', url: '/api/v1/projects/ai-agent-studio-3', headers: authHeaders },
+      db
+    );
+    expect(deleteRes.status).toBe(200);
+    expect(JSON.parse(deleteRes.body as string).id).toBe(projB.id);
+    expect(db.findProject('ai-agent-studio')).toBeTruthy();
+    expect(db.findProject('ai-agent-studio-3')).toBeNull();
+  });
+
+  it('rejects invalid status and empty or invalid presetId on POST and PATCH /v1/projects with HTTP 422', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    const before = db.findProject('proj_1');
+    expect(before).toBeTruthy();
+
+    for (const badBody of [
+      { status: 'published' },
+      { status: '' },
+      { status: null },
+      { presetId: '' },
+      { presetId: 'nonexistent-preset' },
+      { presetId: null },
+      { name: '   ' },
+    ]) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'PATCH',
+          url: '/api/v1/projects/proj_1',
+          headers: authHeaders,
+          body: JSON.stringify(badBody),
+        },
+        db
+      );
+      expect(res.status, `expected 422 for ${JSON.stringify(badBody)}`).toBe(422);
+      expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
+    }
+
+    // Stored state remains unchanged after failed PATCHes
+    expect(db.findProject('proj_1')).toEqual(before);
+
+    // POST /v1/projects also rejects invalid status and presetId
+    for (const badCreate of [
+      { name: 'Valid Name', status: 'invalid-status' },
+      { name: 'Valid Name', presetId: '' },
+      { name: 'Valid Name', preset: 'unknown-theme' },
+    ]) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/projects',
+          headers: authHeaders,
+          body: JSON.stringify(badCreate),
+        },
+        db
+      );
+      expect(res.status, `expected 422 for ${JSON.stringify(badCreate)}`).toBe(422);
+      expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
+    }
+  });
+
+  it('rejects invalid role and status on member routes and enforces email uniqueness', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    const before = db.findMemberById('mem_2');
+    expect(before).toBeTruthy();
+
+    for (const badPatch of [
+      { role: 'superadmin' },
+      { role: '' },
+      { status: 'deleted' },
+      { status: '' },
+    ]) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'PATCH',
+          url: '/api/v1/org/members/mem_2',
+          headers: authHeaders,
+          body: JSON.stringify(badPatch),
+        },
+        db
+      );
+      expect(res.status, `expected 422 for ${JSON.stringify(badPatch)}`).toBe(422);
+      expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
+    }
+    expect(db.findMemberById('mem_2')).toEqual(before);
+
+    // Valid PATCH succeeds
+    const okPatch = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org/members/mem_2',
+        headers: authHeaders,
+        body: JSON.stringify({ role: 'viewer', status: 'suspended' }),
+      },
+      db
+    );
+    expect(okPatch.status).toBe(200);
+    expect(JSON.parse(okPatch.body as string).data).toMatchObject({
+      id: 'mem_2',
+      role: 'viewer',
+      status: 'suspended',
+    });
+
+    // POST /v1/org/members rejects invalid role (422) and duplicate email (409)
+    const badRolePost = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: authHeaders,
+        body: JSON.stringify({ email: 'new@acme.dev', role: 'godmode' }),
+      },
+      db
+    );
+    expect(badRolePost.status).toBe(422);
+
+    const dupEmailPost = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: authHeaders,
+        body: JSON.stringify({ email: 'MAYA@acme.dev', role: 'member' }),
+      },
+      db
+    );
+    expect(dupEmailPost.status).toBe(409);
+    expect(JSON.parse(dupEmailPost.body as string).error.code).toBe('conflict');
+  });
+
+  it('rejects invalid plan and billingCycle on PATCH /v1/org and invalid plan or duplicate email on signup', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const authHeaders = await loginDemo(db);
+
+    const beforeOrg = db.getOrg();
+
+    for (const badOrgPatch of [
+      { plan: 'enterprise-plus' },
+      { plan: '' },
+      { billingCycle: 'weekly' },
+      { billingCycle: '' },
+    ]) {
+      const res = await dispatchApiRequest(
+        {
+          method: 'PATCH',
+          url: '/api/v1/org',
+          headers: authHeaders,
+          body: JSON.stringify(badOrgPatch),
+        },
+        db
+      );
+      expect(res.status, `expected 422 for ${JSON.stringify(badOrgPatch)}`).toBe(422);
+      expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
+    }
+    expect(db.getOrg()).toEqual(beforeOrg);
+
+    // Valid org PATCH succeeds
+    const okOrgPatch = await dispatchApiRequest(
+      {
+        method: 'PATCH',
+        url: '/api/v1/org',
+        headers: authHeaders,
+        body: JSON.stringify({ plan: 'pro', billingCycle: 'monthly' }),
+      },
+      db
+    );
+    expect(okOrgPatch.status).toBe(200);
+    expect(db.getOrg()).toMatchObject({ plan: 'pro', billingCycle: 'monthly' });
+
+    // Invite unique@example.com first so signup reaches plan validation
+    db.createMember({ email: 'unique@example.com', role: 'member', status: 'invited' });
+
+    // Signup rejects invalid plan (422) and duplicate email (409)
+    const badSignupPlan = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Test User',
+          email: 'unique@example.com',
+          password: 'password123',
+          plan: 'platinum',
+        }),
+      },
+      db
+    );
+    expect(badSignupPlan.status).toBe(422);
+
+    const dupSignup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Demo Clone',
+          email: 'DEMO@repostitch.dev',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    expect(dupSignup.status).toBe(409);
+    expect(JSON.parse(dupSignup.body as string).error.code).toBe('conflict');
+  });
+
+  it('prevents external mutation of internal database state', () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const snapshot = db.getSnapshot();
+    snapshot.projects.push({ id: 'injected' });
+    snapshot.org.plan = 'corrupted';
+
+    expect(db.listProjects().some((p: { id: string }) => p.id === 'injected')).toBe(false);
+    expect(db.getOrg().plan).toBe('team');
+
+    const legacyGetter = Object.getOwnPropertyDescriptor(RepoStitchDb.prototype, 'data')?.get;
+    expect(legacyGetter).toBeTypeOf('function');
+    const frozenView = legacyGetter!.call(db);
+    expect(Object.isFrozen(frozenView)).toBe(true);
+    expect(Object.isFrozen(frozenView.projects)).toBe(true);
+    expect(() => {
+      (frozenView.projects as unknown[]).push({ id: 'mutated' });
+    }).toThrow(TypeError);
+  });
+
+  it('hashes API keys with salted scrypt and authenticates or revokes them properly', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const { data: created, token } = await db.createApiKey({
+      name: 'CI Deploy Key',
+      scopes: ['projects:read'],
+    });
+
+    const stored = db.getSnapshot().apiKeys.find((k: { id: string }) => k.id === created.id);
+    expect(stored).toBeDefined();
+    // Salted scrypt format: 32-hex-char salt + ':' + 128-hex-char derived key
+    expect(stored.tokenHash).toMatch(/^[a-f0-9]{32}:[a-f0-9]{128}$/);
+
+    // Valid token authenticates and strips tokenHash
+    const authed = await db.authenticateApiKey(token);
+    expect(authed).toBeTruthy();
+    expect(authed.id).toBe(created.id);
+    expect(authed.tokenHash).toBeUndefined();
+
+    // Invalid or empty tokens fail authentication
+    expect(await db.authenticateApiKey('rsk_live_invalid_token')).toBeNull();
+    expect(await db.authenticateApiKey('')).toBeNull();
+
+    // Revoked token no longer authenticates
+    db.revokeApiKey(created.id);
+    expect(await db.authenticateApiKey(token)).toBeNull();
   });
 });
 
@@ -1545,7 +1876,7 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
         url: `/api/v1/projects/${projectId}/stitch`,
         headers: authHeaders,
         body: JSON.stringify({
-          preset: maliciousPreset,
+          preset: 'framer',
           repos: ['shadcn/ui'],
         }),
       },
@@ -1575,15 +1906,23 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
     );
 
     // src/App.tsx must serialize values into JS constants and render via JSX identifiers
-    expect(appTsx).not.toContain("Preset: framer {'JSX_MARKER'}");
     expect(appTsx).not.toContain('</title><meta');
     expect(appTsx).toContain(
       'const title = "Demo\\u003c/title\\u003e\\u003cmeta name=\\"canary\\" content=\\"injected\\"\\u003e";'
     );
-    expect(appTsx).toContain(`const preset = ${JSON.stringify(maliciousPreset)};`);
+    expect(appTsx).toContain('const preset = "framer";');
     expect(appTsx).toContain(`const buildId = ${JSON.stringify(build.id)};`);
     expect(appTsx).toContain('>{title}</h1>');
     expect(appTsx).toContain('>Preset: {preset} · Build {buildId}</p>');
+
+    // Direct serialization check for arbitrary preset strings containing JSX syntax
+    const directFiles = generateStitchZipFiles(
+      { id: projectId, name: maliciousName, presetId: 'framer', repoSlugs: ['shadcn/ui'] },
+      { id: build.id, preset: maliciousPreset, repos: ['shadcn/ui'] }
+    );
+    const directAppTsx = directFiles.find((f) => f.path === 'src/App.tsx')!.content;
+    expect(directAppTsx).not.toContain("Preset: framer {'JSX_MARKER'}");
+    expect(directAppTsx).toContain(`const preset = ${JSON.stringify(maliciousPreset)};`);
   });
 
   it('handles null, undefined, non-string metadata and preserves Unicode, quotes, and ampersands without double-escaping in JSX', () => {
@@ -1656,7 +1995,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
 
   it('defers disk writes on repeated rsk_* reads while keeping in-memory lastUsedAt current, and persists on flush()', async () => {
     const { db, filePath } = createFileBackedDb({ flushIntervalMs: 60_000 });
-    const initialLastUsedAt = db.data.apiKeys[0].lastUsedAt;
+    const initialLastUsedAt = db.listApiKeys()[0].lastUsedAt;
     const saveSpy = vi.spyOn(db, 'save');
     const renameSpy = vi.spyOn(fs.promises, 'rename');
 
@@ -1672,11 +2011,11 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(db.dirty).toBe(true);
 
     // In-memory lastUsedAt is updated and visible via GET /api/v1/api-keys
-    const updatedLastUsedAt = db.data.apiKeys[0].lastUsedAt;
+    const updatedLastUsedAt = db.listApiKeys()[0].lastUsedAt;
     expect(updatedLastUsedAt).not.toBe(initialLastUsedAt);
     const keysRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/api-keys', headers }, db);
     expect(keysRes.status).toBe(200);
-    expect(JSON.parse(keysRes.body as string).data[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
+    expect(JSON.parse(keysRes.body as string).data[0].lastUsedAt).toBe(db.listApiKeys()[0].lastUsedAt);
     expect(saveSpy).not.toHaveBeenCalled();
 
     // Disk file still holds the initial timestamp until flushed
@@ -1684,7 +2023,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(beforeFlushDisk.apiKeys[0].lastUsedAt).toBe(initialLastUsedAt);
 
     // flush() persists the updated timestamp asynchronously and clears dirty state
-    const finalInMemoryLastUsedAt = db.data.apiKeys[0].lastUsedAt;
+    const finalInMemoryLastUsedAt = db.listApiKeys()[0].lastUsedAt;
     await db.flush();
     expect(renameSpy).toHaveBeenCalledTimes(1);
     expect(db.dirty).toBe(false);
@@ -1708,7 +2047,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(db.dirty).toBe(true);
     expect(db._flushTimer).not.toBeNull();
 
-    // Mutating request calls save() once via appendAudit(), clearing the deferred flush timer
+    // Mutating request calls save() via createProject() and appendAudit(), clearing the deferred flush timer
     const createRes = await dispatchApiRequest(
       {
         method: 'POST',
@@ -1719,14 +2058,14 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
       db
     );
     expect(createRes.status).toBe(201);
-    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(saveSpy).toHaveBeenCalled();
     expect(db._flushTimer).toBeNull();
 
     await db.flush();
     expect(db.dirty).toBe(false);
 
     const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
+    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.listApiKeys()[0].lastUsedAt);
     expect(persisted.projects.some((p: { name: string }) => p.name === 'Deferred Flush Project')).toBe(true);
   });
 
@@ -1753,7 +2092,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     expect(db._flushTimer).toBeNull();
 
     const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
+    expect(persisted.apiKeys[0].lastUsedAt).toBe(db.listApiKeys()[0].lastUsedAt);
   });
 
   it('ignores markDirty() for in-memory stores and safely falls back on invalid flushIntervalMs values', () => {
