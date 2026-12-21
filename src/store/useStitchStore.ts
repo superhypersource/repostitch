@@ -192,6 +192,7 @@ interface StitchState {
   surfaceMode: SurfaceMode;
   previewDevice: PreviewDevice;
   designPresetId: DesignPresetId;
+  workspaceRevision: number;
   htmlVersions: Record<SurfaceMode, StitchHtmlVersion[]>;
   activeHtmlVersionIndex: Record<SurfaceMode, number>;
   refinementHistory: Record<SurfaceMode, RefinementTurn[]>;
@@ -295,6 +296,7 @@ interface StitchState {
   appendLog: (type: ConsoleLogEntry['type'], message: string) => void;
   bootWebContainer: () => Promise<void>;
   ensureWorkspaceInitialized: () => Promise<void>;
+  ensureAllSurfacesSynthesized: () => Promise<void>;
   buildShareableUrl: () => string;
   restoreFromShareHashOrStorage: () => Promise<boolean>;
 }
@@ -365,6 +367,22 @@ function createEmptyBlueprint(projectTitle: string): ProductBlueprint {
   };
 }
 
+const ALL_SURFACES: readonly SurfaceMode[] = [
+  'landing',
+  'dashboard',
+  'mobile',
+  'onboarding',
+  'pricing',
+];
+
+const INITIAL_SURFACE_PROMPTS: Record<SurfaceMode, string> = {
+  landing: 'Initial synthesized landing page',
+  dashboard: 'Initial synthesized dashboard',
+  mobile: 'Initial synthesized mobile app',
+  onboarding: 'Initial synthesized onboarding & auth flow',
+  pricing: 'Initial synthesized pricing & workflow builder',
+};
+
 function createEmptyHtmlVersions(): Record<SurfaceMode, StitchHtmlVersion[]> {
   return {
     landing: [],
@@ -373,6 +391,10 @@ function createEmptyHtmlVersions(): Record<SurfaceMode, StitchHtmlVersion[]> {
     onboarding: [],
     pricing: [],
   };
+}
+
+function createInitialActiveHtmlVersionIndex(): Record<SurfaceMode, number> {
+  return { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 };
 }
 
 function buildImmediatePreviewHtml(
@@ -391,26 +413,25 @@ function buildImmediatePreviewHtml(
 function buildImmediateHtmlVersions(
   projectTitle: string,
   repos: RepoItem[],
-  presetId: DesignPresetId
+  presetId: DesignPresetId,
+  surfaceMode: SurfaceMode,
+  workspaceRevision: number
 ): Record<SurfaceMode, StitchHtmlVersion[]> {
   const ts = nowTime();
-  const makeEntry = (surface: SurfaceMode): StitchHtmlVersion[] => [
-    {
-      id: `v1-${surface}-${Date.now()}`,
-      versionLabel: 'v1',
-      html: buildImmediatePreviewHtml(projectTitle, repos, surface),
-      prompt: `Syncing ${surface} preview`,
-      presetId,
-      source: 'local',
-      timestamp: ts,
-    },
-  ];
   return {
-    landing: makeEntry('landing'),
-    dashboard: makeEntry('dashboard'),
-    mobile: makeEntry('mobile'),
-    onboarding: makeEntry('onboarding'),
-    pricing: makeEntry('pricing'),
+    ...createEmptyHtmlVersions(),
+    [surfaceMode]: [
+      {
+        id: `v1-${surfaceMode}-${Date.now()}`,
+        versionLabel: 'v1',
+        html: buildImmediatePreviewHtml(projectTitle, repos, surfaceMode),
+        prompt: `Syncing ${surfaceMode} preview`,
+        presetId,
+        workspaceRevision,
+        source: 'local',
+        timestamp: ts,
+      },
+    ],
   };
 }
 
@@ -418,61 +439,21 @@ function buildInitialHtmlVersions(
   blueprint: ProductBlueprint,
   repos: RepoItem[],
   presetId: DesignPresetId,
-  buildLocalStitchHtml: GenerativeUiEngineModule['buildLocalStitchHtml']
+  surfaceMode: SurfaceMode,
+  buildLocalStitchHtml: GenerativeUiEngineModule['buildLocalStitchHtml'],
+  workspaceRevision: number
 ): Record<SurfaceMode, StitchHtmlVersion[]> {
   const ts = nowTime();
   return {
-    landing: [
+    ...createEmptyHtmlVersions(),
+    [surfaceMode]: [
       {
-        id: `v1-landing-${Date.now()}`,
+        id: `v1-${surfaceMode}-${Date.now()}`,
         versionLabel: 'v1',
-        html: buildLocalStitchHtml({ blueprint, repos, surface: 'landing', presetId }),
-        prompt: 'Initial synthesized landing page',
+        html: buildLocalStitchHtml({ blueprint, repos, surface: surfaceMode, presetId }),
+        prompt: INITIAL_SURFACE_PROMPTS[surfaceMode],
         presetId,
-        source: 'local',
-        timestamp: ts,
-      },
-    ],
-    dashboard: [
-      {
-        id: `v1-dashboard-${Date.now()}`,
-        versionLabel: 'v1',
-        html: buildLocalStitchHtml({ blueprint, repos, surface: 'dashboard', presetId }),
-        prompt: 'Initial synthesized dashboard',
-        presetId,
-        source: 'local',
-        timestamp: ts,
-      },
-    ],
-    mobile: [
-      {
-        id: `v1-mobile-${Date.now()}`,
-        versionLabel: 'v1',
-        html: buildLocalStitchHtml({ blueprint, repos, surface: 'mobile', presetId }),
-        prompt: 'Initial synthesized mobile app',
-        presetId,
-        source: 'local',
-        timestamp: ts,
-      },
-    ],
-    onboarding: [
-      {
-        id: `v1-onboarding-${Date.now()}`,
-        versionLabel: 'v1',
-        html: buildLocalStitchHtml({ blueprint, repos, surface: 'onboarding', presetId }),
-        prompt: 'Initial synthesized onboarding & auth flow',
-        presetId,
-        source: 'local',
-        timestamp: ts,
-      },
-    ],
-    pricing: [
-      {
-        id: `v1-pricing-${Date.now()}`,
-        versionLabel: 'v1',
-        html: buildLocalStitchHtml({ blueprint, repos, surface: 'pricing', presetId }),
-        prompt: 'Initial synthesized pricing & workflow builder',
-        presetId,
+        workspaceRevision,
         source: 'local',
         timestamp: ts,
       },
@@ -531,6 +512,34 @@ let lastRestoredShareHash = '';
 let workspaceInitialized = false;
 let workspaceInitPromise: Promise<void> | null = null;
 let graphSyncSeq = 0;
+let workspaceRevisionSeq = 0;
+
+function nextWorkspaceRevision(): number {
+  workspaceRevisionSeq += 1;
+  return workspaceRevisionSeq;
+}
+
+function isSurfaceStaleOrMissing(
+  state: Pick<
+    StitchState,
+    'htmlVersions' | 'activeHtmlVersionIndex' | 'designPresetId' | 'workspaceRevision'
+  >,
+  surface: SurfaceMode
+): boolean {
+  const existing = state.htmlVersions[surface] ?? [];
+  if (existing.length === 0) return true;
+  const activeIdx = state.activeHtmlVersionIndex[surface] ?? 0;
+  const currentVer = existing[activeIdx];
+  if (!currentVer) return true;
+  if (currentVer.presetId !== state.designPresetId) return true;
+  if (
+    currentVer.workspaceRevision !== undefined &&
+    currentVer.workspaceRevision !== state.workspaceRevision
+  ) {
+    return true;
+  }
+  return false;
+}
 
 function getActiveWorkspaceRepos(state: StitchState): RepoItem[] {
   const connectedIds = new Set(state.connections.map((c) => c.source));
@@ -543,6 +552,7 @@ interface SynthesizedWorkspacePatchInput {
   repos: RepoItem[];
   externalContextUrls: ExternalContextUrl[];
   designPresetId: DesignPresetId;
+  surfaceMode: SurfaceMode;
   productBrief?: ProductScreenBrief;
   synth: ProductSynthesizerModule;
   ui: GenerativeUiEngineModule;
@@ -555,6 +565,7 @@ function buildSynthesizedWorkspacePatch({
   repos,
   externalContextUrls,
   designPresetId,
+  surfaceMode,
   productBrief,
   synth,
   ui,
@@ -581,15 +592,20 @@ function buildSynthesizedWorkspacePatch({
     combinedDossierSummary: buildCombinedArchitectureDossierSummary(repos, externalContextUrls),
   };
 
+  const revision = nextWorkspaceRevision();
+
   return {
     productBlueprint: nextBlueprint,
+    workspaceRevision: revision,
     htmlVersions: buildInitialHtmlVersions(
       nextBlueprint,
       repos,
       designPresetId,
-      ui.buildLocalStitchHtml
+      surfaceMode,
+      ui.buildLocalStitchHtml,
+      revision
     ),
-    activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+    activeHtmlVersionIndex: createInitialActiveHtmlVersionIndex(),
   };
 }
 
@@ -605,6 +621,7 @@ function buildGraphSyncedPatch(
       repos: activeRepos,
       externalContextUrls: state.externalContextUrls,
       designPresetId: state.designPresetId,
+      surfaceMode: state.surfaceMode,
       productBrief: state.productBrief,
       synth,
       ui,
@@ -632,9 +649,17 @@ function buildSyncOrDeferredGraphPatch(
     set(buildGraphSyncedPatch(latest, synth, ui));
   });
 
+  const revision = nextWorkspaceRevision();
   return {
-    htmlVersions: buildImmediateHtmlVersions(state.projectTitle, activeRepos, state.designPresetId),
-    activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+    workspaceRevision: revision,
+    htmlVersions: buildImmediateHtmlVersions(
+      state.projectTitle,
+      activeRepos,
+      state.designPresetId,
+      state.surfaceMode,
+      revision
+    ),
+    activeHtmlVersionIndex: createInitialActiveHtmlVersionIndex(),
     previewRefreshKey: state.previewRefreshKey + 1,
   };
 }
@@ -710,8 +735,9 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   surfaceMode: 'dashboard',
   previewDevice: 'desktop',
   designPresetId: 'auto',
+  workspaceRevision: 0,
   htmlVersions: createEmptyHtmlVersions(),
-  activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+  activeHtmlVersionIndex: createInitialActiveHtmlVersionIndex(),
   refinementHistory: createEmptyRefinementHistory(),
   lastRuntimeError: null,
   runtimeRepairAttempts: {},
@@ -826,6 +852,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                 repos: initialRepos,
                 externalContextUrls: webUrls,
                 designPresetId: chosenPreset,
+                surfaceMode: state.surfaceMode,
                 productBrief: nextBrief,
                 synth: productSynthesizerModule,
                 ui: generativeUiEngineModule,
@@ -833,11 +860,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                 includeRepoMetadata: false,
               });
             })()
-          : {
-              productBlueprint: createEmptyBlueprint(resolvedTitle),
-              htmlVersions: buildImmediateHtmlVersions(resolvedTitle, initialRepos, chosenPreset),
-              activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
-            };
+          : (() => {
+              const revision = nextWorkspaceRevision();
+              return {
+                productBlueprint: createEmptyBlueprint(resolvedTitle),
+                workspaceRevision: revision,
+                htmlVersions: buildImmediateHtmlVersions(
+                  resolvedTitle,
+                  initialRepos,
+                  chosenPreset,
+                  state.surfaceMode,
+                  revision
+                ),
+                activeHtmlVersionIndex: createInitialActiveHtmlVersionIndex(),
+              };
+            })();
 
       return {
         projectTitle: resolvedTitle,
@@ -879,12 +916,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         : loadWorkspaceEngines().then(([synth, ui]) => {
             if (launchSeq !== graphSyncSeq) return;
             workspaceInitialized = true;
-            set(
+            set((prev) =>
               buildSynthesizedWorkspacePatch({
                 projectTitle: resolvedTitleForInit,
                 repos: initialRepos,
                 externalContextUrls: webUrls,
                 designPresetId: chosenPresetForInit,
+                surfaceMode: prev.surfaceMode,
                 productBrief: nextBriefForInit ?? undefined,
                 synth,
                 ui,
@@ -1624,19 +1662,23 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       });
       workspaceInitialized = true;
       graphSyncSeq += 1;
+      const revision = nextWorkspaceRevision();
       set((prev) => ({
         productBlueprint: blueprint,
         swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
         isSynthesizing: false,
         refinementHistory: createEmptyRefinementHistory(),
         runtimeRepairAttempts: {},
+        workspaceRevision: revision,
         htmlVersions: buildInitialHtmlVersions(
           blueprint,
           targetRepos,
           prev.designPresetId,
-          buildLocalStitchHtml
+          prev.surfaceMode,
+          buildLocalStitchHtml,
+          revision
         ),
-        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+        activeHtmlVersionIndex: createInitialActiveHtmlVersionIndex(),
         previewRefreshKey: prev.previewRefreshKey + 1,
       }));
       if (blueprint.synthesisError) {
@@ -1713,6 +1755,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           html: result.html,
           prompt: `Generated ${targetSurface} (${prev.designPresetId})`,
           presetId: prev.designPresetId,
+          workspaceRevision: prev.workspaceRevision,
           source: result.source,
           modelId: result.modelId,
           fallbackReason: result.fallbackReason,
@@ -1849,6 +1892,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           html: result.html,
           prompt: trimmed,
           presetId: prev.designPresetId,
+          workspaceRevision: prev.workspaceRevision,
           source: result.source,
           modelId: result.modelId,
           fallbackReason: result.fallbackReason,
@@ -2033,6 +2077,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           html: result.html,
           prompt: `Auto-repair: ${error.message.slice(0, 80)}`,
           presetId: prev.designPresetId,
+          workspaceRevision: prev.workspaceRevision,
           source: result.source,
           modelId: result.modelId,
           fallbackReason: result.fallbackReason,
@@ -2073,6 +2118,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   setDesignPreset: async (presetId) => {
+    const wasInitialized = workspaceInitialized;
     set((prev) => ({
       designPresetId: presetId,
       productBrief: { ...prev.productBrief, designPresetId: presetId },
@@ -2080,18 +2126,32 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     await get().ensureWorkspaceInitialized();
     const { buildLocalStitchHtml } = await loadGenerativeUiEngine();
     const state = get();
-    set((prev) => ({
-      designPresetId: presetId,
-      productBrief: { ...prev.productBrief, designPresetId: presetId },
-      htmlVersions: buildInitialHtmlVersions(
-        state.productBlueprint,
-        state.workspaceRepos,
-        presetId,
-        buildLocalStitchHtml
-      ),
-      activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
-      previewRefreshKey: prev.previewRefreshKey + 1,
-    }));
+    const needsActiveRebuild =
+      wasInitialized || isSurfaceStaleOrMissing(state, state.surfaceMode);
+    if (needsActiveRebuild) {
+      const revision = nextWorkspaceRevision();
+      set((prev) => ({
+        designPresetId: presetId,
+        productBrief: { ...prev.productBrief, designPresetId: presetId },
+        workspaceRevision: revision,
+        htmlVersions: buildInitialHtmlVersions(
+          prev.productBlueprint,
+          getActiveWorkspaceRepos(prev),
+          presetId,
+          prev.surfaceMode,
+          buildLocalStitchHtml,
+          revision
+        ),
+        activeHtmlVersionIndex: createInitialActiveHtmlVersionIndex(),
+        previewRefreshKey: prev.previewRefreshKey + 1,
+      }));
+    } else {
+      set((prev) => ({
+        designPresetId: presetId,
+        productBrief: { ...prev.productBrief, designPresetId: presetId },
+        previewRefreshKey: prev.previewRefreshKey + 1,
+      }));
+    }
     persistWorkspaceState(get);
     const llmConfig: LlmConfig = {
       provider: state.llmProvider,
@@ -2454,14 +2514,13 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   setSurfaceMode: (surfaceMode) => {
     const state = get();
     const existing = state.htmlVersions[surfaceMode] ?? [];
-    const activeIdx = state.activeHtmlVersionIndex[surfaceMode] ?? 0;
-    const currentVer = existing[activeIdx];
 
-    if (existing.length === 0 || (currentVer && currentVer.presetId !== state.designPresetId)) {
+    if (isSurfaceStaleOrMissing(state, surfaceMode)) {
       if (generativeUiEngineModule) {
+        const activeRepos = getActiveWorkspaceRepos(state);
         const generated = generativeUiEngineModule.buildLocalStitchHtml({
           blueprint: state.productBlueprint,
-          repos: state.workspaceRepos,
+          repos: activeRepos,
           surface: surfaceMode,
           presetId: state.designPresetId,
         });
@@ -2477,6 +2536,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
                 html: generated,
                 prompt: `Rendered ${surfaceMode} (${prev.designPresetId})`,
                 presetId: prev.designPresetId,
+                workspaceRevision: prev.workspaceRevision,
                 source: 'local',
                 timestamp: nowTime(),
               },
@@ -2494,40 +2554,40 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           .then(async () => {
             const { buildLocalStitchHtml } = await loadGenerativeUiEngine();
             const latest = get();
-            const latestExisting = latest.htmlVersions[surfaceMode] ?? [];
-            const latestActiveIdx = latest.activeHtmlVersionIndex[surfaceMode] ?? 0;
-            const latestVer = latestExisting[latestActiveIdx];
-            if (
-              latestExisting.length === 0 ||
-              (latestVer && latestVer.presetId !== latest.designPresetId)
-            ) {
+            if (isSurfaceStaleOrMissing(latest, surfaceMode)) {
+              const activeRepos = getActiveWorkspaceRepos(latest);
               const generated = buildLocalStitchHtml({
                 blueprint: latest.productBlueprint,
-                repos: latest.workspaceRepos,
+                repos: activeRepos,
                 surface: surfaceMode,
                 presetId: latest.designPresetId,
               });
-              set((prev) => ({
-                htmlVersions: {
-                  ...prev.htmlVersions,
-                  [surfaceMode]: [
-                    ...latestExisting,
-                    {
-                      id: `v${latestExisting.length + 1}-${surfaceMode}-${Date.now()}`,
-                      versionLabel: `v${latestExisting.length + 1}`,
-                      html: generated,
-                      prompt: `Rendered ${surfaceMode} (${prev.designPresetId})`,
-                      presetId: prev.designPresetId,
-                      source: 'local',
-                      timestamp: nowTime(),
-                    },
-                  ],
-                },
-                activeHtmlVersionIndex: {
-                  ...prev.activeHtmlVersionIndex,
-                  [surfaceMode]: latestExisting.length,
-                },
-              }));
+              set((prev) => {
+                if (!isSurfaceStaleOrMissing(prev, surfaceMode)) return prev;
+                const prevExisting = prev.htmlVersions[surfaceMode] ?? [];
+                return {
+                  htmlVersions: {
+                    ...prev.htmlVersions,
+                    [surfaceMode]: [
+                      ...prevExisting,
+                      {
+                        id: `v${prevExisting.length + 1}-${surfaceMode}-${Date.now()}`,
+                        versionLabel: `v${prevExisting.length + 1}`,
+                        html: generated,
+                        prompt: `Rendered ${surfaceMode} (${prev.designPresetId})`,
+                        presetId: prev.designPresetId,
+                        workspaceRevision: prev.workspaceRevision,
+                        source: 'local',
+                        timestamp: nowTime(),
+                      },
+                    ],
+                  },
+                  activeHtmlVersionIndex: {
+                    ...prev.activeHtmlVersionIndex,
+                    [surfaceMode]: prevExisting.length,
+                  },
+                };
+              });
             }
           });
       }
@@ -2609,6 +2669,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
             repos: activeRepos,
             externalContextUrls: state.externalContextUrls,
             designPresetId: state.designPresetId,
+            surfaceMode: state.surfaceMode,
             productBrief: state.productBrief,
             synth,
             ui,
@@ -2620,6 +2681,65 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       });
 
     return workspaceInitPromise;
+  },
+
+  ensureAllSurfacesSynthesized: async () => {
+    await get().ensureWorkspaceInitialized();
+    const { buildLocalStitchHtml } = await loadGenerativeUiEngine();
+    const state = get();
+    const missingSurfaces = ALL_SURFACES.filter((surface) =>
+      isSurfaceStaleOrMissing(state, surface)
+    );
+    if (missingSurfaces.length === 0) return;
+
+    const activeRepos = getActiveWorkspaceRepos(state);
+    const ts = nowTime();
+    const synthesizedBySurface: Partial<Record<SurfaceMode, StitchHtmlVersion>> = {};
+
+    for (const surface of missingSurfaces) {
+      const existing = state.htmlVersions[surface] ?? [];
+      const nextNum = existing.length + 1;
+      synthesizedBySurface[surface] = {
+        id: `v${nextNum}-${surface}-${Date.now()}`,
+        versionLabel: `v${nextNum}`,
+        html: buildLocalStitchHtml({
+          blueprint: state.productBlueprint,
+          repos: activeRepos,
+          surface,
+          presetId: state.designPresetId,
+        }),
+        prompt:
+          existing.length === 0
+            ? INITIAL_SURFACE_PROMPTS[surface]
+            : `Rendered ${surface} (${state.designPresetId})`,
+        presetId: state.designPresetId,
+        workspaceRevision: state.workspaceRevision,
+        source: 'local',
+        timestamp: ts,
+      };
+    }
+
+    set((prev) => {
+      const nextHtmlVersions = { ...prev.htmlVersions };
+      const nextActiveIndex = { ...prev.activeHtmlVersionIndex };
+      let changed = false;
+
+      for (const surface of missingSurfaces) {
+        const entry = synthesizedBySurface[surface];
+        if (!entry || !isSurfaceStaleOrMissing(prev, surface)) continue;
+        const prevList = prev.htmlVersions[surface] ?? [];
+        const updatedList = [...prevList, entry];
+        nextHtmlVersions[surface] = updatedList;
+        nextActiveIndex[surface] = updatedList.length - 1;
+        changed = true;
+      }
+
+      if (!changed) return prev;
+      return {
+        htmlVersions: nextHtmlVersions,
+        activeHtmlVersionIndex: nextActiveIndex,
+      };
+    });
   },
 
   buildShareableUrl: () => {
