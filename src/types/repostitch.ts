@@ -122,6 +122,14 @@ export interface RepoRoleMapping {
 
 export type SwarmStage = 'scout' | 'architect' | 'inventor' | 'retaker';
 
+export type SwarmStepStatus = 'running' | 'done' | 'retake' | 'failed' | 'cancelled';
+
+export interface LlmTokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
 export type ConvergenceReason =
   | 'passed'
   | 'converged'
@@ -168,16 +176,23 @@ export interface SwarmStepEntry {
   id: string;
   stage: SwarmStage;
   agentName: string;
-  status: 'running' | 'done' | 'retake';
+  status: SwarmStepStatus;
   summary: string;
   timestamp: string;
+  durationMs?: number;
+  tokenUsage?: LlmTokenUsage;
+  provider?: 'gemini' | 'openrouter' | 'local';
+  model?: string;
   iteration?: number;
   maxIterations?: number;
+  rubricScore?: number;
   defectScore?: number;
   blockingDefects?: number;
   findings?: string[];
   stopReason?: ConvergenceReason;
   surface?: SurfaceMode;
+  streamPreview?: string;
+  errorMessage?: string;
 }
 
 export interface DesignContract {
@@ -278,6 +293,8 @@ export interface ProductBlueprint {
   retakeCount?: number;
   retakeImprovements?: string[];
   swarmLog?: SwarmStepEntry[];
+  durationMs?: number;
+  tokenUsage?: LlmTokenUsage;
   stopReason?: ConvergenceReason;
   iterationsRun?: number;
   defectScore?: number;

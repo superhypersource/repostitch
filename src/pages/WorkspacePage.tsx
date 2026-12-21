@@ -17,6 +17,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
+function formatCompactTokens(count: number): string {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k`;
+  return String(count);
+}
+
 export function WorkspacePage() {
   const [searchParams] = useSearchParams();
   const isEmbed = searchParams.get('embed') === '1';
@@ -44,6 +50,11 @@ export function WorkspacePage() {
     llmProvider,
     isSynthesizing,
     isGeneratingDesign,
+    sessionTokenUsage,
+    tokenBudgetLimit,
+    isTraceOpen,
+    toggleTrace,
+    cancelActiveRun,
     autoStitch,
     openExportModal,
     openGitHubModal,
@@ -70,6 +81,11 @@ export function WorkspacePage() {
       llmProvider: s.llmProvider,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
+      sessionTokenUsage: s.sessionTokenUsage,
+      tokenBudgetLimit: s.tokenBudgetLimit,
+      isTraceOpen: s.isTraceOpen,
+      toggleTrace: s.toggleTrace,
+      cancelActiveRun: s.cancelActiveRun,
       autoStitch: s.autoStitch,
       openExportModal: s.openExportModal,
       openGitHubModal: s.openGitHubModal,
@@ -84,6 +100,12 @@ export function WorkspacePage() {
 
   const hasActiveAiKey =
     llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
+  const isAiRunning = isSynthesizing || isGeneratingDesign;
+  const isOverTokenBudget = sessionTokenUsage.totalTokens > tokenBudgetLimit;
+  const budgetPercent = Math.min(
+    100,
+    Math.round((sessionTokenUsage.totalTokens / Math.max(1, tokenBudgetLimit)) * 100)
+  );
 
   useEffect(() => {
     void hydrateGitHubSession();
@@ -288,7 +310,52 @@ export function WorkspacePage() {
 
             <button
               type="button"
-              disabled={isSynthesizing || isGeneratingDesign}
+              onClick={toggleTrace}
+              aria-pressed={isTraceOpen}
+              title={
+                isOverTokenBudget
+                  ? `Soft token budget exceeded (${sessionTokenUsage.totalTokens.toLocaleString()} / ${tokenBudgetLimit.toLocaleString()} tokens). Manual runs remain allowed.`
+                  : `Session tokens: ${sessionTokenUsage.promptTokens.toLocaleString()} prompt + ${sessionTokenUsage.completionTokens.toLocaleString()} completion / ${tokenBudgetLimit.toLocaleString()} budget`
+              }
+              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono text-[11px] transition-colors shrink-0 ${
+                isOverTokenBudget
+                  ? 'bg-warning/15 border-warning/60 text-warning hover:bg-warning/20'
+                  : isTraceOpen
+                    ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
+                    : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isAiRunning
+                    ? 'bg-warning animate-pulse'
+                    : isOverTokenBudget
+                      ? 'bg-warning'
+                      : 'bg-secondary'
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {formatCompactTokens(sessionTokenUsage.totalTokens)} / {formatCompactTokens(tokenBudgetLimit)} tok
+              </span>
+              {isOverTokenBudget && (
+                <span className="px-1 py-0.2 rounded bg-warning/20 text-[9px] uppercase tracking-wide">
+                  Over budget
+                </span>
+              )}
+              <span className="hidden xl:inline-block w-10 h-1.5 rounded-full bg-surface-muted overflow-hidden" aria-hidden="true">
+                <span
+                  className={`block h-full rounded-full transition-all ${
+                    isOverTokenBudget ? 'bg-warning' : 'bg-secondary'
+                  }`}
+                  style={{ width: `${budgetPercent}%` }}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isAiRunning}
               onClick={() => void autoStitch()}
               className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
             >
@@ -296,7 +363,7 @@ export function WorkspacePage() {
                 auto_awesome
               </span>
               <span>
-                {isSynthesizing || isGeneratingDesign ? (
+                {isAiRunning ? (
                   'Designing...'
                 ) : (
                   <>
@@ -305,6 +372,21 @@ export function WorkspacePage() {
                 )}
               </span>
             </button>
+
+            {isAiRunning && (
+              <button
+                type="button"
+                onClick={cancelActiveRun}
+                aria-label="Stop active AI run"
+                title="Cancel in-flight AI request and keep previous valid state"
+                className="inline-flex items-center justify-center gap-1 min-h-[36px] lg:min-h-0 px-2.5 py-1.5 rounded bg-error/15 border border-error/60 text-error font-label text-[12px] lg:text-label-md whitespace-nowrap hover:bg-error/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  stop_circle
+                </span>
+                <span>Stop</span>
+              </button>
+            )}
 
             {user && (
               <button
