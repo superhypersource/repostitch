@@ -1,19 +1,21 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { PageHero } from '../components/marketing/Marketing';
 import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
-import { submitContactToBackend } from '../services/apiClient';
+import { submitContactToBackend, type ContactSubmissionErrorKind } from '../services/apiClient';
+import {
+  buildContactMailtoUrl,
+  DIRECT_CHANNELS,
+  formatContactPlainText,
+  getIntentLabel,
+} from './contactFallback';
 
-const INTENT_LABELS: Record<string, string> = {
-  enterprise: 'Enterprise sales',
-  careers: 'Careers',
-  support: 'Product support',
-  security: 'Security report',
-  press: 'Press & partnerships',
-  default: 'General enquiry',
-};
+interface SubmissionErrorState {
+  kind: ContactSubmissionErrorKind;
+  message: string;
+}
 
 export function ContactPage() {
   const [params] = useSearchParams();
@@ -24,24 +26,51 @@ export function ContactPage() {
   const [company, setCompany] = useState('');
   const [teamSize, setTeamSize] = useState('1-10');
   const [message, setMessage] = useState(role ? `I'd like to apply for the ${role} role.` : '');
-  const [error, setError] = useState<string | null>(null);
+  const [submissionError, setSubmissionError] = useState<SubmissionErrorState | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const draft = {
+    name,
+    email,
+    company,
+    teamSize,
+    intent,
+    message,
+  };
+
+  const mailtoUrl = buildContactMailtoUrl(draft);
+
+  const performSubmit = async () => {
     if (!name.trim() || !email.trim() || !message.trim()) {
-      setError('Please fill in your name, email and a short message.');
+      setSubmissionError({
+        kind: 'validation',
+        message: 'Please fill in your name, email and a short message.',
+      });
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Enter a valid email address.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setSubmissionError({
+        kind: 'validation',
+        message: 'Enter a valid email address.',
+      });
       return;
     }
-    setError(null);
+    setSubmissionError(null);
+    setCopied(false);
     setSubmitting(true);
     try {
-      const remote = await submitContactToBackend({
+      const result = await submitContactToBackend({
         name: name.trim(),
         email: email.trim(),
         company: company.trim(),
@@ -49,11 +78,70 @@ export function ContactPage() {
         intent,
         message: message.trim(),
       });
-      setSent(remote?.reference ?? `RS-${Date.now().toString(36).toUpperCase().slice(-6)}`);
+      if (result.ok && result.reference.trim()) {
+        setSent(result.reference);
+      } else if (!result.ok) {
+        setSubmissionError({
+          kind: result.kind,
+          message: result.message,
+        });
+      } else {
+        setSubmissionError({
+          kind: 'backend_unavailable',
+          message: 'The contact service did not confirm delivery. Your message is still here.',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
   };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    await performSubmit();
+  };
+
+  const handleCopyMessage = async () => {
+    const fullText = formatContactPlainText(draft);
+    let didCopy = false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fullText);
+        didCopy = true;
+      }
+    } catch {
+      didCopy = false;
+    }
+
+    if (!didCopy && typeof document !== 'undefined') {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = fullText;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        didCopy = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        didCopy = false;
+      }
+    }
+
+    if (didCopy) {
+      setCopied(true);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopied(false);
+      }, 2500);
+    }
+  };
+
+  const showRecoveryActions =
+    submissionError !== null && submissionError.kind !== 'validation';
 
   return (
     <MarketingLayout>
@@ -65,7 +153,7 @@ export function ContactPage() {
             ? 'A 30-minute call covers SSO, SCIM, data flow and a self-hosted proof of concept.'
             : 'We answer every message. For security reports, use the dedicated process on the security page.'
         }
-        actions={<Badge variant="soft" tone="secondary">{INTENT_LABELS[intent] ?? INTENT_LABELS.default}</Badge>}
+        actions={<Badge variant="soft" tone="secondary">{getIntentLabel(intent)}</Badge>}
       />
 
       <Container className="pb-16">
@@ -82,7 +170,16 @@ export function ContactPage() {
                   business day.
                 </Body>
                 <Mono className="text-[11px]">Reference: {sent}</Mono>
-                <Button variant="outline" size="sm" onClick={() => { setSent(null); setMessage(''); }}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSent(null);
+                    setMessage('');
+                    setSubmissionError(null);
+                    setCopied(false);
+                  }}
+                >
                   Send another
                 </Button>
               </div>
@@ -115,7 +212,57 @@ export function ContactPage() {
                     className="rounded bg-background/70 border border-outline text-body-md text-on-surface px-3 py-2 focus:outline-none focus:border-outline-strong focus:ring-2 focus:ring-primary/30 placeholder-on-surface-muted resize-y"
                   />
                 </label>
-                {error && <p className="font-label text-label-md text-error">{error}</p>}
+                {submissionError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-error/35 bg-error/10 p-4"
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="shrink-0 mt-0.5 text-error" aria-hidden="true">
+                        <Icon name="alert" className="w-5 h-5" />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-label text-label-lg text-on-surface">
+                          {showRecoveryActions
+                            ? 'We could not deliver your message'
+                            : 'Please check your details'}
+                        </p>
+                        <p className="mt-1 text-label-md text-on-surface-muted leading-relaxed">
+                          {submissionError.message}
+                        </p>
+                        {showRecoveryActions && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void performSubmit();
+                              }}
+                              disabled={submitting}
+                              className="px-3 py-1.5 rounded border border-error/40 bg-error/15 hover:bg-error/25 text-label-md font-label text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {submitting ? 'Retrying…' : 'Try again'}
+                            </button>
+                            <a
+                              href={mailtoUrl}
+                              className="px-3 py-1.5 rounded bg-secondary/10 border border-secondary/35 hover:bg-secondary/20 text-label-md font-label text-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                            >
+                              Send via email
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleCopyMessage();
+                              }}
+                              className="px-2.5 py-1.5 rounded hover:bg-surface-elevated text-label-md font-label text-on-surface-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline-strong focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                            >
+                              {copied ? 'Copied' : 'Copy message'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="submit" variant="primary" size="md" disabled={submitting} startIcon={<Icon name="mail" className="w-4 h-4" />}>
                     {submitting ? 'Sending…' : 'Send message'}
@@ -129,22 +276,34 @@ export function ContactPage() {
           <div className="flex flex-col gap-gutter-md">
             <Card variant="minimal" padding="lg" className="flex flex-col gap-3">
               <Title className="text-title-md text-on-surface">Direct channels</Title>
-              {[
-                { icon: 'mail', label: 'hello@repostitch.dev', hint: 'General & sales' },
-                { icon: 'shield', label: 'security@repostitch.dev', hint: 'Vulnerability reports' },
-                { icon: 'briefcase', label: 'careers@repostitch.dev', hint: 'Hiring' },
-                { icon: 'terminal', label: 'github.com/superhypersource/repostitch', hint: 'Issues & PRs' },
-              ].map((c) => (
-                <div key={c.label} className="flex items-start gap-2.5">
-                  <span className="w-8 h-8 rounded bg-surface border border-outline text-on-surface-muted flex items-center justify-center shrink-0">
-                    <Icon name={c.icon} className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-label text-label-md text-on-surface truncate">{c.label}</div>
-                    <Mono className="text-[11px]">{c.hint}</Mono>
-                  </div>
-                </div>
-              ))}
+              <ul className="flex flex-col gap-3.5">
+                {DIRECT_CHANNELS.map((c) => (
+                  <li key={c.label}>
+                    <a
+                      href={c.href}
+                      target={c.external ? '_blank' : undefined}
+                      rel={c.external ? 'noopener noreferrer' : undefined}
+                      className="group flex items-start gap-3 rounded-md px-1.5 py-1 transition-colors hover:bg-surface-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                    >
+                      <span className="w-9 h-9 rounded bg-surface border border-outline text-on-surface-muted group-hover:text-secondary group-hover:border-secondary/40 flex items-center justify-center shrink-0 transition-colors">
+                        <Icon name={c.icon} className="w-4 h-4" />
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <span className="font-label text-label-md text-secondary group-hover:underline min-w-0 [overflow-wrap:anywhere] leading-snug">
+                            {c.label}
+                          </span>
+                          <Icon
+                            name="arrowUpRight"
+                            className="w-3.5 h-3.5 shrink-0 mt-0.5 text-secondary/70 group-hover:text-secondary group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform"
+                          />
+                        </div>
+                        <Mono className="text-[11px]">{c.hint}</Mono>
+                      </div>
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </Card>
 
             <Card variant="minimal" padding="lg" className="flex flex-col gap-2">
