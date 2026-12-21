@@ -80,7 +80,7 @@ export function DesignSystemPage() {
     <div className="min-h-screen bg-background text-on-background dot-grid-bg">
       <SkipLink />
       {/* Nav */}
-      <header className="sticky top-0 z-30 border-b border-outline bg-background/80 backdrop-blur-md">
+      <header className="sticky top-0 z-sticky border-b border-outline bg-background/80 backdrop-blur-md">
         <Container className="h-16 flex items-center justify-between gap-gutter-md">
           <Link to="/" className="inline-flex items-center gap-2.5" aria-label="Back to RepoStitch home">
             <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center">
@@ -381,7 +381,7 @@ export function DesignSystemPage() {
                   {Object.entries(zIndex).map(([name, token]) => (
                     <div key={name} className="flex items-center justify-between gap-2">
                       <Mono className="text-mono-sm text-on-surface">{name}</Mono>
-                      <Mono className="text-[11px]">z-{token.value} · {token.description}</Mono>
+                      <Mono className="text-[11px]">z-{name} ({token.value}) · {token.description}</Mono>
                     </div>
                   ))}
                 </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Portal } from '../../design-system';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
@@ -66,12 +67,13 @@ export function ConnectGitHubModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeGitHubModal();
-      }}
-    >
+    <Portal>
+      <div
+        className="fixed inset-0 z-modal bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeGitHubModal();
+        }}
+      >
       <section
         role="dialog"
         aria-modal="true"
@@ -211,6 +213,7 @@ export function ConnectGitHubModal() {
           </div>
         </form>
       </section>
-    </div>
+      </div>
+    </Portal>
   );
 }

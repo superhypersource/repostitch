@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -13,6 +13,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Popover } from '../../design-system';
 import { RepoNode, type RepoFlowNode } from './RepoNode';
 import { MasterNode, type MasterFlowNode } from './MasterNode';
 import { GlowingEdge, type GlowingFlowEdge } from './GlowingEdge';
@@ -71,6 +72,7 @@ export function StitchCanvasInner() {
   const [zoomPercent, setZoomPercent] = useState(100);
   const [showAddPopover, setShowAddPopover] = useState(false);
   const [repoInput, setRepoInput] = useState('');
+  const addRepoButtonRef = useRef<HTMLButtonElement>(null);
 
   const nodes: StitchFlowNode[] = useMemo(() => {
     const repoNodes: RepoFlowNode[] = workspaceRepos.map((repo, idx) => ({
@@ -242,50 +244,57 @@ export function StitchCanvasInner() {
         </div>
       </div>
 
-      {/* Inline Add Repo Popover */}
-      {showAddPopover && (
-        <div className="absolute bottom-16 right-4 z-30 w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="font-label text-label-md text-on-surface">Link GitHub Repository</span>
-            <button
-              type="button"
-              aria-label="Close add repo popover"
-              onClick={() => setShowAddPopover(false)}
-              className="text-on-surface-muted hover:text-on-surface"
-            >
-              <span className="material-symbols-outlined text-[16px]">close</span>
-            </button>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              autoFocus
-              value={repoInput}
-              onChange={(e) => setRepoInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleAddRepoSubmit();
-                if (e.key === 'Escape') setShowAddPopover(false);
-              }}
-              placeholder="owner/repo or github.com/..."
-              className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleAddRepoSubmit}
-              className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change"
-            >
-              Add
-            </button>
-          </div>
+      {/* Portal-backed Add Repo Popover */}
+      <Popover
+        open={showAddPopover}
+        onClose={() => setShowAddPopover(false)}
+        anchorRef={addRepoButtonRef}
+        placement="top-end"
+        offset={12}
+        role="dialog"
+        ariaLabel="Link GitHub Repository"
+        className="w-80 p-3 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_16px_40px_rgba(0,0,0,0.65)] flex flex-col gap-2"
+      >
+        <div className="flex items-center justify-between">
+          <span className="font-label text-label-md text-on-surface">Link GitHub Repository</span>
+          <button
+            type="button"
+            aria-label="Close add repo popover"
+            onClick={() => setShowAddPopover(false)}
+            className="text-on-surface-muted hover:text-on-surface"
+          >
+            <span className="material-symbols-outlined text-[16px]">close</span>
+          </button>
         </div>
-      )}
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            autoFocus
+            value={repoInput}
+            onChange={(e) => setRepoInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleAddRepoSubmit();
+              if (e.key === 'Escape') setShowAddPopover(false);
+            }}
+            placeholder="owner/repo or github.com/..."
+            className="flex-1 min-w-0 px-2.5 py-1.5 rounded bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleAddRepoSubmit}
+            className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors duration-state-change ease-state-change"
+          >
+            Add
+          </button>
+        </div>
+      </Popover>
 
       {/* Dismissible Undo Toast */}
       {canvasUndoToast && (
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-16 left-4 z-30 inline-flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
+          className="absolute bottom-16 left-4 z-toast inline-flex items-center gap-2.5 px-3 py-2 rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_12px_32px_rgba(0,0,0,0.65)]"
         >
           <span className="font-mono text-mono-sm text-on-surface">{canvasUndoToast.message}</span>
           <button
@@ -373,7 +382,9 @@ export function StitchCanvasInner() {
 
         <div className="inline-flex items-center gap-1.5 p-1.5 rounded-md bg-surface/95 border border-outline-strong shadow-[0_8px_24px_rgba(0,0,0,0.5)] pointer-events-auto">
           <button
+            ref={addRepoButtonRef}
             type="button"
+            aria-expanded={showAddPopover}
             onClick={() => setShowAddPopover((v) => !v)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-outline-strong transition-colors duration-state-change ease-state-change"
           >

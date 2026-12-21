@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../../lib/cn';
+import { Portal } from './Popover';
 
 export interface DialogProps {
   /** Whether the dialog is open */
@@ -145,10 +146,11 @@ export function Dialog({
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
-      role="presentation"
-    >
+    <Portal>
+      <div
+        className="fixed inset-0 z-modal flex items-center justify-center p-4 sm:p-6"
+        role="presentation"
+      >
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-background/80 backdrop-blur-sm animate-[fadeIn_150ms_ease-out]"
@@ -207,6 +209,7 @@ export function Dialog({
         )}
       </div>
     </div>
+    </Portal>
   );
 }
 

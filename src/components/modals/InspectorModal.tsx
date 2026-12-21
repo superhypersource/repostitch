@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { InteractiveCard, cardFocusRingStyles } from '../../design-system';
+import { InteractiveCard, Portal, cardFocusRingStyles } from '../../design-system';
 import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
@@ -140,12 +140,13 @@ export function InspectorModal() {
   const possibilities = analyzeStitchPossibilities([repo]);
 
   return (
-    <div
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeInspector();
-      }}
-    >
+    <Portal>
+      <div
+        className="fixed inset-0 z-modal bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeInspector();
+        }}
+      >
       <section
         role="dialog"
         aria-modal="true"
@@ -643,6 +644,7 @@ export function InspectorModal() {
           </div>
         </footer>
       </section>
-    </div>
+      </div>
+    </Portal>
   );
 }

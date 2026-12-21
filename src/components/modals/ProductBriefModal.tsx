@@ -1,4 +1,5 @@
 import { useEffect, type FormEvent } from 'react';
+import { Portal } from '../../design-system';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -143,12 +144,13 @@ export function ProductBriefModal() {
       : Boolean(geminiApiKey?.trim());
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeBriefModal();
-      }}
-    >
+    <Portal>
+      <div
+        className="fixed inset-0 z-modal bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) closeBriefModal();
+        }}
+      >
       <section
         role="dialog"
         aria-modal="true"
@@ -435,6 +437,7 @@ export function ProductBriefModal() {
           </footer>
         </form>
       </section>
-    </div>
+      </div>
+    </Portal>
   );
 }
