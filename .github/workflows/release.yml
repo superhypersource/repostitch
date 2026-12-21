@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: superhypersource/.github/.github/workflows/reusable-release-v1.yml@main
+    with:
+      node-version: '22'
+      install-command: 'npm ci'
+      cache-npm: true
+      test-command: 'npm run typecheck && npm run test'
+      build-command: 'npm run build'
+      package-tarball: true
+      tarball-smoke-command: |
+        ./node_modules/.bin/repostitch --help > /dev/null
+        test -x ./node_modules/.bin/repostitch-mcp
+        printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"smoke","version":"0.0.1"}}}\n' | ./node_modules/.bin/repostitch-mcp | grep -q '"repostitch-mcp"'
+      generate-provenance: true
