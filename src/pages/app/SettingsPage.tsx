@@ -364,6 +364,8 @@ function BillingTab() {
   const members = useOrgStore((s) => s.members);
   const projects = useOrgStore((s) => s.projects);
   const aiCreditsUsed = useOrgStore((s) => s.aiCreditsUsed);
+  const aiTokensUsed = useOrgStore((s) => s.aiTokensUsed);
+  const syncAiUsageMonth = useOrgStore((s) => s.syncAiUsageMonth);
   const invoices = useOrgStore((s) => s.invoices);
   const setPlan = useOrgStore((s) => s.setPlan);
   const setBillingCycle = useOrgStore((s) => s.setBillingCycle);
@@ -373,10 +375,11 @@ function BillingTab() {
   const timersRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
+    syncAiUsageMonth();
     return () => {
       Object.values(timersRef.current).forEach((timerId) => window.clearTimeout(timerId));
     };
-  }, []);
+  }, [syncAiUsageMonth]);
 
   const seatLimit = getLimit(org.plan, 'seats');
   const projectLimit = getLimit(org.plan, 'projects');
@@ -444,6 +447,11 @@ function BillingTab() {
               <div className="font-display text-title-md text-on-background mt-1 tabular-nums">
                 {u.used}/{isUnlimited(u.limit) ? '∞' : u.limit}
               </div>
+              {u.label === 'AI credits' && aiTokensUsed.totalTokens > 0 && (
+                <Mono className="text-[10px] text-on-surface-muted mt-0.5 tabular-nums">
+                  {aiTokensUsed.totalTokens.toLocaleString()} tokens this month
+                </Mono>
+              )}
             </div>
           ))}
         </div>

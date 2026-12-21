@@ -20,6 +20,7 @@ import {
   setStoredGeminiKey,
   type LlmConfig,
   type LlmMessage,
+  type LlmTokenUsage,
 } from './llmProvider';
 import {
   DEFAULT_LOOP_TIMEOUT_MS,
@@ -669,6 +670,21 @@ function applyDeterministicBlueprintPatch(
   };
 }
 
+export const BLUEPRINT_MAX_TOKENS = 4_096;
+
+function accumulateTokenUsage(
+  current: LlmTokenUsage | undefined,
+  next: LlmTokenUsage | undefined
+): LlmTokenUsage | undefined {
+  if (!next) return current;
+  if (!current) return { ...next };
+  return {
+    promptTokens: current.promptTokens + next.promptTokens,
+    completionTokens: current.completionTokens + next.completionTokens,
+    totalTokens: current.totalTokens + next.totalTokens,
+  };
+}
+
 export async function synthesizeProductBlueprint(params: {
   projectTitle: string;
   repos: RepoItem[];
@@ -682,6 +698,7 @@ export async function synthesizeProductBlueprint(params: {
   signal?: AbortSignal;
   maxIterations?: number;
   timeoutMs?: number;
+  maxTokens?: number;
 }): Promise<ProductBlueprint> {
   const {
     projectTitle,
@@ -696,6 +713,7 @@ export async function synthesizeProductBlueprint(params: {
     signal,
     maxIterations = DEFAULT_MAX_ITERATIONS,
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
+    maxTokens,
   } = params;
 
   const resolvedConfig: LlmConfig = llmConfig ?? {
@@ -786,6 +804,7 @@ export async function synthesizeProductBlueprint(params: {
     liveProjectArchitecture: localLiveArch,
   };
   let synthesisError: string | undefined;
+  let accumulatedUsage: LlmTokenUsage | undefined;
   const initialMessages: LlmMessage[] = [];
   const hasLlm = hasActiveLlmKey(resolvedConfig);
 
@@ -870,7 +889,9 @@ Return ONLY valid JSON matching this exact schema:
         temperature: 0.7,
         signal,
         timeoutMs: Math.min(timeoutMs, 45_000),
+        maxTokens: maxTokens ?? BLUEPRINT_MAX_TOKENS,
       });
+      accumulatedUsage = accumulateTokenUsage(accumulatedUsage, completion.usage);
 
       const parsed = parseBlueprintJsonResponse(
         completion.text,
@@ -885,6 +906,9 @@ Return ONLY valid JSON matching this exact schema:
       draftBlueprint = parsed;
       initialMessages.push({ role: 'assistant', content: completion.text });
     } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
       synthesisError = err instanceof Error ? err.message : 'LLM synthesis request failed';
     }
   }
@@ -931,7 +955,9 @@ Return ONLY valid JSON matching this exact schema:
               temperature: 0.45,
               signal: iterSignal,
               timeoutMs: Math.min(remainingTimeoutMs, 35_000),
+              maxTokens: maxTokens ?? BLUEPRINT_MAX_TOKENS,
             });
+            accumulatedUsage = accumulateTokenUsage(accumulatedUsage, completion.usage);
             const repaired = parseBlueprintJsonResponse(
               completion.text,
               fallbackSnapshot,
@@ -966,5 +992,6 @@ Return ONLY valid JSON matching this exact schema:
     stopReason: loopResult.stopReason,
     iterationsRun: loopResult.iterationsRun,
     defectScore: loopResult.report.score,
+    ...(accumulatedUsage ? { tokenUsage: accumulatedUsage } : {}),
   };
 }

@@ -271,4 +271,66 @@ describe('billing usage and plan-aware invoices', () => {
     expect(migrated.org.billingCycle).toBe('monthly');
     expect(migrated.invoices).toEqual(buildInvoicesForPlan('pro', 'monthly'));
   });
+
+  it('tracks live monthly AI generations, token totals, and rolls over on new calendar months', async () => {
+    const dec = new Date('2026-12-10T12:00:00Z');
+    const jan = new Date('2027-01-01T00:05:00Z');
+
+    useOrgStore.setState({
+      aiUsageMonth: '2026-12',
+      aiCreditsUsed: 2,
+      aiTokensUsed: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+    });
+
+    useOrgStore.getState().recordAiGeneration(
+      { promptTokens: 200, completionTokens: 80, totalTokens: 280 },
+      dec
+    );
+    expect(useOrgStore.getState().aiCreditsUsed).toBe(3);
+    expect(useOrgStore.getState().aiTokensUsed).toEqual({
+      promptTokens: 300,
+      completionTokens: 130,
+      totalTokens: 430,
+    });
+
+    // Crossing into a new calendar month resets counters automatically
+    expect(useOrgStore.getState().getMonthlyAiUsage(jan)).toEqual({
+      month: '2027-01',
+      generations: 0,
+      tokens: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+    });
+
+    useOrgStore.getState().recordAiGeneration(
+      { promptTokens: 40, completionTokens: 20, totalTokens: 60 },
+      jan
+    );
+    expect(useOrgStore.getState().aiUsageMonth).toBe('2027-01');
+    expect(useOrgStore.getState().aiCreditsUsed).toBe(1);
+    expect(useOrgStore.getState().aiTokensUsed).toEqual({
+      promptTokens: 40,
+      completionTokens: 20,
+      totalTokens: 60,
+    });
+
+    // Rehydrating stale month from persisted storage rolls over to current month with 0 count
+    localStorageStub.setItem(
+      'repostitch.org.v1',
+      JSON.stringify({
+        state: {
+          org: baseline.org,
+          aiCreditsUsed: 42,
+          aiUsageMonth: '2020-01',
+          aiTokensUsed: { promptTokens: 500, completionTokens: 500, totalTokens: 1000 },
+        },
+        version: 0,
+      })
+    );
+    await useOrgStore.persist.rehydrate();
+    expect(useOrgStore.getState().aiCreditsUsed).toBe(0);
+    expect(useOrgStore.getState().aiTokensUsed).toEqual({
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+    });
+  });
 });

@@ -41,7 +41,18 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, aiCreditsUsed, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
+  const {
+    org,
+    projects,
+    members,
+    audit,
+    aiCreditsUsed,
+    aiTokensUsed,
+    syncAiUsageMonth,
+    addProject,
+    deleteProject,
+    hydrateProjectsFromServer,
+  } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -52,13 +63,14 @@ export function DashboardPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
+    syncAiUsageMonth();
     void checkBackendHealth().then((health) => {
       setApiConnected(Boolean(health));
       if (health) {
         void hydrateProjectsFromServer();
       }
     });
-  }, [hydrateProjectsFromServer]);
+  }, [hydrateProjectsFromServer, syncAiUsageMonth]);
 
   const plan = PLANS[org.plan];
   const projectLimit = getLimit(org.plan, 'projects');
@@ -131,7 +143,11 @@ export function DashboardPage() {
         <StatCard
           label="AI credits"
           value={isUnlimited(aiLimit) ? '∞' : `${aiUsed}/${aiLimit}`}
-          hint="This billing period"
+          hint={
+            aiTokensUsed.totalTokens > 0
+              ? `This billing period · ${aiTokensUsed.totalTokens.toLocaleString()} tokens`
+              : 'This billing period'
+          }
           tone="warning"
         />
       </div>
