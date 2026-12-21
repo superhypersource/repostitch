@@ -61,12 +61,12 @@ export function OpenSourcePage() {
             <Card key={r.name} variant="minimal" padding="lg" className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[12px] text-secondary truncate">{r.name}</span>
-                <span className="inline-flex items-center gap-1 font-mono text-[11px] text-on-surface-muted shrink-0">
+                <span className="inline-flex items-center gap-1 font-mono text-mono-sm text-on-surface-muted shrink-0">
                   <Icon name="star" className="w-3.5 h-3.5" /> {r.stars}
                 </span>
               </div>
               <Body className="text-body-md">{r.desc}</Body>
-              <Mono className="text-[11px] mt-auto">{r.lang} · MIT</Mono>
+              <Mono className="mt-auto">{r.lang} · MIT</Mono>
             </Card>
           ))}
         </div>
@@ -145,7 +145,7 @@ npm run build      # production build`}
             </pre>
             <Body>
               WebContainers need cross-origin isolation. The dev server sets COOP/COEP automatically; if you run
-              behind a proxy, mirror the headers from <Mono className="text-[11px]">nginx.conf</Mono>.
+              behind a proxy, mirror the headers from <Mono>nginx.conf</Mono>.
             </Body>
           </section>
 
@@ -160,7 +160,7 @@ npm run build      # production build`}
                 'Run typecheck, build and tests before opening the PR.',
               ].map((step, i) => (
                 <li key={step} className="flex items-start gap-2 text-body-md text-on-surface-muted">
-                  <span className="w-5 h-5 rounded-full border border-outline-strong text-[11px] font-mono flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="w-5 h-5 rounded-full border border-outline-strong text-mono-sm font-mono flex items-center justify-center shrink-0 mt-0.5">
                     {i + 1}
                   </span>
                   {step}
@@ -179,8 +179,8 @@ docs(self-host): clarify COOP/COEP headers
 Signed-off-by: Your Name <you@example.com>`}
             </pre>
             <Body>
-              Add a <Mono className="text-[11px]">Signed-off-by</Mono> trailer (use{' '}
-              <Mono className="text-[11px]">git commit -s</Mono>). We use the Developer Certificate of Origin instead
+              Add a <Mono>Signed-off-by</Mono> trailer (use{' '}
+              <Mono>git commit -s</Mono>). We use the Developer Certificate of Origin instead
               of a CLA.
             </Body>
           </section>
@@ -211,7 +211,7 @@ Signed-off-by: Your Name <you@example.com>`}
               <Title className="text-title-md text-on-surface">Code of Conduct</Title>
               <Body className="text-body-md">
                 We follow the Contributor Covenant. Be direct about code, kind about people. Harassment is not
-                tolerated and reports go to <span className="text-on-surface font-mono text-[11px]">conduct@repostitch.dev</span>.
+                tolerated and reports go to <span className="text-on-surface font-mono text-mono-sm">conduct@repostitch.dev</span>.
               </Body>
               <Link to="/open-source" className="font-label text-label-md text-secondary hover:underline">Community guidelines →</Link>
             </Card>
@@ -219,7 +219,7 @@ Signed-off-by: Your Name <you@example.com>`}
               <Title className="text-title-md text-on-surface">Security reports</Title>
               <Body className="text-body-md">
                 Never open a public issue for a vulnerability. Email
-                <span className="text-on-surface font-mono text-[11px]"> security@repostitch.dev</span> and give us a
+                <span className="text-on-surface font-mono text-mono-sm"> security@repostitch.dev</span> and give us a
                 reasonable window.
               </Body>
               <Link to="/security" className="font-label text-label-md text-secondary hover:underline">Disclosure policy →</Link>

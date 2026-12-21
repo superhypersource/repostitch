@@ -156,14 +156,14 @@ export function GeminiKeyModal() {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="font-label text-[11px] text-on-surface truncate">
+                          <span className="font-label text-label-sm text-on-surface truncate">
                             {preset.label}
                           </span>
-                          <span className="font-mono text-[10px] text-secondary shrink-0">
+                          <span className="font-mono text-mono-sm text-secondary shrink-0">
                             {preset.badge}
                           </span>
                         </div>
-                        <div className="font-mono text-[10px] text-on-surface-muted truncate mt-0.5">
+                        <div className="font-mono text-mono-sm text-on-surface-muted truncate mt-0.5">
                           {preset.id}
                         </div>
                       </button>
@@ -221,7 +221,7 @@ export function GeminiKeyModal() {
                 <label htmlFor="gemini-api-key-input" className="font-label text-label-md text-on-surface">
                   Google Gemini API Key
                 </label>
-                <span className="font-mono text-[11px] text-secondary">{DEFAULT_GEMINI_MODEL}</span>
+                <span className="font-mono text-mono-sm text-secondary">{DEFAULT_GEMINI_MODEL}</span>
               </div>
               <div className="relative flex items-center">
                 <input
@@ -270,7 +270,7 @@ export function GeminiKeyModal() {
                 Clear Keys
               </button>
             ) : (
-              <span className="font-mono text-[11px] text-on-surface-muted">
+              <span className="font-mono text-mono-sm text-on-surface-muted">
                 Local fallback always available
               </span>
             )}

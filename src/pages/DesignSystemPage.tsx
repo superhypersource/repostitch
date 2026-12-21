@@ -46,7 +46,7 @@ function Swatch({ name, value }: { name: string; value: string }) {
       />
       <div className="flex flex-col">
         <Mono className="text-on-surface text-mono-sm">{name}</Mono>
-        <Mono className="text-[11px] uppercase">{value}</Mono>
+        <Mono className="uppercase">{value}</Mono>
       </div>
     </div>
   );
@@ -146,32 +146,32 @@ export function DesignSystemPage() {
             />
             <Card variant="minimal" padding="lg" className="flex flex-col gap-6">
               <div className="flex flex-col gap-2">
-                <Mono className="text-[11px] uppercase tracking-wider">display-lg · 56 / 64</Mono>
+                <Mono className="uppercase tracking-wider">display-lg · 56 / 64</Mono>
                 <span className="font-display text-display-lg text-on-background">Stitch. Remix. Ship.</span>
               </div>
               <div className="flex flex-col gap-2">
-                <Mono className="text-[11px] uppercase tracking-wider">headline-lg · 36 / 44</Mono>
+                <Mono className="uppercase tracking-wider">headline-lg · 36 / 44</Mono>
                 <span className="font-headline text-headline-lg text-on-background">One canvas, every repo.</span>
               </div>
               <div className="flex flex-col gap-2">
-                <Mono className="text-[11px] uppercase tracking-wider">title-md · 18 / 26</Mono>
+                <Mono className="uppercase tracking-wider">title-md · 18 / 26</Mono>
                 <span className="font-headline text-title-md text-on-surface">Multi-repo workspace</span>
               </div>
               <div className="flex flex-col gap-2">
-                <Mono className="text-[11px] uppercase tracking-wider">body-md · 15 / 24</Mono>
+                <Mono className="uppercase tracking-wider">body-md · 15 / 24</Mono>
                 <p className="font-body text-body-md text-on-surface-muted max-w-prose">
                   Paste any GitHub URLs, pick components, and run them together instantly in your browser.
                 </p>
               </div>
               <div className="flex flex-col gap-2">
-                <Mono className="text-[11px] uppercase tracking-wider">mono-md · 13 / 18</Mono>
+                <Mono className="uppercase tracking-wider">mono-md · 13 / 18</Mono>
                 <span className="font-mono text-mono-md text-secondary">shadcn/ui · main · 4.2k ★</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-outline">
                 {Object.entries(fontSize).map(([name, token]) => (
                   <div key={name} className="flex flex-col">
                     <Mono className="text-mono-sm text-on-surface">{name}</Mono>
-                    <Mono className="text-[11px]">{token.value} · {token.fontWeight}</Mono>
+                    <Mono>{token.value} · {token.fontWeight}</Mono>
                   </div>
                 ))}
               </div>
@@ -188,7 +188,7 @@ export function DesignSystemPage() {
                 {Object.entries(spacing).map(([name, token]) => (
                   <div key={name} className="flex items-center gap-2">
                     <div className="rounded-sm bg-primary/60" style={{ width: token.value, height: token.value }} aria-hidden="true" />
-                    <Mono className="text-[11px]">{name} · {token.value}</Mono>
+                    <Mono>{name} · {token.value}</Mono>
                   </div>
                 ))}
               </Panel>
@@ -200,7 +200,7 @@ export function DesignSystemPage() {
                       style={{ borderRadius: token.value }}
                       aria-hidden="true"
                     />
-                    <Mono className="text-[11px]">{name} · {token.value}</Mono>
+                    <Mono>{name} · {token.value}</Mono>
                   </div>
                 ))}
               </Panel>
@@ -228,7 +228,7 @@ export function DesignSystemPage() {
                 <Button disabled>Disabled</Button>
               </div>
               <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-outline">
-                <Mono className="text-[11px] uppercase tracking-wider mr-1">IconButton</Mono>
+                <Mono className="uppercase tracking-wider mr-1">IconButton</Mono>
                 <IconButton variant="outline" size="sm" aria-label="Add item">
                   <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                     <path d="M12 5v14M5 12h14" strokeLinecap="round" />
@@ -328,7 +328,7 @@ export function DesignSystemPage() {
                   defaultValue="owner/missing"
                 />
                 <div className="flex flex-col gap-1.5">
-                  <Mono className="text-[11px] uppercase tracking-wider">InputBar + BareInput</Mono>
+                  <Mono className="uppercase tracking-wider">InputBar + BareInput</Mono>
                   <InputBar>
                     <Chip variant="repo" dot="primary">shadcn/ui</Chip>
                     <BareInput
@@ -359,7 +359,7 @@ export function DesignSystemPage() {
                       <Mono className="text-mono-sm text-on-surface">
                         {name} · {token.value.duration} {token.value.timingFunction}
                       </Mono>
-                      <Mono className="text-[11px]">{token.description}</Mono>
+                      <Mono>{token.description}</Mono>
                     </div>
                   ))}
                 </div>
@@ -381,7 +381,7 @@ export function DesignSystemPage() {
                   {Object.entries(zIndex).map(([name, token]) => (
                     <div key={name} className="flex items-center justify-between gap-2">
                       <Mono className="text-mono-sm text-on-surface">{name}</Mono>
-                      <Mono className="text-[11px]">z-{token.value} · {token.description}</Mono>
+                      <Mono>z-{token.value} · {token.description}</Mono>
                     </div>
                   ))}
                 </div>
@@ -395,7 +395,7 @@ export function DesignSystemPage() {
                         style={{ opacity: token.value }}
                         aria-hidden="true"
                       />
-                      <Mono className="text-[11px]">{name} · {token.value}</Mono>
+                      <Mono>{name} · {token.value}</Mono>
                     </div>
                   ))}
                 </div>

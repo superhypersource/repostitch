@@ -1,7 +1,7 @@
 /**
  * RepoStitch Design Tokens
- * Single source of truth for all design decisions.
- * Generated from design-tokens.json - do not edit directly.
+ * Runtime mirror of the @superhypersource/tokens design pipeline
+ * (`design/tokens/tokens.css`, `design/tokens/repostitch.css`, `design/tokens/tailwind.preset.js`).
  */
 
 export interface DesignToken<T> {
@@ -121,6 +121,7 @@ export const fontSize = {
   bodyMd: { value: '15px', type: 'fontSize' as const, lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' },
   labelLg: { value: '14px', type: 'fontSize' as const, lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' },
   labelMd: { value: '13px', type: 'fontSize' as const, lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' },
+  labelSm: { value: '12px', type: 'fontSize' as const, lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' },
   monoMd: { value: '13px', type: 'fontSize' as const, lineHeight: '18px', letterSpacing: '-0.1px', fontWeight: '500' },
   monoSm: { value: '12px', type: 'fontSize' as const, lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' },
 } as const;

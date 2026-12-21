@@ -34,13 +34,13 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 export const cardFocusRingStyles =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
-const baseStyles = 'rounded-md bg-surface/85 backdrop-blur-md border border-outline transition-colors duration-[150ms] ease-out';
+const baseStyles = 'rounded-md bg-surface/85 backdrop-blur-md border border-outline transition-colors duration-state-change ease-state-change';
 
 const variantStyles: Record<CardVariant, string> = {
-  elevated: 'bg-surface/95 border-outline-strong shadow-[0_0_20px_rgba(139,92,246,0.1)]',
-  interactive: 'bg-surface/85 hover:border-outline-strong hover:bg-surface/95',
+  elevated: 'bg-surface/95 border-outline-strong shadow-card',
+  interactive: 'bg-surface/85 hover:border-outline-strong hover:bg-surface/95 hover:shadow-card-hover',
   action: 'bg-surface/85 border-outline flex flex-col',
-  preview: 'bg-background border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)]',
+  preview: 'bg-background border-outline-strong overflow-hidden shadow-dialog',
   minimal: 'bg-surface/50 border-outline/70',
 };
 

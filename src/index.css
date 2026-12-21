@@ -63,8 +63,8 @@
 }
 
 .react-flow__attribution a {
-  color: var(--on-surface-muted, #a1a1b5);
-  font-size: 10px;
+  color: var(--on-surface-muted, #A1A1AA);
+  font-size: 12px;
 }
 
 @keyframes stitchFlowDash {
@@ -145,7 +145,7 @@
 }
 
 .studio-glass {
-  background: rgba(24, 24, 27, 0.85);
+  background: var(--shs-color-surface-glass);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }

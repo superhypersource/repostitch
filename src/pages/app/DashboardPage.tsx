@@ -29,11 +29,11 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
   return (
     <Card variant="minimal" padding="md" className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
-        <Mono className="text-[11px] uppercase tracking-wider">{label}</Mono>
+        <Mono className="uppercase tracking-wider">{label}</Mono>
         <StatusDot tone={tone} />
       </div>
       <div className="font-display text-headline-lg text-on-background leading-none">{value}</div>
-      <Mono className="text-[11px]">{hint}</Mono>
+      <Mono>{hint}</Mono>
     </Card>
   );
 }
@@ -209,7 +209,7 @@ export function DashboardPage() {
                     </span>
                     <div className="min-w-0">
                       <Title className="text-title-md text-on-surface truncate">{project.name}</Title>
-                      <Mono className="text-[11px] truncate block">{project.slug}</Mono>
+                      <Mono className="truncate block">{project.slug}</Mono>
                     </div>
                   </div>
                   <Badge variant="soft" tone={statusTone(project.status)} className="shrink-0 capitalize">
@@ -222,14 +222,14 @@ export function DashboardPage() {
                     {project.repoSlugs.slice(0, 3).map((slug) => (
                       <span
                         key={slug}
-                        className="px-2 py-0.5 rounded bg-surface-muted border border-outline font-mono text-[11px] text-on-surface-muted"
+                        className="px-2 py-0.5 rounded bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted"
                       >
                         {slug}
                       </span>
                     ))}
                   </div>
                 ) : (
-                  <Mono className="text-[11px]">{project.repos} repos linked</Mono>
+                  <Mono>{project.repos} repos linked</Mono>
                 )}
               </Card>
             ))}
@@ -259,11 +259,11 @@ export function DashboardPage() {
                   className="mt-1.5 shrink-0"
                 />
                 <div className="min-w-0">
-                  <div className="font-mono text-[11px] text-on-surface truncate">
+                  <div className="font-mono text-mono-sm text-on-surface truncate">
                     {entry.action}
                   </div>
                   <div className="text-body-md text-on-surface-muted truncate">{entry.target}</div>
-                  <Mono className="text-[10px]">{entry.actor} · {relativeTime(entry.at)}</Mono>
+                  <Mono>{entry.actor} · {relativeTime(entry.at)}</Mono>
                 </div>
               </div>
             ))}
@@ -328,7 +328,7 @@ export function DashboardPage() {
               ))}
             </div>
           </div>
-          <Mono className="text-[11px]">
+          <Mono>
             {isUnlimited(projectLimit) ? 'Unlimited projects on your plan.' : `${projects.length}/${projectLimit} projects used.`}
           </Mono>
         </div>

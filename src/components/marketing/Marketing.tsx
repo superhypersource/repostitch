@@ -76,7 +76,7 @@ const LOGOS = ['Acme Labs', 'Northwind', 'Globex', 'Initech', 'Umbrella', 'Verte
 export function LogoCloud({ label = 'Trusted by fast-moving product teams' }: { label?: string }) {
   return (
     <div className="flex flex-col items-center gap-4 py-8">
-      <Mono className="text-[11px] uppercase tracking-wider">{label}</Mono>
+      <Mono className="uppercase tracking-wider">{label}</Mono>
       <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3">
         {LOGOS.map((name) => (
           <span key={name} className="font-headline text-title-md text-on-surface-muted/70">
@@ -103,7 +103,7 @@ export function TestimonialCard({ t }: { t: Testimonial }) {
         </span>
         <div className="min-w-0">
           <div className="font-label text-label-md text-on-surface truncate">{t.name}</div>
-          <div className="font-mono text-[11px] text-on-surface-muted truncate">
+          <div className="font-mono text-mono-sm text-on-surface-muted truncate">
             {t.role} · {t.company}
           </div>
         </div>
@@ -187,7 +187,7 @@ export function PricingCard({ plan, cycle, current = false, onSelect }: PricingC
         </span>
       </div>
       {cycle === 'annual' && savings > 0 && (
-        <span className="mt-1.5 font-mono text-[11px] text-success">Save {savings}% vs monthly</span>
+        <span className="mt-1.5 font-mono text-mono-sm text-success">Save {savings}% vs monthly</span>
       )}
 
       <ul className="mt-5 flex flex-col gap-2 flex-1">
@@ -253,7 +253,7 @@ export function TemplateCard({
       <p className="text-body-md text-on-surface-muted line-clamp-3">{template.description}</p>
       <div className="flex flex-wrap gap-1.5">
         {template.repos.slice(0, 3).map((repo) => (
-          <Chip key={repo} variant="repo" dot={repo.length % 2 === 0 ? 'primary' : 'secondary'} className="text-[11px]">
+          <Chip key={repo} variant="repo" dot={repo.length % 2 === 0 ? 'primary' : 'secondary'}>
             {repo}
           </Chip>
         ))}
@@ -312,7 +312,7 @@ export function CtaSection({ title, description, primary, secondary, note }: Cta
                 </Button>
               ))}
           </div>
-          {note && <Mono className="relative text-[11px]">{note}</Mono>}
+          {note && <Mono className="relative">{note}</Mono>}
         </div>
       </Container>
     </section>

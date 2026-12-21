@@ -176,7 +176,7 @@ export function ProductBriefModal() {
             <button
               type="button"
               onClick={() => proposeBriefFromRepos()}
-              className="px-2.5 py-1.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary"
+              className="px-2.5 py-1.5 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-secondary hover:border-secondary"
             >
               AI Propose from Repos
             </button>
@@ -200,7 +200,7 @@ export function ProductBriefModal() {
               <label htmlFor="brief-product-goal" className="font-label text-label-md text-on-surface">
                 1. What are we building? (Product Idea / Goal)
               </label>
-              <span className="font-mono text-[11px] text-on-surface-muted">
+              <span className="font-mono text-mono-sm text-on-surface-muted">
                 Quick templates
               </span>
             </div>
@@ -212,7 +212,7 @@ export function ProductBriefModal() {
                     key={preset.id}
                     type="button"
                     onClick={() => handleGoalPreset(preset.id)}
-                    className={`px-2.5 py-1 rounded-full font-mono text-[11px] border transition-colors ${
+                    className={`px-2.5 py-1 rounded-full font-mono text-mono-sm border transition-colors ${
                       active
                         ? 'bg-primary-soft border-primary text-on-primary-soft'
                         : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface'
@@ -267,7 +267,7 @@ export function ProductBriefModal() {
                       selectedScreens: ['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'],
                     })
                   }
-                  className="font-mono text-[11px] text-secondary hover:underline"
+                  className="font-mono text-mono-sm text-secondary hover:underline"
                 >
                   Select All 5 Screens
                 </button>
@@ -290,7 +290,7 @@ export function ProductBriefModal() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-label text-label-md">{screen.label}</span>
                       <span
-                        className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center text-[10px] ${
+                        className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center text-label-sm ${
                           checked
                             ? 'bg-primary border-primary text-on-primary'
                             : 'border-outline-strong'
@@ -299,7 +299,7 @@ export function ProductBriefModal() {
                         {checked ? '✓' : ''}
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-on-surface-muted">
+                    <span className="font-mono text-mono-sm text-on-surface-muted">
                       {screen.hint}
                     </span>
                   </button>
@@ -321,7 +321,7 @@ export function ProductBriefModal() {
                     closeBriefModal();
                     openGeminiModal();
                   }}
-                  className="font-mono text-[10px] text-secondary hover:underline"
+                  className="font-mono text-mono-sm text-secondary hover:underline"
                 >
                   {hasKeyForSelected ? 'Key Connected ✓' : 'Add API Key →'}
                 </button>
@@ -330,7 +330,7 @@ export function ProductBriefModal() {
                 <button
                   type="button"
                   onClick={() => handleProviderChange('openrouter')}
-                  className={`px-2.5 py-1.5 rounded border font-mono text-[11px] ${
+                  className={`px-2.5 py-1.5 rounded border font-mono text-mono-sm ${
                     productBrief.preferredProvider === 'openrouter'
                       ? 'bg-primary-soft border-primary text-on-primary-soft'
                       : 'bg-surface border-outline text-on-surface-muted'
@@ -341,7 +341,7 @@ export function ProductBriefModal() {
                 <button
                   type="button"
                   onClick={() => handleProviderChange('gemini')}
-                  className={`px-2.5 py-1.5 rounded border font-mono text-[11px] ${
+                  className={`px-2.5 py-1.5 rounded border font-mono text-mono-sm ${
                     productBrief.preferredProvider === 'gemini'
                       ? 'bg-primary-soft border-primary text-on-primary-soft'
                       : 'bg-surface border-outline text-on-surface-muted'
@@ -363,7 +363,7 @@ export function ProductBriefModal() {
                       updateProductBrief({ preferredModel: e.target.value });
                     }
                   }}
-                  className="w-full px-2.5 py-1.5 rounded bg-surface border border-outline font-mono text-[11px] text-on-surface"
+                  className="w-full px-2.5 py-1.5 rounded bg-surface border border-outline font-mono text-mono-sm text-on-surface"
                 >
                   {OPENROUTER_MODEL_PRESETS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -411,7 +411,7 @@ export function ProductBriefModal() {
           </div>
 
           <footer className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-on-surface-muted">
+            <span className="font-mono text-mono-sm text-on-surface-muted">
               {hasKeyForSelected
                 ? `Using ${productBrief.preferredProvider === 'openrouter' ? productBrief.preferredModel : DEFAULT_GEMINI_MODEL}`
                 : 'No API key set — local multi-screen synthesizer ready'}

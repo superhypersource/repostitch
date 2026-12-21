@@ -55,7 +55,7 @@ function UsageBar({ label, used, limit }: { label: string; used: number; limit: 
   const pct = isUnlimited(limit) ? Math.min(100, used * 4) : Math.min(100, Math.round((used / limit) * 100));
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between text-[11px] font-mono">
+      <div className="flex items-center justify-between text-mono-sm font-mono">
         <span className="text-on-surface-muted">{label}</span>
         <span className="text-on-surface">
           {used}/{isUnlimited(limit) ? '∞' : limit}
@@ -118,7 +118,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
         <aside className="hidden lg:flex flex-col w-60 shrink-0 sticky top-[65px] h-[calc(100vh-65px)] overflow-hidden">
           <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1">
             <nav aria-label="Workspace" className="flex flex-col gap-0.5">
-              <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+              <span className="px-3 mb-1 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                 Workspace
               </span>
               {WORKSPACE_NAV.map((item) => (
@@ -127,7 +127,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             </nav>
 
             <nav aria-label="Organization" className="flex flex-col gap-0.5 mt-4">
-              <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+              <span className="px-3 mb-1 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                 Organization
               </span>
               {ORG_NAV.map((item) => (
@@ -136,7 +136,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             </nav>
 
             <nav aria-label="Resources" className="flex flex-col gap-0.5 mt-4">
-              <span className="px-3 mb-1 font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+              <span className="px-3 mb-1 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted">
                 Resources
               </span>
               <Link
@@ -172,12 +172,12 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             </div>
 
             <div className="flex items-center gap-2 min-w-0 px-0.5">
-              <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-label-sm font-label flex items-center justify-center shrink-0">
                 {user?.name?.slice(0, 1).toUpperCase() ?? 'U'}
               </span>
               <div className="min-w-0">
                 <div className="font-label text-label-md text-on-surface truncate">{user?.name}</div>
-                <Mono className="text-[10px] truncate block">{user?.email}</Mono>
+                <Mono className="truncate block">{user?.email}</Mono>
               </div>
             </div>
           </div>

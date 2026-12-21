@@ -193,7 +193,7 @@ function AccountTab() {
           >
             Reset demo data
           </Button>
-          <Mono className="text-[11px]">Removes local account, org and audit data.</Mono>
+          <Mono>Removes local account, org and audit data.</Mono>
         </div>
       </SectionCard>
     </div>
@@ -249,7 +249,7 @@ function TeamTab() {
             <thead>
               <tr className="text-left">
                 {['Member', 'Role', 'Status', 'Last active', ''].map((h) => (
-                  <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                  <th key={h} className="px-2 py-2 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted border-b border-outline">
                     {h}
                   </th>
                 ))}
@@ -260,12 +260,12 @@ function TeamTab() {
                 <tr key={m.id} className="border-b border-outline/60 last:border-0">
                   <td className="px-2 py-3">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-[11px] font-label flex items-center justify-center shrink-0">
+                      <span className="w-7 h-7 rounded-full bg-gradient-to-br from-primary to-secondary text-on-primary text-label-sm font-label flex items-center justify-center shrink-0">
                         {m.name.slice(0, 1).toUpperCase()}
                       </span>
                       <div className="min-w-0">
                         <div className="font-label text-label-md text-on-surface truncate">{m.name}</div>
-                        <div className="font-mono text-[11px] text-on-surface-muted truncate">{m.email}</div>
+                        <div className="font-mono text-mono-sm text-on-surface-muted truncate">{m.email}</div>
                       </div>
                     </div>
                   </td>
@@ -286,7 +286,7 @@ function TeamTab() {
                       {m.status}
                     </Badge>
                   </td>
-                  <td className="px-2 py-3 font-mono text-[11px] text-on-surface-muted">
+                  <td className="px-2 py-3 font-mono text-mono-sm text-on-surface-muted">
                     {relativeTime(m.lastActiveAt)}
                   </td>
                   <td className="px-2 py-3">
@@ -321,7 +321,7 @@ function TeamTab() {
             { role: 'viewer', desc: 'Read-only access to projects.' },
           ].map((r) => (
             <div key={r.role} className="rounded border border-outline bg-surface/60 p-3">
-              <Mono className="text-[11px] uppercase tracking-wider text-secondary">{r.role}</Mono>
+              <Mono className="uppercase tracking-wider text-secondary">{r.role}</Mono>
               <p className="text-body-md text-on-surface-muted mt-1">{r.desc}</p>
             </div>
           ))}
@@ -440,7 +440,7 @@ function BillingTab() {
             { label: 'Repos / stitch', used: peakReposPerProject, limit: getLimit(org.plan, 'reposPerProject') },
           ].map((u) => (
             <div key={u.label} className="rounded border border-outline bg-surface/60 p-3">
-              <Mono className="text-[11px] uppercase tracking-wider">{u.label}</Mono>
+              <Mono className="uppercase tracking-wider">{u.label}</Mono>
               <div className="font-display text-title-md text-on-background mt-1 tabular-nums">
                 {u.used}/{isUnlimited(u.limit) ? '∞' : u.limit}
               </div>
@@ -509,7 +509,7 @@ function BillingTab() {
               <thead>
                 <tr className="text-left">
                   {['Invoice', 'Date', 'Amount', 'Status', ''].map((h) => (
-                    <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                    <th key={h} className="px-2 py-2 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted border-b border-outline">
                       {h}
                     </th>
                   ))}
@@ -518,9 +518,9 @@ function BillingTab() {
               <tbody>
                 {invoices.map((inv) => (
                   <tr key={inv.id} className="border-b border-outline/60 last:border-0">
-                    <td className="px-2 py-3 font-mono text-[11px] text-on-surface">{inv.id}</td>
-                    <td className="px-2 py-3 font-mono text-[11px] text-on-surface-muted">{inv.date}</td>
-                    <td className="px-2 py-3 font-mono text-[11px] text-on-surface tabular-nums">{inv.amount}</td>
+                    <td className="px-2 py-3 font-mono text-mono-sm text-on-surface">{inv.id}</td>
+                    <td className="px-2 py-3 font-mono text-mono-sm text-on-surface-muted">{inv.date}</td>
+                    <td className="px-2 py-3 font-mono text-mono-sm text-on-surface tabular-nums">{inv.amount}</td>
                     <td className="px-2 py-3">
                       <Badge variant="soft" tone="success">{inv.status}</Badge>
                     </td>
@@ -684,7 +684,7 @@ function SsoTab() {
           >
             {org.scim.enabled ? 'Disable SCIM' : 'Enable SCIM'}
           </Button>
-          <Mono className="text-[11px]">Bearer token is shown once on enablement.</Mono>
+          <Mono>Bearer token is shown once on enablement.</Mono>
         </div>
         {org.scim.token && (
           <div className="flex flex-col gap-2 rounded-md border border-success/40 bg-success/5 p-3">
@@ -701,7 +701,7 @@ function SsoTab() {
               >
                 {copied ? 'Copied' : 'Copy token'}
               </Button>
-              <Mono className="text-[11px]">Store it securely and rotate with your IdP.</Mono>
+              <Mono>Store it securely and rotate with your IdP.</Mono>
             </div>
           </div>
         )}
@@ -766,7 +766,7 @@ function AuditTab() {
             <thead>
               <tr className="text-left">
                 {['Severity', 'Action', 'Target', 'Actor', 'IP', 'When'].map((h) => (
-                  <th key={h} className="px-2 py-2 font-mono text-[11px] uppercase tracking-wider text-on-surface-muted border-b border-outline">
+                  <th key={h} className="px-2 py-2 font-mono text-mono-sm uppercase tracking-wider text-on-surface-muted border-b border-outline">
                     {h}
                   </th>
                 ))}
@@ -781,11 +781,11 @@ function AuditTab() {
                       {e.severity}
                     </Badge>
                   </td>
-                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface">{e.action}</td>
+                  <td className="px-2 py-2.5 font-mono text-mono-sm text-on-surface">{e.action}</td>
                   <td className="px-2 py-2.5 text-body-md text-on-surface-muted">{e.target}</td>
-                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted">{e.actor}</td>
-                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted">{e.ip}</td>
-                  <td className="px-2 py-2.5 font-mono text-[11px] text-on-surface-muted whitespace-nowrap">{relativeTime(e.at)}</td>
+                  <td className="px-2 py-2.5 font-mono text-mono-sm text-on-surface-muted">{e.actor}</td>
+                  <td className="px-2 py-2.5 font-mono text-mono-sm text-on-surface-muted">{e.ip}</td>
+                  <td className="px-2 py-2.5 font-mono text-mono-sm text-on-surface-muted whitespace-nowrap">{relativeTime(e.at)}</td>
                 </tr>
               ))}
               {filtered.length === 0 && (
@@ -869,8 +869,8 @@ function ApiTab() {
                     <Badge variant="soft" tone="success">Active</Badge>
                   )}
                 </div>
-                <Mono className="text-[11px] block mt-0.5">{key.prefix} · {key.scopes.join(', ')}</Mono>
-                <Mono className="text-[10px] block">
+                <Mono className="block mt-0.5">{key.prefix} · {key.scopes.join(', ')}</Mono>
+                <Mono className="block">
                   created {relativeTime(key.createdAt)} · last used {key.lastUsedAt ? relativeTime(key.lastUsedAt) : 'never'}
                 </Mono>
               </div>
@@ -891,7 +891,7 @@ function ApiTab() {
   -H "Authorization: Bearer $REPOSTITCH_TOKEN" \\
   -H "Content-Type: application/json"`}
         </pre>
-        <Mono className="text-[11px]">See <a href="/docs/api" className="text-secondary hover:underline">/docs/api</a> for the full reference.</Mono>
+        <Mono>See <a href="/docs/api" className="text-secondary hover:underline">/docs/api</a> for the full reference.</Mono>
       </SectionCard>
 
       <Dialog
@@ -935,7 +935,7 @@ function ApiTab() {
                       onChange={() => toggleScope(scope)}
                       className="w-4 h-4 rounded border-outline bg-surface text-primary focus:ring-primary"
                     />
-                    <Mono className="text-[11px]">{scope}</Mono>
+                    <Mono>{scope}</Mono>
                   </label>
                 ))}
               </div>

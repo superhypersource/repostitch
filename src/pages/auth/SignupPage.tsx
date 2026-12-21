@@ -109,7 +109,7 @@ export function SignupPage() {
         <Button type="submit" variant="primary" size="md" fullWidth>
           Create free account
         </Button>
-        <Mono className="text-[11px] text-center">No credit card required · cancel anytime</Mono>
+        <Mono className="text-center">No credit card required · cancel anytime</Mono>
       </form>
     </AuthLayout>
   );

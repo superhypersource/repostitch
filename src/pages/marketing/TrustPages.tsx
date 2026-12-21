@@ -96,7 +96,7 @@ export function SecurityPage() {
             { label: 'ISO 27001', value: 'In progress', tone: 'warning' as const, note: 'Target: next audit cycle.' },
           ].map((c) => (
             <Card key={c.label} variant="minimal" padding="lg" className="flex flex-col gap-2">
-              <Mono className="text-[11px] uppercase tracking-wider">{c.label}</Mono>
+              <Mono className="uppercase tracking-wider">{c.label}</Mono>
               <Badge variant="soft" tone={c.tone}>{c.value}</Badge>
               <Body className="text-body-md">{c.note}</Body>
             </Card>
@@ -178,7 +178,7 @@ export function StatusPage() {
                 <span className="font-label text-label-md text-on-surface truncate">{s.name}</span>
               </div>
               <div className="flex items-center gap-3 shrink-0">
-                <Mono className="text-[11px]">{s.uptime} 90d</Mono>
+                <Mono>{s.uptime} 90d</Mono>
                 <Badge variant="soft" tone={s.status === 'operational' ? 'success' : 'warning'} className="capitalize">
                   {s.status}
                 </Badge>
@@ -196,7 +196,7 @@ export function StatusPage() {
                   <Badge variant="soft" tone={inc.status === 'Resolved' || inc.status === 'Completed' ? 'success' : 'warning'}>
                     {inc.status}
                   </Badge>
-                  <Mono className="text-[11px]">{inc.date}</Mono>
+                  <Mono>{inc.date}</Mono>
                 </div>
                 <Title className="text-title-md text-on-surface">{inc.title}</Title>
                 <Body>{inc.body}</Body>
@@ -270,7 +270,7 @@ export function RoadmapPage() {
             <div key={lane.lane} className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
                 <Badge variant="soft" tone={lane.tone}>{lane.lane}</Badge>
-                <Mono className="text-[11px]">{lane.items.length} items</Mono>
+                <Mono>{lane.items.length} items</Mono>
               </div>
               {lane.items.map((item) => (
                 <Card key={item.title} variant="minimal" padding="lg" className="flex flex-col gap-1.5">
@@ -293,7 +293,7 @@ export function RoadmapPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <Title className="text-title-md text-on-surface">Recently shipped</Title>
-              <Mono className="text-[11px]">See the changelog for evidence.</Mono>
+              <Mono>See the changelog for evidence.</Mono>
             </div>
             <Link to="/changelog" className="font-label text-label-md text-secondary hover:underline">
               View changelog →
