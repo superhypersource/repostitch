@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { RepoStitchLogo, GitHubIcon } from '../Logo';
 import { Container, Badge, StatusDot } from '../../design-system';
+import { SITE_LINKS, summarizeSystemStatus } from '../../business/siteConfig';
 
 const COLUMNS: Array<{ title: string; links: Array<{ label: string; to: string; external?: boolean }> }> = [
   {
@@ -47,6 +48,7 @@ const COLUMNS: Array<{ title: string; links: Array<{ label: string; to: string; 
 
 export function SiteFooter() {
   const year = new Date().getFullYear();
+  const statusSummary = summarizeSystemStatus();
 
   return (
     <footer className="border-t border-outline bg-background/90 relative z-10">
@@ -63,13 +65,15 @@ export function SiteFooter() {
               Stitch open-source repos into one live, playable frontend — in the browser, in the open.
             </p>
             <div className="flex items-center gap-2">
-              <Badge variant="soft" tone="success" className="whitespace-nowrap">
-                <StatusDot tone="success" className="mr-1" /> All systems normal
-              </Badge>
+              <Link to="/status" className="inline-flex">
+                <Badge variant="soft" tone={statusSummary.tone} className="whitespace-nowrap hover:opacity-90 transition-opacity">
+                  <StatusDot tone={statusSummary.tone} className="mr-1" /> {statusSummary.footerLabel}
+                </Badge>
+              </Link>
             </div>
             <div className="flex items-center gap-2">
               <a
-                href="https://github.com/superhypersource/repostitch"
+                href={SITE_LINKS.githubRepoUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-surface border border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong transition-colors font-label text-label-md"

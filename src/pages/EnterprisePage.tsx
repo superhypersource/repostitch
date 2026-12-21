@@ -11,6 +11,7 @@ import {
 import { Badge, Body, Card, Container, Mono, SectionHeader, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { FAQS, STATS, TESTIMONIALS } from '../business/content';
+import { SITE_LINKS } from '../business/siteConfig';
 
 const CAPABILITIES = [
   {
@@ -128,7 +129,7 @@ export function EnterprisePage() {
 {`# docker-compose.yml
 services:
   repostitch:
-    image: ghcr.io/repostitch/repostitch:1.0
+    image: ${SITE_LINKS.containerImage}
     ports: ["8080:80"]
     environment:
       REPOSTITCH_REGION: eu-west-1
@@ -177,7 +178,7 @@ services:
       </Container>
 
       <Container className="pb-10">
-        <LogoCloud label="Deployed behind the firewalls of" />
+        <LogoCloud label="Built on proven open-source infrastructure" />
       </Container>
 
       <CtaSection

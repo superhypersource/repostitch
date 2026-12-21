@@ -5,6 +5,15 @@ import { CtaSection, PageHero, StatGrid } from '../../components/marketing/Marke
 import { Badge, Body, Card, Container, Mono, SectionHeader, StatusDot, Title } from '../../design-system';
 import { Icon } from '../../components/ui/Icon';
 import { CHANGELOG } from '../../business/content';
+import {
+  CONTACT_EMAILS,
+  SERVICE_STATUS_ITEMS,
+  STATUS_INCIDENTS,
+  isIncidentActive,
+  mailto,
+  serviceStatusTone,
+  summarizeSystemStatus,
+} from '../../business/siteConfig';
 import { checkBackendHealth, type BackendHealth } from '../../services/apiClient';
 
 /* -------------------------------- Security -------------------------------- */
@@ -26,7 +35,7 @@ export function SecurityPage() {
         description="RepoStitch is browser-native by design. That removes a server-side repo store, and it makes secret handling and cross-origin isolation the core threat model."
         actions={
           <a
-            href="mailto:security@repostitch.dev"
+            href={mailto(CONTACT_EMAILS.security)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md hover:border-primary transition-colors"
           >
             <Icon name="shield" className="w-4 h-4" /> Report a vulnerability
@@ -62,8 +71,14 @@ export function SecurityPage() {
         <SectionHeader eyebrow="Disclosure" title="Responsible disclosure policy." />
         <Card variant="minimal" padding="lg" className="flex flex-col gap-3">
           <Body>
-            Email <span className="text-on-surface font-mono text-[13px]">security@repostitch.dev</span> with a
-            description, reproduction steps, and impact. We acknowledge within 48 hours and aim to ship a fix
+            Email{' '}
+            <a
+              href={mailto(CONTACT_EMAILS.security)}
+              className="text-on-surface font-mono text-[13px] hover:text-secondary underline underline-offset-2"
+            >
+              {CONTACT_EMAILS.security}
+            </a>{' '}
+            with a description, reproduction steps, and impact. We acknowledge within 48 hours and aim to ship a fix
             within 7 days for critical issues.
           </Body>
           <ul className="flex flex-col gap-1.5">
@@ -115,85 +130,64 @@ export function SecurityPage() {
 }
 
 /* --------------------------------- Status --------------------------------- */
-const SERVICES = [
-  { name: 'Web app & previews', status: 'operational', uptime: '99.98%' },
-  { name: 'WebContainer runtime', status: 'operational', uptime: '99.96%' },
-  { name: 'GitHub API bridge', status: 'operational', uptime: '99.91%' },
-  { name: 'AI generation queue', status: 'degraded', uptime: '99.72%' },
-  { name: 'HTTP API & CLI', status: 'operational', uptime: '99.99%' },
-  { name: 'SSO & SCIM', status: 'operational', uptime: '99.99%' },
-];
-
-const INCIDENTS = [
-  {
-    date: '2026-12-08',
-    title: 'Elevated AI queue latency',
-    status: 'Monitoring',
-    body: 'Generation latency increased for ~40 minutes during a provider incident. Requests were queued, not dropped.',
-  },
-  {
-    date: '2026-11-27',
-    title: 'Preview cold-start slowdown',
-    status: 'Resolved',
-    body: 'A CDN cache purge caused slower first previews in EU. Resolved after 18 minutes.',
-  },
-  {
-    date: '2026-11-12',
-    title: 'Scheduled database maintenance',
-    status: 'Completed',
-    body: 'Enterprise audit exports were paused for 12 minutes during a planned migration. No data loss.',
-  },
-];
-
 export function StatusPage() {
   const [health, setHealth] = useState<BackendHealth | null>(null);
+  const statusSummary = summarizeSystemStatus(SERVICE_STATUS_ITEMS, STATUS_INCIDENTS);
 
   useEffect(() => {
     void checkBackendHealth().then(setHealth);
   }, []);
 
+  const badgeLabel =
+    health && statusSummary.state === 'operational'
+      ? 'API Operational'
+      : statusSummary.badgeLabel;
+
   return (
     <MarketingLayout>
       <PageHero
         eyebrow="System status"
-        title="All systems normal."
+        title={statusSummary.headline}
         description={
           health
             ? `Backend API (${health.storage} store) up ${health.uptime_s}s · ${health.counts.projects} projects, ${health.counts.builds} builds.`
             : 'Live status for the hosted service. Self-hosted deployments report to their own operators.'
         }
         actions={
-          <Badge variant="soft" tone="success" icon={<StatusDot tone="success" pulse />}>
-            {health ? 'API Operational' : 'Operational'}
+          <Badge variant="soft" tone={statusSummary.tone} icon={<StatusDot tone={statusSummary.tone} pulse />}>
+            {badgeLabel}
           </Badge>
         }
       />
 
       <Container className="pb-16 max-w-4xl">
         <Card variant="minimal" padding="none" className="divide-y divide-outline">
-          {SERVICES.map((s) => (
-            <div key={s.name} className="flex items-center justify-between gap-3 p-4">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <StatusDot tone={s.status === 'operational' ? 'success' : 'warning'} />
-                <span className="font-label text-label-md text-on-surface truncate">{s.name}</span>
+          {SERVICE_STATUS_ITEMS.map((s) => {
+            const tone = serviceStatusTone(s.status);
+            return (
+              <div key={s.name} className="flex items-center justify-between gap-3 p-4">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <StatusDot tone={tone} />
+                  <span className="font-label text-label-md text-on-surface truncate">{s.name}</span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <Mono className="text-[11px]">{s.uptime} 90d</Mono>
+                  <Badge variant="soft" tone={tone} className="capitalize">
+                    {s.status}
+                  </Badge>
+                </div>
               </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <Mono className="text-[11px]">{s.uptime} 90d</Mono>
-                <Badge variant="soft" tone={s.status === 'operational' ? 'success' : 'warning'} className="capitalize">
-                  {s.status}
-                </Badge>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </Card>
 
         <div className="mt-10">
           <SectionHeader eyebrow="Incidents" title="Recent history" />
           <div className="flex flex-col gap-2">
-            {INCIDENTS.map((inc) => (
+            {STATUS_INCIDENTS.map((inc) => (
               <Card key={inc.title} variant="minimal" padding="lg" className="flex flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="soft" tone={inc.status === 'Resolved' || inc.status === 'Completed' ? 'success' : 'warning'}>
+                  <Badge variant="soft" tone={isIncidentActive(inc.status) ? 'warning' : 'success'}>
                     {inc.status}
                   </Badge>
                   <Mono className="text-[11px]">{inc.date}</Mono>
