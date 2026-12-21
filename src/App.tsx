@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { Spinner } from './design-system';
 import { LandingPage } from './pages/LandingPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { RouteMeta } from './components/RouteMeta';
@@ -88,10 +89,7 @@ const NotFoundPage = lazy(() =>
 function RouteFallback() {
   return (
     <div className="min-h-screen bg-background text-on-background flex items-center justify-center">
-      <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
-        <span className="w-8 h-8 rounded-full border-2 border-primary/30 border-t-primary animate-spin" aria-hidden="true" />
-        <span className="font-mono text-mono-sm text-on-surface-muted">Loading…</span>
-      </div>
+      <Spinner size="lg" label="Loading…" showLabel className="flex-col gap-3" />
     </div>
   );
 }

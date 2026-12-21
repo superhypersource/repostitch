@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
 import {
+  Alert,
   Badge,
   BareInput,
   Body,
@@ -14,12 +15,14 @@ import {
   CardHeader,
   CardSubtitle,
   CardTitle,
+  Checkbox,
   Chip,
   colors,
   Container,
   Dialog,
   DialogSection,
   Display,
+  EmptyState,
   fontSize,
   IconButton,
   Input,
@@ -29,10 +32,17 @@ import {
   opacity,
   Section,
   SectionHeader,
+  Select,
   shadows,
+  Skeleton,
   spacing,
+  Spinner,
   StatusDot,
+  Switch,
+  Textarea,
   Title,
+  Toast,
+  Tooltip,
   zIndex,
 } from '../design-system';
 
@@ -67,6 +77,12 @@ export function DesignSystemPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [barInput, setBarInput] = useState('');
+  const [presetValue, setPresetValue] = useState('framer-kinetic');
+  const [notesValue, setNotesValue] = useState('');
+  const [strictTokens, setStrictTokens] = useState(true);
+  const [autoSync, setAutoSync] = useState(true);
+  const [showToast, setShowToast] = useState(true);
+  const [showDismissibleAlert, setShowDismissibleAlert] = useState(true);
   const [activeFilters, setActiveFilters] = useState<Record<string, boolean>>({
     'Framer Kinetic': true,
     'Webflow Editorial': false,
@@ -347,6 +363,169 @@ export function DesignSystemPage() {
           </Container>
         </Section>
 
+        {/* Selection & form controls */}
+        <Section className="pt-0">
+          <Container>
+            <SectionHeader
+              eyebrow="Components"
+              title="Selection & form controls"
+              description="Select, Textarea, Checkbox, and Switch follow the Input accessibility contract: programmatic labels, helper text, error wiring via aria-invalid and aria-describedby, and visible focus rings."
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+              <Card variant="minimal" padding="lg" className="flex flex-col gap-4">
+                <Select
+                  label="Design system preset"
+                  hint="Controls typography scale and surface rhythm"
+                  value={presetValue}
+                  onChange={(e) => setPresetValue(e.target.value)}
+                  options={[
+                    { value: 'framer-kinetic', label: 'Framer Kinetic' },
+                    { value: 'webflow-editorial', label: 'Webflow Editorial' },
+                    { value: 'linear-minimal', label: 'Linear Minimal' },
+                  ]}
+                />
+                <Textarea
+                  label="Domain guidance"
+                  hint="Optional synthesis instructions passed to the blueprint engine"
+                  rows={3}
+                  placeholder="e.g. Prioritize keyboard shortcuts and dark-mode contrast…"
+                  value={notesValue}
+                  onChange={(e) => setNotesValue(e.target.value)}
+                />
+              </Card>
+              <Card variant="minimal" padding="lg" className="flex flex-col justify-between gap-4">
+                <div className="flex flex-col gap-4">
+                  <Checkbox
+                    label="Enforce semantic design tokens"
+                    hint="Blocks hardcoded hex colors during CI checks."
+                    checked={strictTokens}
+                    onChange={(e) => setStrictTokens(e.target.checked)}
+                  />
+                  <Switch
+                    label="Auto-sync repository metadata"
+                    hint="Keeps commit counts and license badges updated."
+                    checked={autoSync}
+                    onCheckedChange={setAutoSync}
+                  />
+                </div>
+                <div className="pt-3 border-t border-outline flex flex-wrap items-center gap-3">
+                  <Mono className="text-[11px] uppercase tracking-wider">Tooltip</Mono>
+                  <Tooltip content="Undo (Cmd/Ctrl+Z)" placement="top">
+                    <Button size="sm" variant="outline">Hover or focus</Button>
+                  </Tooltip>
+                  <Tooltip content="Press Escape to dismiss" placement="bottom">
+                    <Button size="sm" variant="secondary">Bottom tooltip</Button>
+                  </Tooltip>
+                </div>
+              </Card>
+            </div>
+          </Container>
+        </Section>
+
+        {/* Feedback: Alert & Toast */}
+        <Section className="pt-0">
+          <Container>
+            <SectionHeader
+              eyebrow="Components"
+              title="Feedback: Alert & Toast"
+              description="Four semantic tones with automatic role='alert' (error/warning) or role='status' (info/success) announcements and optional recovery actions."
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+              <Card variant="minimal" padding="lg" className="flex flex-col gap-3">
+                <Alert tone="info" title="Design tokens synced">
+                  All four workspaces share the canonical --shs-* obsidian tokens.
+                </Alert>
+                <Alert tone="success" title="Build passed">
+                  Typecheck, ARIA tests, and bundle verification succeeded.
+                </Alert>
+                {showDismissibleAlert ? (
+                  <Alert
+                    tone="warning"
+                    title="Rate limit approaching"
+                    onDismiss={() => setShowDismissibleAlert(false)}
+                    action={
+                      <Button size="sm" variant="outline">
+                        Connect GitHub
+                      </Button>
+                    }
+                  >
+                    Connect a personal access token to increase API quota.
+                  </Alert>
+                ) : (
+                  <Button size="sm" variant="outline" onClick={() => setShowDismissibleAlert(true)}>
+                    Restore warning alert
+                  </Button>
+                )}
+                <Alert tone="error" title="GitHub fetch failed">
+                  Could not load repository tree (HTTP 403).
+                </Alert>
+              </Card>
+              <Card variant="minimal" padding="lg" className="flex flex-col justify-between gap-4">
+                <div className="flex flex-col gap-3">
+                  <Mono className="text-[11px] uppercase tracking-wider">Toast notifications</Mono>
+                  {showToast ? (
+                    <Toast
+                      tone="success"
+                      title="Snapshot copied"
+                      description="Shareable workspace link copied to clipboard."
+                      onDismiss={() => setShowToast(false)}
+                      action={
+                        <Button size="sm" variant="ghost" onClick={() => setShowToast(false)}>
+                          Undo
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <Button size="sm" variant="secondary" onClick={() => setShowToast(true)}>
+                      Show toast
+                    </Button>
+                  )}
+                  <Toast
+                    tone="error"
+                    title="Sync interrupted"
+                    description="Check network connectivity and retry."
+                  />
+                </div>
+                <Body className="text-mono-sm">
+                  Accessibility: Error and warning surfaces use <Mono>role=&quot;alert&quot;</Mono>; informational and success surfaces use <Mono>role=&quot;status&quot;</Mono>.
+                </Body>
+              </Card>
+            </div>
+          </Container>
+        </Section>
+
+        {/* Loading & empty states */}
+        <Section className="pt-0">
+          <Container>
+            <SectionHeader
+              eyebrow="Components"
+              title="Loading & empty states"
+              description="Dimension-reserving Spinner and Skeleton primitives prevent layout shift, while EmptyState guides users toward the next action."
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+              <Card variant="minimal" padding="lg" className="flex flex-col gap-5">
+                <div className="flex flex-wrap items-center gap-4">
+                  <Spinner size="xs" label="Syncing" />
+                  <Spinner size="sm" tone="secondary" label="Analyzing" />
+                  <Spinner size="md" label="Loading workspace" showLabel />
+                  <Spinner size="lg" tone="muted" label="Booting container" />
+                </div>
+                <div className="flex items-center gap-3 pt-3 border-t border-outline">
+                  <Skeleton variant="circle" size="md" />
+                  <Skeleton variant="text" lines={2} size="sm" />
+                </div>
+                <Skeleton variant="rect" size="sm" />
+              </Card>
+              <EmptyState
+                title="No repositories stitched yet"
+                description="Add two or more GitHub repositories to inspect components and synthesize a unified workspace."
+                action={<Button size="sm">Add repository</Button>}
+                secondaryAction={<Button size="sm" variant="outline">Browse templates</Button>}
+              />
+            </div>
+          </Container>
+        </Section>
+
         {/* Motion, shadows, z-index & opacity */}
         <Section className="pt-0 pb-20">
           <Container>
@@ -367,12 +546,14 @@ export function DesignSystemPage() {
               <Panel title="Shadows">
                 <div className="flex flex-wrap gap-4">
                   {Object.entries(shadows).map(([name, token]) => (
-                    <div
-                      key={name}
-                      className="w-16 h-16 rounded-md bg-surface border border-outline-strong"
-                      style={{ boxShadow: token.value }}
-                      title={name}
-                    />
+                    <Tooltip key={name} content={name}>
+                      <button
+                        type="button"
+                        aria-label={`Shadow token ${name}`}
+                        className="w-16 h-16 rounded-md bg-surface border border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                        style={{ boxShadow: token.value }}
+                      />
+                    </Tooltip>
                   ))}
                 </div>
               </Panel>

@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Alert } from './Alert';
 import { Button } from './Button';
-import { CardDescription, CardTitle } from './Card';
+import { CardDescription, CardTitle, InteractiveCard } from './Card';
+import { Checkbox } from './Checkbox';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
+import { EmptyState } from './EmptyState';
+import { Select } from './Select';
+import { Skeleton } from './Skeleton';
+import { Spinner } from './Spinner';
+import { Switch } from './Switch';
+import { Textarea } from './Textarea';
+import { Toast } from './Toast';
+import { Tooltip } from './Tooltip';
 
 describe('Design system primitives', () => {
   describe('Button', () => {
@@ -134,6 +144,170 @@ describe('Design system primitives', () => {
 
       expect(repoHtml).not.toContain('aria-pressed');
       expect(actionHtml).not.toContain('aria-pressed');
+    });
+  });
+
+  describe('Tooltip & InteractiveCard', () => {
+    it('links trigger to tooltip via aria-describedby and role="tooltip"', () => {
+      const html = renderToStaticMarkup(
+        <Tooltip content="Undo (Cmd/Ctrl+Z)" placement="bottom">
+          <button type="button">Undo</button>
+        </Tooltip>
+      );
+
+      const describedBy = html.match(/aria-describedby="([^"]+)"/)?.[1];
+      const tooltipId = html.match(/id="([^"]+)" role="tooltip"/)?.[1];
+
+      expect(describedBy).toBeTruthy();
+      expect(tooltipId).toBe(describedBy);
+      expect(html).toContain('Undo (Cmd/Ctrl+Z)');
+      expect(html).not.toContain('title=');
+    });
+
+    it('renders InteractiveCard with Tooltip instead of a native HTML title attribute', () => {
+      const html = renderToStaticMarkup(
+        <InteractiveCard onActivate={() => {}} triggerTitle="Inspect repository">
+          <span>shadcn/ui</span>
+        </InteractiveCard>
+      );
+
+      expect(html).toContain('role="tooltip"');
+      expect(html).toContain('Inspect repository');
+      expect(html).toContain('aria-describedby=');
+      expect(html).not.toMatch(/<button[^>]*\stitle="/);
+    });
+  });
+
+  describe('Alert & Toast', () => {
+    it('assigns role="alert" for error/warning tones and role="status" for info/success tones', () => {
+      const errorHtml = renderToStaticMarkup(
+        <Alert tone="error" title="Fetch failed" onDismiss={() => {}}>
+          Rate limit exceeded
+        </Alert>
+      );
+      const infoHtml = renderToStaticMarkup(
+        <Alert tone="info" title="Synced">
+          Latest branch loaded
+        </Alert>
+      );
+
+      expect(errorHtml).toContain('role="alert"');
+      expect(errorHtml).toContain('aria-live="assertive"');
+      expect(errorHtml).toContain('aria-label="Dismiss alert"');
+      expect(infoHtml).toContain('role="status"');
+      expect(infoHtml).toContain('aria-live="polite"');
+    });
+
+    it('renders Toast with tone-appropriate live role and omits markup when closed', () => {
+      const openHtml = renderToStaticMarkup(
+        <Toast tone="success" title="Saved" description="Workspace snapshot copied" onDismiss={() => {}} />
+      );
+      const closedHtml = renderToStaticMarkup(
+        <Toast open={false} tone="error" title="Hidden" />
+      );
+
+      expect(openHtml).toContain('role="status"');
+      expect(openHtml).toContain('aria-atomic="true"');
+      expect(openHtml).toContain('Workspace snapshot copied');
+      expect(openHtml).toContain('aria-label="Dismiss notification"');
+      expect(closedHtml).toBe('');
+    });
+  });
+
+  describe('Spinner, Skeleton & EmptyState', () => {
+    it('renders Spinner with role="status", accessible label, and explicit size classes', () => {
+      const html = renderToStaticMarkup(<Spinner size="lg" label="Syncing repository" />);
+
+      expect(html).toContain('role="status"');
+      expect(html).toContain('w-8 h-8');
+      expect(html).toContain('Syncing repository');
+    });
+
+    it('renders Skeleton as decorative aria-hidden placeholders reserving space', () => {
+      const textHtml = renderToStaticMarkup(<Skeleton variant="text" lines={3} />);
+      const circleHtml = renderToStaticMarkup(<Skeleton variant="circle" size="md" />);
+
+      expect(textHtml).toContain('aria-hidden="true"');
+      expect(textHtml.match(/animate-pulse/g)).toHaveLength(3);
+      expect(circleHtml).toContain('w-10 h-10 rounded-full');
+    });
+
+    it('renders EmptyState with heading, description, and action slot', () => {
+      const html = renderToStaticMarkup(
+        <EmptyState
+          title="No repositories connected"
+          description="Add a repository to begin stitching."
+          action={<Button size="sm">Add Repo</Button>}
+        />
+      );
+
+      expect(html).toContain('No repositories connected');
+      expect(html).toContain('Add a repository to begin stitching.');
+      expect(html).toContain('Add Repo');
+    });
+  });
+
+  describe('Form primitives: Select, Textarea, Checkbox & Switch', () => {
+    it('wires label, hint, error, aria-invalid, and aria-describedby on Select', () => {
+      const hintHtml = renderToStaticMarkup(
+        <Select
+          label="Design preset"
+          hint="Controls typography and spacing"
+          options={[{ value: 'framer', label: 'Framer Kinetic' }]}
+        />
+      );
+      const errorHtml = renderToStaticMarkup(
+        <Select
+          label="Design preset"
+          error="Please pick a preset"
+          options={[{ value: 'framer', label: 'Framer Kinetic' }]}
+        />
+      );
+
+      const selectId = errorHtml.match(/<select[^>]*\sid="([^"]+)"/)?.[1];
+      expect(hintHtml).toContain('aria-describedby=');
+      expect(hintHtml).not.toContain('aria-invalid="true"');
+      expect(errorHtml).toContain(`for="${selectId}"`);
+      expect(errorHtml).toContain('aria-invalid="true"');
+      expect(errorHtml).toContain(`aria-describedby="${selectId}-error"`);
+      expect(errorHtml).toContain(`id="${selectId}-error"`);
+    });
+
+    it('wires label, hint, error, aria-invalid, and aria-describedby on Textarea', () => {
+      const html = renderToStaticMarkup(
+        <Textarea label="Guidance" error="Notes are too long" rows={3} />
+      );
+      const textareaId = html.match(/<textarea[^>]*\sid="([^"]+)"/)?.[1];
+
+      expect(html).toContain(`for="${textareaId}"`);
+      expect(html).toContain('aria-invalid="true"');
+      expect(html).toContain(`aria-describedby="${textareaId}-error"`);
+    });
+
+    it('wires label, hint, error, aria-invalid, and aria-describedby on Checkbox', () => {
+      const html = renderToStaticMarkup(
+        <Checkbox label="Enable strict mode" hint="Validates schemas before export" />
+      );
+      const checkboxId = html.match(/<input[^>]*\sid="([^"]+)"/)?.[1];
+
+      expect(html).toContain('type="checkbox"');
+      expect(html).toContain(`for="${checkboxId}"`);
+      expect(html).toContain(`aria-describedby="${checkboxId}-hint"`);
+    });
+
+    it('renders Switch with role="switch", aria-checked, and aria-labelledby', () => {
+      const onHtml = renderToStaticMarkup(
+        <Switch checked label="Auto-sync" hint="Syncs changes automatically" />
+      );
+      const offHtml = renderToStaticMarkup(
+        <Switch checked={false} label="Auto-sync" error="Unavailable offline" />
+      );
+
+      expect(onHtml).toContain('role="switch"');
+      expect(onHtml).toContain('aria-checked="true"');
+      expect(onHtml).toContain('aria-labelledby=');
+      expect(offHtml).toContain('aria-checked="false"');
+      expect(offHtml).toContain('aria-invalid="true"');
     });
   });
 });
