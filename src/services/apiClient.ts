@@ -40,8 +40,48 @@ export function setApiSessionToken(token: string | null): void {
   }
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T | null> {
-  if (typeof fetch !== 'function') return null;
+export type ApiResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; error: string; networkError?: boolean };
+
+export class ApiClientError extends Error {
+  status: number;
+  networkError: boolean;
+
+  constructor(message: string, status: number, networkError = false) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.networkError = networkError;
+  }
+}
+
+function toUserFriendlyApiError(status: number, serverMessage?: string): string {
+  const cleaned = serverMessage?.trim();
+  if (cleaned && status >= 400 && status < 500 && cleaned.length <= 200 && !/\bstack\b|Error:/i.test(cleaned)) {
+    return cleaned;
+  }
+  if (status === 401 || status === 403) {
+    return 'Your session could not be verified. Please sign in again and retry.';
+  }
+  if (status === 429) {
+    return 'Too many requests right now. Please wait a moment and try again.';
+  }
+  if (status >= 500) {
+    return 'The service is temporarily unavailable. Please try again in a moment.';
+  }
+  return 'We could not complete your request right now. Please try again.';
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<ApiResult<T>> {
+  if (typeof fetch !== 'function') {
+    return {
+      ok: false,
+      status: 0,
+      error: 'Network requests are unavailable in this environment.',
+      networkError: true,
+    };
+  }
   try {
     const token = getApiSessionToken();
     const headers: Record<string, string> = {
@@ -54,15 +94,36 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T | nu
       headers['Content-Type'] = 'application/json';
     }
     const res = await fetchWithResilience(`/api/v1${path}`, { ...init, headers });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+    if (!res.ok) {
+      let serverMessage: string | undefined;
+      try {
+        const body = (await res.json()) as { error?: unknown; message?: unknown };
+        if (typeof body?.error === 'string') serverMessage = body.error;
+        else if (typeof body?.message === 'string') serverMessage = body.message;
+      } catch {
+        // Non-JSON error body; fall back to plain-language message
+      }
+      return {
+        ok: false,
+        status: res.status,
+        error: toUserFriendlyApiError(res.status, serverMessage),
+      };
+    }
+    const data = (await res.json()) as T;
+    return { ok: true, status: res.status, data };
   } catch {
-    return null;
+    return {
+      ok: false,
+      status: 0,
+      error: 'Unable to reach the server. Check your connection and try again.',
+      networkError: true,
+    };
   }
 }
 
 export async function checkBackendHealth(): Promise<BackendHealth | null> {
-  return apiFetch<BackendHealth>('/health');
+  const res = await apiFetch<BackendHealth>('/health');
+  return res.ok ? res.data : null;
 }
 
 export async function loginWithBackend(input: { email: string; password: string }) {
@@ -73,8 +134,8 @@ export async function loginWithBackend(input: { email: string; password: string 
       body: JSON.stringify(input),
     }
   );
-  if (res?.token) setApiSessionToken(res.token);
-  return res;
+  if (res.ok && res.data.token) setApiSessionToken(res.data.token);
+  return res.ok ? res.data : null;
 }
 
 export async function signupWithBackend(input: {
@@ -90,8 +151,8 @@ export async function signupWithBackend(input: {
       body: JSON.stringify(input),
     }
   );
-  if (res?.token) setApiSessionToken(res.token);
-  return res;
+  if (res.ok && res.data.token) setApiSessionToken(res.data.token);
+  return res.ok ? res.data : null;
 }
 
 export async function logoutBackend(): Promise<void> {
@@ -101,7 +162,7 @@ export async function logoutBackend(): Promise<void> {
 
 export async function fetchBackendProjects<T>(): Promise<T[] | null> {
   const res = await apiFetch<{ data: T[] }>('/projects');
-  return res?.data ?? null;
+  return res.ok ? res.data.data : null;
 }
 
 export async function createBackendProject<T>(input: {
@@ -115,14 +176,14 @@ export async function createBackendProject<T>(input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
-  return res?.data ?? null;
+  return res.ok ? res.data.data : null;
 }
 
 export async function deleteBackendProject(id: string): Promise<boolean> {
   const res = await apiFetch<{ deleted: boolean }>(`/projects/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
-  return Boolean(res?.deleted);
+  return res.ok && Boolean(res.data.deleted);
 }
 
 export async function submitContactToBackend(input: {
@@ -132,9 +193,13 @@ export async function submitContactToBackend(input: {
   teamSize?: string;
   intent?: string;
   message: string;
-}): Promise<{ reference: string; status: string } | null> {
-  return apiFetch<{ reference: string; status: string }>('/contact', {
+}): Promise<{ reference: string; status: string }> {
+  const res = await apiFetch<{ reference: string; status: string }>('/contact', {
     method: 'POST',
     body: JSON.stringify(input),
   });
+  if (!res.ok) {
+    throw new ApiClientError(res.error, res.status, Boolean(res.networkError));
+  }
+  return res.data;
 }
