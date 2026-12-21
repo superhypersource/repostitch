@@ -32,7 +32,7 @@ import { escapeHtml } from '../lib/format';
 
 export interface GeneratedDesignResult {
   html: string;
-  source: 'gemini' | 'openrouter' | 'local';
+  source: 'gemini' | 'openrouter' | 'openai-compatible' | 'local';
   modelId?: string;
   fallbackReason?: string;
   retakeCount?: number;

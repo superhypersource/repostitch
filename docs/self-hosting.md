@@ -45,6 +45,30 @@ and images that do not send credentials. If your policy requires
 The bundled `nginx.conf` also sets a CSP, `X-Content-Type-Options`,
 `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy`.
 
+## Local Ollama & OpenAI-compatible LLM endpoints
+
+The bundled `nginx.conf` permits loopback inference servers (`http://localhost:*`
+and `http://127.0.0.1:*`) in `Content-Security-Policy` `connect-src` and omits
+`upgrade-insecure-requests` so plain HTTP self-hosted deployments can reach local
+Ollama (`http://localhost:11434/v1`) or LM Studio (`http://localhost:1234/v1`)
+without browsers rewriting requests to `https://`.
+
+When running Ollama locally, enable browser CORS before starting the server:
+
+```bash
+OLLAMA_ORIGINS="*" ollama serve
+# Or restrict to your RepoStitch origin, e.g. OLLAMA_ORIGINS="http://localhost:8080"
+```
+
+If you deploy on Netlify (`netlify.toml`) or Vercel (`vercel.json`) and want
+browser-direct synthesis against a custom HTTPS OpenAI-compatible gateway (such
+as vLLM or LiteLLM) or a loopback server, append your endpoint origin (for
+example `https://llm.example.com` or `http://localhost:* http://127.0.0.1:*`) to
+the `connect-src` directive in `Content-Security-Policy` in `netlify.toml` or
+`vercel.json`. If targeting a plain HTTP loopback server, also remove
+`upgrade-insecure-requests` from that CSP header. Keep existing protections such
+as `object-src 'none'` and `frame-ancestors 'none'` intact.
+
 ## SPA fallback
 
 Client-side routes must resolve to `index.html`:

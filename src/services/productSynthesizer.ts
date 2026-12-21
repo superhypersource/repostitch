@@ -14,12 +14,15 @@ import { buildDesignContract } from './designPresets';
 import { fetchRepoContextForSynthesis } from './github';
 import {
   callLlmCompletion,
+  formatProviderModelBadge,
+  getActiveModelLabel,
   getStoredGeminiKey,
   getStoredLlmConfig,
   hasActiveLlmKey,
   setStoredGeminiKey,
   type LlmConfig,
   type LlmMessage,
+  type LlmProviderId,
 } from './llmProvider';
 import {
   DEFAULT_LOOP_TIMEOUT_MS,
@@ -479,7 +482,7 @@ function parseBlueprintJsonResponse(
   rawText: string,
   fallback: ProductBlueprint,
   localLiveArch: LiveProjectArchitecture,
-  provider: 'gemini' | 'openrouter',
+  provider: LlmProviderId,
   model: string
 ): ProductBlueprint | null {
   try {
@@ -896,11 +899,12 @@ Return ONLY valid JSON matching this exact schema:
     synthesisError
       ? `LLM call failed (${synthesisError}) — used Local Project Architect for "${draftBlueprint.productName}"`
       : `Synthesized "${draftBlueprint.productName}" (${
-          draftBlueprint.synthesizedBy === 'openrouter'
-            ? `OpenRouter · ${draftBlueprint.synthesizedModel || resolvedConfig.openRouterModel}`
-            : draftBlueprint.synthesizedBy === 'gemini'
-              ? 'Gemini 2.5 Flash'
-              : 'Local Engine'
+          draftBlueprint.synthesizedBy !== 'local'
+            ? formatProviderModelBadge(
+                draftBlueprint.synthesizedBy,
+                draftBlueprint.synthesizedModel || getActiveModelLabel(resolvedConfig)
+              )
+            : 'Local Engine'
         })`
   );
 

@@ -224,7 +224,7 @@ export interface ProductScreenBrief {
   targetAudience: string;
   selectedScreens: SurfaceMode[];
   designPresetId: DesignPresetId;
-  preferredProvider: 'gemini' | 'openrouter';
+  preferredProvider: 'gemini' | 'openrouter' | 'openai-compatible';
   preferredModel: string;
   additionalNotes: string;
 }
@@ -267,7 +267,7 @@ export interface ProductBlueprint {
   tagline: string;
   targetAudience: string;
   coreProblemSolved: string;
-  synthesizedBy: 'gemini' | 'openrouter' | 'local';
+  synthesizedBy: 'gemini' | 'openrouter' | 'openai-compatible' | 'local';
   synthesizedModel?: string;
   synthesisError?: string;
   generatedAt: string;
@@ -357,7 +357,7 @@ export interface StitchHtmlVersion {
   html: string;
   prompt: string;
   presetId: DesignPresetId;
-  source: 'gemini' | 'openrouter' | 'local';
+  source: 'gemini' | 'openrouter' | 'openai-compatible' | 'local';
   modelId?: string;
   fallbackReason?: string;
   retakeCount?: number;

@@ -7,7 +7,7 @@ import type {
   SurfaceMode,
   SwarmStepEntry,
 } from '../types/repostitch';
-import type { LlmMessage } from './llmProvider';
+import type { LlmMessage, LlmProviderId } from './llmProvider';
 
 export interface EvaluationReport {
   passed: boolean;
@@ -38,7 +38,7 @@ export interface RecursiveLoopOptions<T> {
     candidate: T;
     assistantMessage?: string;
     estimatedTokens?: number;
-    provider?: 'gemini' | 'openrouter';
+    provider?: LlmProviderId;
     model?: string;
   } | null>;
   deterministicPatch?: (
@@ -56,7 +56,7 @@ export interface RecursiveLoopResult<T> {
   stopReason: ConvergenceReason;
   retakeNotes: string[];
   swarmSteps: SwarmStepEntry[];
-  provider?: 'gemini' | 'openrouter';
+  provider?: LlmProviderId;
   model?: string;
   fallbackReason?: string;
 }
@@ -743,7 +743,7 @@ export async function runBoundedRecursiveRefinement<T>(
     (sum, m) => sum + estimateTokens(m.content),
     0
   );
-  let lastProvider: 'gemini' | 'openrouter' | undefined;
+  let lastProvider: LlmProviderId | undefined;
   let lastModel: string | undefined;
   let fallbackReason: string | undefined;
 
