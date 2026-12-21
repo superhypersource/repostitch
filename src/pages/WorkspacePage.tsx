@@ -393,7 +393,7 @@ export function WorkspacePage() {
                         {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
                       </span>
                     </span>
-                    <span className="font-mono text-[11px] text-on-surface-muted shrink-0">
+                    <span className="font-mono text-mono-sm text-on-surface-muted shrink-0">
                       {hasActiveAiKey ? 'Active' : 'API Key'}
                     </span>
                   </button>

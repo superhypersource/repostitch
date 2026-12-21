@@ -859,7 +859,7 @@ export function ExportShareModal() {
                       rocket_launch
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary">
+                  <span className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-secondary">
                     Vercel · Netlify
                   </span>
                 </div>
@@ -887,7 +887,7 @@ export function ExportShareModal() {
                   <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
                     <GitHubIcon className="w-4 h-4 text-on-surface" />
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-primary-soft">
+                  <span className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-primary-soft">
                     New Repo · PR
                   </span>
                 </div>
@@ -1262,7 +1262,7 @@ export function ExportShareModal() {
 
                       {prRepoCandidates.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[11px] text-on-surface-muted">
+                          <span className="font-mono text-mono-sm text-on-surface-muted">
                             {loadingUserRepos ? 'Loading repos...' : 'Quick pick:'}
                           </span>
                           {prRepoCandidates.slice(0, 5).map((candidate) => (
@@ -1270,7 +1270,7 @@ export function ExportShareModal() {
                               key={candidate.fullName}
                               type="button"
                               onClick={() => handleSelectPrRepo(candidate.fullName)}
-                              className={`px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                              className={`px-2 py-0.5 rounded border font-mono text-mono-sm transition-colors ${
                                 prTargetRepoInput === candidate.fullName
                                   ? 'bg-primary/20 border-primary text-on-surface'
                                   : 'bg-background border-outline text-on-surface-muted hover:border-outline-strong hover:text-on-surface'
@@ -1406,7 +1406,7 @@ export function ExportShareModal() {
                       <span className="font-label text-label-md text-on-surface truncate">
                         {item.title}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-secondary shrink-0">
                         {item.recommendedStack}
                       </span>
                     </div>
