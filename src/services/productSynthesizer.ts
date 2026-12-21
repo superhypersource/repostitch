@@ -788,6 +788,7 @@ export async function synthesizeProductBlueprint(params: {
   let synthesisError: string | undefined;
   const initialMessages: LlmMessage[] = [];
   const hasLlm = hasActiveLlmKey(resolvedConfig);
+  const deadlineMs = Date.now() + timeoutMs;
 
   if (hasLlm && !signal?.aborted) {
     try {
@@ -910,6 +911,9 @@ Return ONLY valid JSON matching this exact schema:
     initialCandidate: draftBlueprint,
     maxIterations,
     timeoutMs,
+    deadlineMs,
+    outputInstruction:
+      'Return ONLY the complete corrected blueprint JSON with all blocking findings resolved.',
     signal,
     agentName: 'Tom/Jerry Retaker',
     initialMessages,
@@ -919,14 +923,7 @@ Return ONLY valid JSON matching this exact schema:
         ? async ({ messages, signal: iterSignal, remainingTimeoutMs }) => {
             const completion = await callLlmCompletion({
               config: resolvedConfig,
-              messages: [
-                ...messages,
-                {
-                  role: 'user',
-                  content:
-                    'Return ONLY the complete corrected blueprint JSON with all blocking findings resolved.',
-                },
-              ],
+              messages,
               jsonMode: true,
               temperature: 0.45,
               signal: iterSignal,
