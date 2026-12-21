@@ -876,3 +876,25 @@ describe('useStitchStore canvas undo/redo history', () => {
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
 });
+
+describe('useStitchStore addRepoToCanvas preset bypass', () => {
+  it('adds a bundled preset without calling fetchGitHubRepo when no GitHub token is set', async () => {
+    await useStitchStore.getState().ensureWorkspaceInitialized();
+    fetchGitHubRepoSpy.mockReset();
+
+    useStitchStore.setState((s) => ({
+      githubToken: null,
+      workspaceRepos: s.workspaceRepos.filter((r) => r.id !== 'open-webui'),
+      connections: s.connections.filter((c) => c.source !== 'open-webui'),
+    }));
+
+    await useStitchStore.getState().addRepoToCanvas('open-webui');
+
+    expect(fetchGitHubRepoSpy).not.toHaveBeenCalled();
+    const added = useStitchStore.getState().workspaceRepos.find((r) => r.id === 'open-webui');
+    expect(added).toBeDefined();
+    expect(added?.fetchStatus).toBe('preset');
+    expect(added?.topics?.length).toBeGreaterThan(0);
+    expect(added?.readmeSummary?.length).toBeGreaterThan(0);
+  });
+});

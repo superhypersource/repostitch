@@ -168,7 +168,7 @@ export interface SwarmStepEntry {
   id: string;
   stage: SwarmStage;
   agentName: string;
-  status: 'running' | 'done' | 'retake';
+  status: 'running' | 'done' | 'retake' | 'warning';
   summary: string;
   timestamp: string;
   iteration?: number;
@@ -178,6 +178,8 @@ export interface SwarmStepEntry {
   findings?: string[];
   stopReason?: ConvergenceReason;
   surface?: SurfaceMode;
+  rateLimited?: boolean;
+  resetAt?: number | null;
 }
 
 export interface DesignContract {
