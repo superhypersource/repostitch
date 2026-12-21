@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { IconButton } from '../../design-system';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   injectGuaranteedBaseStyles,
@@ -332,22 +333,20 @@ export function LivePreviewPane() {
           {devices.map((dev) => {
             const active = previewDevice === dev.key;
             return (
-              <button
+              <IconButton
                 key={dev.key}
                 type="button"
+                variant="ghost"
+                size="xs"
                 aria-label={dev.label}
                 aria-pressed={active}
                 onClick={() => setPreviewDevice(dev.key)}
-                className={`p-1 rounded-sm transition-colors duration-state-change ease-state-change ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface'
-                    : 'text-on-surface-muted hover:text-on-surface'
-                }`}
+                className={active ? '!bg-surface-elevated !text-on-surface' : undefined}
               >
                 <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                   {dev.icon}
                 </span>
-              </button>
+              </IconButton>
             );
           })}
         </div>
@@ -367,7 +366,7 @@ export function LivePreviewPane() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setPreviewMode(m.key)}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
+                className={`inline-flex items-center gap-1.5 min-h-6 min-w-6 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
                   active
                     ? 'bg-surface-elevated text-on-surface border border-outline-strong'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -392,37 +391,39 @@ export function LivePreviewPane() {
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button
+          <IconButton
             type="button"
+            variant="ghost"
+            size="xs"
             title="Download active HTML"
             aria-label="Download generated HTML"
             onClick={handleDownloadHtml}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               download
             </span>
-          </button>
-          <button
+          </IconButton>
+          <IconButton
             type="button"
+            variant="ghost"
+            size="xs"
             aria-label="Refresh preview"
             onClick={() => {
               refreshPreview();
               appendLog('info', '[preview] Refreshed preview frame');
             }}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               refresh
             </span>
-          </button>
+          </IconButton>
           {webContainerUrl && (
             <a
               href={webContainerUrl}
               target="_blank"
               rel="noreferrer"
               aria-label="Open WebContainer preview in New Tab"
-              className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+              className="inline-flex items-center justify-center w-6 h-6 min-w-6 min-h-6 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated transition-colors"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 open_in_new
@@ -616,30 +617,34 @@ export function LivePreviewPane() {
 
           {/* Version History Switcher (v1, v2, v3) */}
           <div className="flex items-center gap-1 shrink-0">
-            <button
+            <IconButton
               type="button"
+              variant="ghost"
+              size="xs"
               disabled={activeIdx <= 0}
               onClick={() => selectHtmlVersion(activeIdx - 1)}
               aria-label="Undo to previous version"
               title="Undo to previous version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+              className="disabled:opacity-30"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 undo
               </span>
-            </button>
-            <button
+            </IconButton>
+            <IconButton
               type="button"
+              variant="ghost"
+              size="xs"
               disabled={activeIdx >= currentVersions.length - 1}
               onClick={() => selectHtmlVersion(activeIdx + 1)}
               aria-label="Redo to next version"
               title="Redo to next version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+              className="disabled:opacity-30"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 redo
               </span>
-            </button>
+            </IconButton>
             <div className="flex items-center gap-0.5 bg-surface-muted border border-outline rounded p-0.5">
               {currentVersions.slice(-4).map((ver) => {
                 const realIdx = currentVersions.indexOf(ver);
@@ -650,7 +655,7 @@ export function LivePreviewPane() {
                     type="button"
                     onClick={() => selectHtmlVersion(realIdx)}
                     title={ver.prompt}
-                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
+                    className={`inline-flex items-center justify-center min-w-6 min-h-6 px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
                       isActive
                         ? 'bg-primary text-on-primary font-semibold'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -672,7 +677,7 @@ export function LivePreviewPane() {
               }}
               aria-pressed={swarmReplayActive}
               title="Toggle multiplayer agent cursor rebuild replay over preview"
-              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+              className={`ml-1 inline-flex items-center gap-1 min-h-6 min-w-6 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
                 swarmReplayActive
                   ? 'bg-secondary/20 border-secondary text-secondary'
                   : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
@@ -688,7 +693,7 @@ export function LivePreviewPane() {
               disabled={isSynthesizing}
               onClick={() => void inventProduct()}
               title="Re-synthesize product blueprint"
-              className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
+              className="ml-1 inline-flex items-center justify-center min-h-6 min-w-6 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
             >
               {isSynthesizing ? '...' : 'Invent'}
             </button>

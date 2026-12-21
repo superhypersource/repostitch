@@ -28,7 +28,7 @@
     "onSuccess": { "value": "#09090B", "type": "color", "description": "Text on success" },
     "warning": { "value": "#F59E0B", "type": "color", "description": "Warning states, star badges" },
     "onWarning": { "value": "#09090B", "type": "color", "description": "Text on warning" },
-    "error": { "value": "#EF4444", "type": "color", "description": "Error states" },
+    "error": { "value": "#F87171", "type": "color", "description": "Error states" },
     "onError": { "value": "#1C1C1C", "type": "color", "description": "Text on error" }
   },
   "borderRadius": {

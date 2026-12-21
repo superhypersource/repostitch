@@ -75,7 +75,7 @@ export const colors = {
   onSuccess: { value: '#09090B', type: 'color' as const, description: 'Text on success' },
   warning: { value: '#F59E0B', type: 'color' as const, description: 'Warning states, star badges' },
   onWarning: { value: '#09090B', type: 'color' as const, description: 'Text on warning' },
-  error: { value: '#EF4444', type: 'color' as const, description: 'Error states' },
+  error: { value: '#F87171', type: 'color' as const, description: 'Error states' },
   onError: { value: '#1C1C1C', type: 'color' as const, description: 'Text on error' },
 } as const;
 
