@@ -29,6 +29,7 @@ import {
 } from './recursiveRefinementEngine';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 import { escapeHtml } from '../lib/format';
+import canonicalTokensCss from '../../design/tokens/tokens.css?raw';
 
 export interface GeneratedDesignResult {
   html: string;
@@ -146,11 +147,8 @@ export function injectGuaranteedBaseStyles(
   repos: RepoItem[] = []
 ): string {
   const preset = resolveEffectivePreset(presetId, repos);
-  const t = preset.paletteTokens;
-  const isLight = preset.themeMode === 'light';
-  const onPrimary = isLight ? '#FFFFFF' : '#09090B';
-  const radiusBtn = preset.id === 'tactile' ? '9999px' : '8px';
-  const radiusCard = preset.id === 'tactile' ? '16px' : '12px';
+  const radiusBtn = preset.id === 'tactile' ? 'var(--shs-radius-full)' : 'var(--shs-radius-default)';
+  const radiusCard = preset.id === 'tactile' ? 'var(--shs-radius-lg)' : 'var(--shs-radius-md)';
 
   const stripped = html.replace(
     /<style\s+id=["']repostitch-guaranteed-base["'][\s\S]*?<\/style>\s*/gi,
@@ -158,75 +156,65 @@ export function injectGuaranteedBaseStyles(
   );
 
   const styleBlock = `<style id="repostitch-guaranteed-base">
-  :root {
-    --rs-bg: ${t.background};
-    --rs-surface: ${t.surface};
-    --rs-surface-muted: ${t.surfaceMuted};
-    --rs-text: ${t.text};
-    --rs-muted: ${t.mutedText};
-    --rs-border: ${t.border};
-    --rs-primary: ${t.primary};
-    --rs-secondary: ${t.secondary};
-    --rs-on-primary: ${onPrimary};
-  }
+${canonicalTokensCss.trim()}
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
     margin: 0;
     padding: 0;
     min-height: 100%;
-    background-color: var(--rs-bg);
-    color: var(--rs-text);
-    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--shs-color-surface-void);
+    color: var(--shs-color-text-primary);
+    font-family: var(--shs-typography-font-family-sans);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
-  h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -0.02em; color: var(--rs-text); }
-  p { margin: 0; color: var(--rs-muted); }
-  a { color: var(--rs-secondary); text-decoration: none; }
+  h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -0.02em; color: var(--shs-color-text-primary); }
+  p { margin: 0; color: var(--shs-color-text-secondary); }
+  a { color: var(--shs-color-accent-secondary); text-decoration: none; }
   a:hover { text-decoration: underline; }
   code, pre, .font-mono, .mono {
-    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--shs-typography-font-family-mono);
   }
   button {
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--shs-typography-font-size-sm);
     font-weight: 500;
-    color: var(--rs-text);
-    background-color: var(--rs-surface);
-    border: 1px solid var(--rs-border);
+    color: var(--shs-color-text-primary);
+    background-color: var(--shs-color-surface-card);
+    border: 1px solid var(--shs-color-border-default);
     border-radius: ${radiusBtn};
     padding: 7px 12px;
     cursor: pointer;
-    transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out, background-color 180ms ease-out, box-shadow 220ms ease-out;
+    transition: border-color var(--shs-motion-duration-state-change) var(--shs-motion-easing-state-change), transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out, background-color 180ms ease-out, box-shadow 220ms ease-out;
   }
-  button:hover { border-color: var(--rs-primary); transform: translateY(-1px); }
+  button:hover { border-color: var(--shs-color-accent-primary); transform: translateY(-1px); }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-    outline: 2px solid var(--rs-primary);
+    outline: 2px solid var(--shs-color-accent-focus);
     outline-offset: 2px;
   }
   input, textarea, select {
     font-family: inherit;
-    font-size: 13px;
-    color: var(--rs-text);
-    background-color: var(--rs-bg);
-    border: 1px solid var(--rs-border);
+    font-size: var(--shs-typography-font-size-sm);
+    color: var(--shs-color-text-primary);
+    background-color: var(--shs-color-surface-void);
+    border: 1px solid var(--shs-color-border-default);
     border-radius: ${radiusBtn};
     padding: 8px 12px;
     outline: none;
   }
-  input:focus, textarea:focus, select:focus { border-color: var(--rs-primary); }
+  input:focus, textarea:focus, select:focus { border-color: var(--shs-color-accent-primary); }
   header, nav {
-    background-color: var(--rs-surface-muted);
-    border-color: var(--rs-border);
+    background-color: var(--shs-color-surface-muted);
+    border-color: var(--shs-color-border-default);
   }
   article, .card {
-    background-color: var(--rs-surface);
-    border: 1px solid var(--rs-border);
+    background-color: var(--shs-color-surface-card);
+    border: 1px solid var(--shs-color-border-default);
     border-radius: ${radiusCard};
     transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease-out, box-shadow 240ms ease-out;
   }
   article:hover, .card:hover {
-    border-color: color-mix(in srgb, var(--rs-primary) 45%, var(--rs-border));
+    border-color: color-mix(in srgb, var(--shs-color-accent-primary) 45%, var(--shs-color-border-default));
     transform: translateY(-2px);
   }
   @keyframes rsFadeSlideUp {
@@ -250,14 +238,14 @@ export function injectGuaranteedBaseStyles(
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
   table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 8px 12px; border-bottom: 1px solid var(--rs-border); text-align: left; font-size: 13px; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--shs-color-border-default); text-align: left; font-size: var(--shs-typography-font-size-sm); }
   pre {
-    background-color: var(--rs-bg);
-    border: 1px solid var(--rs-border);
-    border-radius: 8px;
+    background-color: var(--shs-color-surface-void);
+    border: 1px solid var(--shs-color-border-default);
+    border-radius: var(--shs-radius-default);
     padding: 12px;
     overflow-x: auto;
-    font-size: 12px;
+    font-size: var(--shs-typography-font-size-xs);
   }
   .hidden { display: none !important; }
   .flex { display: flex; }
@@ -268,27 +256,27 @@ export function injectGuaranteedBaseStyles(
   .justify-between { justify-content: space-between; }
   .justify-center { justify-content: center; }
   .grid { display: grid; }
-  .gap-2 { gap: 8px; }
+  .gap-2 { gap: var(--shs-spacing-sm); }
   .gap-3 { gap: 12px; }
-  .gap-4 { gap: 16px; }
-  .p-2 { padding: 8px; }
+  .gap-4 { gap: var(--shs-spacing-md); }
+  .p-2 { padding: var(--shs-spacing-sm); }
   .p-3 { padding: 12px; }
-  .p-4 { padding: 16px; }
-  .p-6 { padding: 24px; }
+  .p-4 { padding: var(--shs-spacing-md); }
+  .p-6 { padding: var(--shs-spacing-lg); }
   .w-full { width: 100%; }
   .mx-auto { margin-left: auto; margin-right: auto; }
-  .rounded { border-radius: 8px; }
-  .rounded-lg { border-radius: 12px; }
-  .rounded-xl { border-radius: 16px; }
-  .rounded-2xl { border-radius: 20px; }
-  .rounded-full { border-radius: 9999px; }
-  .border { border: 1px solid var(--rs-border); }
-  .text-xs { font-size: 12px; }
-  .text-sm { font-size: 13px; }
-  .text-base { font-size: 15px; }
-  .text-lg { font-size: 18px; }
+  .rounded { border-radius: var(--shs-radius-default); }
+  .rounded-lg { border-radius: var(--shs-radius-md); }
+  .rounded-xl { border-radius: var(--shs-radius-lg); }
+  .rounded-2xl { border-radius: var(--shs-radius-xl); }
+  .rounded-full { border-radius: var(--shs-radius-full); }
+  .border { border: 1px solid var(--shs-color-border-default); }
+  .text-xs { font-size: var(--shs-typography-font-size-xs); }
+  .text-sm { font-size: var(--shs-typography-font-size-sm); }
+  .text-base { font-size: var(--shs-typography-font-size-base); }
+  .text-lg { font-size: var(--shs-typography-font-size-lg); }
   .text-xl { font-size: 20px; }
-  .text-2xl { font-size: 24px; }
+  .text-2xl { font-size: var(--shs-typography-font-size-xl); }
   .font-semibold { font-weight: 600; }
   .font-bold { font-weight: 700; }
   .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -342,9 +330,9 @@ export function buildLocalStitchHtml(params: {
   const preset = resolveEffectivePreset(presetId, repos);
   const t = preset.paletteTokens;
   const isLight = preset.themeMode === 'light';
-  const radiusCard = preset.id === 'tactile' ? '16px' : '12px';
-  const radiusBtn = preset.id === 'tactile' ? '9999px' : '8px';
-  const primaryText = isLight ? '#FFFFFF' : '#09090B';
+  const radiusCard = preset.id === 'tactile' ? 'var(--shs-radius-lg)' : 'var(--shs-radius-md)';
+  const radiusBtn = preset.id === 'tactile' ? 'var(--shs-radius-full)' : 'var(--shs-radius-default)';
+  const primaryText = 'var(--shs-color-accent-on-primary)';
 
   const repoPayload = repos.map((r) => {
     const dossier = getOrBuildRepoDossier(r);
@@ -1637,7 +1625,7 @@ function applyDeterministicHtmlPatch(params: {
     if (!btn.dataset.rsBound) {
       btn.dataset.rsBound = '1';
       btn.addEventListener('click', function () {
-        btn.style.borderColor = 'var(--rs-secondary, #06B6D4)';
+        btn.style.borderColor = 'var(--shs-color-accent-secondary)';
       });
     }
   });
@@ -1646,6 +1634,25 @@ function applyDeterministicHtmlPatch(params: {
       ? current.replace(/<\/body>/i, `${interactiveScript}\n</body>`)
       : `${current}\n${interactiveScript}`;
     notes.push('Deterministic Guard: Attached interactive fallback event bindings');
+  }
+
+  // 3b. Migrate any legacy --rs-* custom properties to canonical --shs-* tokens
+  const LEGACY_RS_TOKEN_MAP: Record<string, string> = {
+    '--rs-bg': '--shs-color-surface-void',
+    '--rs-surface': '--shs-color-surface-card',
+    '--rs-surface-muted': '--shs-color-surface-muted',
+    '--rs-text': '--shs-color-text-primary',
+    '--rs-muted': '--shs-color-text-secondary',
+    '--rs-border': '--shs-color-border-default',
+    '--rs-primary': '--shs-color-accent-primary',
+    '--rs-secondary': '--shs-color-accent-secondary',
+    '--rs-on-primary': '--shs-color-accent-on-primary',
+  };
+  if (/--rs-[a-z0-9-]+/i.test(current)) {
+    current = current.replace(/--rs-[a-z0-9-]+/gi, (match) => {
+      return LEGACY_RS_TOKEN_MAP[match.toLowerCase()] ?? '--shs-color-accent-primary';
+    });
+    notes.push('Deterministic Guard: Migrated legacy --rs-* custom properties to canonical --shs-* tokens');
   }
 
   // 4. Strip accidental Lorem ipsum / placeholder copy
@@ -1662,12 +1669,12 @@ function applyDeterministicHtmlPatch(params: {
     (r) => !current.toLowerCase().includes(r.slug.toLowerCase())
   );
   if (missingRepos.length > 0) {
-    const coverageStrip = `<section style="margin:12px auto;max-width:960px;padding:12px 16px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-  <span style="font-size:11px;color:var(--rs-muted,#A1A1AA);font-family:ui-monospace,monospace;">Synced Stack:</span>
+    const coverageStrip = `<section style="margin:12px auto;max-width:960px;padding:12px 16px;border-radius:var(--shs-radius-md);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-card);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+  <span style="font-size:11px;color:var(--shs-color-text-secondary);font-family:var(--shs-typography-font-family-mono);">Synced Stack:</span>
   ${missingRepos
     .map(
       (r) =>
-        `<span style="padding:3px 8px;border-radius:6px;border:1px solid var(--rs-border,#27272A);font-size:11px;font-family:ui-monospace,monospace;color:var(--rs-secondary,#06B6D4);">${escapeHtml(
+        `<span style="padding:3px 8px;border-radius:var(--shs-radius-sm);border:1px solid var(--shs-color-border-default);font-size:11px;font-family:var(--shs-typography-font-family-mono);color:var(--shs-color-accent-secondary);">${escapeHtml(
           r.slug
         )} (${escapeHtml(r.framework)})</span>`
     )
@@ -1941,28 +1948,28 @@ function buildLocalFeatureWidget(
 
   if (/\b(pricing|plan|tier|billing|subscription)\b/.test(lower)) {
     return `
-  <section id="refined-pricing" style="margin:20px auto;max-width:1040px;padding:24px;border-radius:14px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);">
+  <section id="refined-pricing" style="margin:20px auto;max-width:1040px;padding:24px;border-radius:var(--shs-radius-md);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-card);">
     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;">
       <div>
-        <div style="font-family:ui-monospace,monospace;font-size:11px;color:var(--rs-secondary,#06B6D4);text-transform:uppercase;letter-spacing:.08em;">Pricing</div>
+        <div style="font-family:var(--shs-typography-font-family-mono);font-size:11px;color:var(--shs-color-accent-secondary);text-transform:uppercase;letter-spacing:.08em;">Pricing</div>
         <h3 style="font-size:18px;margin-top:2px;">Simple plans for ${safeProduct}</h3>
       </div>
-      <button type="button" onclick="var el=this;var yr=el.dataset.yr==='1';el.dataset.yr=yr?'0':'1';el.textContent=yr?'Switch to Annual (-20%)':'Switch to Monthly';document.querySelectorAll('[data-rs-price]').forEach(function(p){p.textContent=yr?p.dataset.mo:p.dataset.yrPrice;});" style="font-family:ui-monospace,monospace;font-size:11px;">Switch to Annual (-20%)</button>
+      <button type="button" onclick="var el=this;var yr=el.dataset.yr==='1';el.dataset.yr=yr?'0':'1';el.textContent=yr?'Switch to Annual (-20%)':'Switch to Monthly';document.querySelectorAll('[data-rs-price]').forEach(function(p){p.textContent=yr?p.dataset.mo:p.dataset.yrPrice;});" style="font-family:var(--shs-typography-font-family-mono);font-size:11px;">Switch to Annual (-20%)</button>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
-      <div style="padding:16px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+      <div style="padding:16px;border-radius:var(--shs-radius-default);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-void);">
         <div style="font-weight:600;">Starter</div>
         <div data-rs-price data-mo="$0/mo" data-yr-price="$0/mo" style="font-size:24px;font-weight:700;margin:8px 0;">$0/mo</div>
         <p style="font-size:12px;margin-bottom:12px;">Up to 3 projects powered by ${primarySlug}.</p>
         <button type="button" onclick="this.textContent='Current Plan ✓';" style="width:100%;">Start Free</button>
       </div>
-      <div style="padding:16px;border-radius:10px;border:1px solid var(--rs-primary,#8B5CF6);background:var(--rs-bg,#09090B);">
-        <div style="font-weight:600;color:var(--rs-primary,#8B5CF6);">Pro</div>
+      <div style="padding:16px;border-radius:var(--shs-radius-default);border:1px solid var(--shs-color-accent-primary);background:var(--shs-color-surface-void);">
+        <div style="font-weight:600;color:var(--shs-color-accent-primary);">Pro</div>
         <div data-rs-price data-mo="$19/mo" data-yr-price="$15/mo" style="font-size:24px;font-weight:700;margin:8px 0;">$19/mo</div>
         <p style="font-size:12px;margin-bottom:12px;">Unlimited stitches, private repos &amp; custom exports.</p>
-        <button type="button" onclick="this.textContent='Selected Pro ✓';" style="width:100%;background:var(--rs-primary,#8B5CF6);color:var(--rs-on-primary,#09090B);border-color:var(--rs-primary,#8B5CF6);">Choose Pro</button>
+        <button type="button" onclick="this.textContent='Selected Pro ✓';" style="width:100%;background:var(--shs-color-accent-primary);color:var(--shs-color-accent-on-primary);border-color:var(--shs-color-accent-primary);">Choose Pro</button>
       </div>
-      <div style="padding:16px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+      <div style="padding:16px;border-radius:var(--shs-radius-default);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-void);">
         <div style="font-weight:600;">Team</div>
         <div data-rs-price data-mo="$39/mo" data-yr-price="$31/mo" style="font-size:24px;font-weight:700;margin:8px 0;">$39/mo</div>
         <p style="font-size:12px;margin-bottom:12px;">25 seats, audit log, RBAC &amp; priority runner.</p>
@@ -1974,62 +1981,62 @@ function buildLocalFeatureWidget(
 
   if (/\b(agent|console|terminal|chat|prompt|cli)\b/.test(lower)) {
     return `
-  <section id="refined-console" style="margin:20px auto;max-width:1040px;padding:18px;border-radius:14px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);">
+  <section id="refined-console" style="margin:20px auto;max-width:1040px;padding:18px;border-radius:var(--shs-radius-md);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-card);">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
       <strong style="font-size:14px;">Interactive Agent Console · ${safeProduct}</strong>
-      <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--rs-secondary,#06B6D4);">Ready · ${repos.length} modules</span>
+      <span style="font-family:var(--shs-typography-font-family-mono);font-size:11px;color:var(--shs-color-accent-secondary);">Ready · ${repos.length} modules</span>
     </div>
-    <div id="rs-console-feed" style="font-family:ui-monospace,monospace;font-size:12px;background:var(--rs-bg,#09090B);border:1px solid var(--rs-border,#27272A);border-radius:8px;padding:12px;min-height:84px;max-height:160px;overflow:auto;margin-bottom:10px;color:var(--rs-muted,#A1A1AA);">
+    <div id="rs-console-feed" style="font-family:var(--shs-typography-font-family-mono);font-size:12px;background:var(--shs-color-surface-void);border:1px solid var(--shs-color-border-default);border-radius:var(--shs-radius-default);padding:12px;min-height:84px;max-height:160px;overflow:auto;margin-bottom:10px;color:var(--shs-color-text-secondary);">
       <div>[system] Mounted ${repos.map((r) => escapeHtml(r.slug)).join(', ')}</div>
     </div>
-    <form onsubmit="event.preventDefault();var inp=this.querySelector('input');var feed=document.getElementById('rs-console-feed');if(inp&&inp.value.trim()&&feed){var d=document.createElement('div');d.style.color='var(--rs-secondary,#06B6D4)';d.textContent='▶ '+inp.value.trim()+' — executed across ${primarySlug} (200 OK)';feed.appendChild(d);feed.scrollTop=feed.scrollHeight;inp.value='';}" style="display:flex;gap:8px;">
+    <form onsubmit="event.preventDefault();var inp=this.querySelector('input');var feed=document.getElementById('rs-console-feed');if(inp&&inp.value.trim()&&feed){var d=document.createElement('div');d.style.color='var(--shs-color-accent-secondary)';d.textContent='▶ '+inp.value.trim()+' — executed across ${primarySlug} (200 OK)';feed.appendChild(d);feed.scrollTop=feed.scrollHeight;inp.value='';}" style="display:flex;gap:8px;">
       <input type="text" placeholder="Run command or prompt ${primarySlug}..." style="flex:1;" />
-      <button type="submit" style="background:var(--rs-primary,#8B5CF6);color:var(--rs-on-primary,#09090B);border-color:var(--rs-primary,#8B5CF6);">Execute</button>
+      <button type="submit" style="background:var(--shs-color-accent-primary);color:var(--shs-color-accent-on-primary);border-color:var(--shs-color-accent-primary);">Execute</button>
     </form>
   </section>`;
   }
 
   if (/\b(chart|analytics|metric|telemetry|kpi|graph|stats)\b/.test(lower)) {
     return `
-  <section id="refined-analytics" style="margin:20px auto;max-width:1040px;padding:20px;border-radius:14px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);">
+  <section id="refined-analytics" style="margin:20px auto;max-width:1040px;padding:20px;border-radius:var(--shs-radius-md);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-card);">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
       <strong style="font-size:15px;">Live Telemetry &amp; Throughput · ${safeProduct}</strong>
-      <span style="font-family:ui-monospace,monospace;font-size:11px;color:#22C55E;">99.98% Healthy</span>
+      <span style="font-family:var(--shs-typography-font-family-mono);font-size:11px;color:var(--shs-color-status-success);">99.98% Healthy</span>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
-      <div style="padding:12px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
-        <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);">Requests / min</div>
+      <div style="padding:12px;border-radius:var(--shs-radius-default);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-void);">
+        <div style="font-size:11px;color:var(--shs-color-text-secondary);">Requests / min</div>
         <div style="font-size:22px;font-weight:700;margin-top:4px;">14,820</div>
       </div>
-      <div style="padding:12px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
-        <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);">Median Latency</div>
-        <div style="font-size:22px;font-weight:700;color:var(--rs-secondary,#06B6D4);margin-top:4px;">24 ms</div>
+      <div style="padding:12px;border-radius:var(--shs-radius-default);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-void);">
+        <div style="font-size:11px;color:var(--shs-color-text-secondary);">Median Latency</div>
+        <div style="font-size:22px;font-weight:700;color:var(--shs-color-accent-secondary);margin-top:4px;">24 ms</div>
       </div>
-      <div style="padding:12px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
-        <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);">Active Repos</div>
-        <div style="font-size:22px;font-weight:700;color:var(--rs-primary,#8B5CF6);margin-top:4px;">${repos.length}</div>
+      <div style="padding:12px;border-radius:var(--shs-radius-default);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-void);">
+        <div style="font-size:11px;color:var(--shs-color-text-secondary);">Active Repos</div>
+        <div style="font-size:22px;font-weight:700;color:var(--shs-color-accent-primary);margin-top:4px;">${repos.length}</div>
       </div>
     </div>
-    <svg viewBox="0 0 600 72" style="width:100%;height:72px;margin-top:14px;border-radius:8px;background:var(--rs-bg,#09090B);border:1px solid var(--rs-border,#27272A);" aria-hidden="true">
-      <polyline fill="none" stroke="var(--rs-secondary,#06B6D4)" stroke-width="2.5" points="12,56 90,48 168,52 246,32 324,38 402,18 480,24 588,12" />
+    <svg viewBox="0 0 600 72" style="width:100%;height:72px;margin-top:14px;border-radius:var(--shs-radius-default);background:var(--shs-color-surface-void);border:1px solid var(--shs-color-border-default);" aria-hidden="true">
+      <polyline fill="none" stroke="var(--shs-color-accent-secondary)" stroke-width="2.5" points="12,56 90,48 168,52 246,32 324,38 402,18 480,24 588,12" />
     </svg>
   </section>`;
   }
 
   return `
-  <section style="margin:20px auto;max-width:1040px;padding:18px;border-radius:14px;border:1px solid var(--rs-primary,#8B5CF6);background:var(--rs-surface,#18181B);">
+  <section style="margin:20px auto;max-width:1040px;padding:18px;border-radius:var(--shs-radius-md);border:1px solid var(--shs-color-accent-primary);background:var(--shs-color-surface-card);">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
       <strong style="font-size:14px;">${escapeHtml(instruction)}</strong>
-      <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--rs-secondary,#06B6D4);">${repos.length} repos wired</span>
+      <span style="font-family:var(--shs-typography-font-family-mono);font-size:11px;color:var(--shs-color-accent-secondary);">${repos.length} repos wired</span>
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
       ${repos
         .slice(0, 4)
         .map(
           (r) =>
-            `<div style="padding:10px 12px;border-radius:8px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
-              <div style="font-family:ui-monospace,monospace;font-size:12px;color:var(--rs-text,#FAFAFA);">${escapeHtml(r.slug)}</div>
-              <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);margin-top:4px;">${escapeHtml(r.framework)} · ${escapeHtml(r.architectureLayer)}</div>
+            `<div style="padding:10px 12px;border-radius:var(--shs-radius-default);border:1px solid var(--shs-color-border-default);background:var(--shs-color-surface-void);">
+              <div style="font-family:var(--shs-typography-font-family-mono);font-size:12px;color:var(--shs-color-text-primary);">${escapeHtml(r.slug)}</div>
+              <div style="font-size:11px;color:var(--shs-color-text-secondary);margin-top:4px;">${escapeHtml(r.framework)} · ${escapeHtml(r.architectureLayer)}</div>
             </div>`
         )
         .join('')}

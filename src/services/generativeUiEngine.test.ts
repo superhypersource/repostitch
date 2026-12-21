@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DESIGN_PRESETS } from './designPresets';
 import { PRESET_REPOS } from './github';
 import { buildLocalBlueprint } from './productSynthesizer';
 import {
@@ -7,6 +8,8 @@ import {
   injectPreviewRuntimeBridge,
   refineStitchHtml,
 } from './generativeUiEngine';
+import { evaluateHtmlRubric } from './recursiveRefinementEngine';
+import { auditHtmlTokens } from '../../shared/tokenAudit.mjs';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -84,10 +87,36 @@ describe('generativeUiEngine local synthesis & refinement', () => {
     expect(consoleRes.html).toContain('id="refined-console"');
   });
 
-  it('switches light theme smoothly via injectGuaranteedBaseStyles', () => {
+  it('emits canonical --shs-* tokens with zero --rs-* variables via injectGuaranteedBaseStyles', () => {
     const styled = injectGuaranteedBaseStyles('<html><head></head><body><h1>Test</h1></body></html>', 'crisp-saas');
-    expect(styled).toContain('--rs-bg: #F8FAFC');
-    expect(styled).toContain('--rs-surface: #FFFFFF');
+    expect(styled).toContain('--shs-color-surface-void');
+    expect(styled).toContain('--shs-color-surface-card');
+    expect(styled).not.toMatch(/--rs-[a-z0-9-]+/i);
+
+    const audit = auditHtmlTokens(styled);
+    expect(audit.passed).toBe(true);
+    expect(audit.violations).toEqual([]);
+  });
+
+  it('maps all DESIGN_PRESETS to canonical --shs-* references with zero raw hex values and blocks --rs-* in evaluateHtmlRubric', () => {
+    for (const preset of Object.values(DESIGN_PRESETS)) {
+      for (const swatch of preset.swatchColors) {
+        expect(swatch).toMatch(/^var\(--shs-/);
+        expect(swatch).not.toMatch(/#[0-9a-f]{3,8}/i);
+      }
+      for (const tokenRef of Object.values(preset.paletteTokens)) {
+        expect(tokenRef).toMatch(/^var\(--shs-/);
+      }
+    }
+
+    const legacyHtml = `<!DOCTYPE html><html lang="en"><head><style>:root { --rs-bg: #09090B; }</style></head><body><main><h1>Legacy</h1><p>shadcn/ui and open-webui</p><button id="a">Go</button></main><script>document.getElementById('a').addEventListener('click', ()=>{});</script></body></html>`;
+    const report = evaluateHtmlRubric({
+      html: legacyHtml,
+      repos: sampleRepos,
+      surface: 'dashboard',
+    });
+    expect(report.passed).toBe(false);
+    expect(report.findings.some((f) => f.id === 'html-legacy-rs-tokens' && f.severity === 'blocking')).toBe(true);
   });
 
   it('preserves HTML documents larger than 24000 chars without silent slicing and runs rubric audit in refineStitchHtml', async () => {

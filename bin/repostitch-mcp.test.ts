@@ -49,9 +49,12 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
         'repostitch_projects_create',
         'repostitch_stitch',
         'repostitch_export',
+        'stitch_project',
+        'export_build',
+        'create_pull_request',
       ])
     );
-    expect(REPOSTITCH_MCP_TOOLS.length).toBe(5);
+    expect(REPOSTITCH_MCP_TOOLS.length).toBe(8);
 
     const unknown = await handleMcpMessage({
       jsonrpc: '2.0',
@@ -254,5 +257,125 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
       .map((l) => JSON.parse(l));
     expect(frames[0].result.protocolVersion).toBe('2025-03-26');
     expect(frames[1].result).toEqual({});
+  });
+
+  it('executes stitch_project, export_build, and create_pull_request with token verification', async () => {
+    const zip = new JSZip();
+    zip.file('design/tokens/tokens.css', ':root { --shs-color-surface-void: #000000; }\n');
+    zip.file('index.html', '<!DOCTYPE html><html><body class="bg-background text-on-background">App</body></html>');
+    const zipBuffer = await zip.generateAsync({ type: 'nodebuffer' });
+
+    const server = http.createServer((req, res) => {
+      if (req.url === '/api/v1/projects/proj-mcp/stitch' && req.method === 'POST') {
+        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: 'bld-mcp-1', status: 'ready', duration_ms: 12 }));
+        return;
+      }
+      if (req.url === '/api/v1/builds/bld-mcp-1/export' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/zip' });
+        res.end(zipBuffer);
+        return;
+      }
+      // Mock GitHub API endpoints on the same local test server
+      if (req.url === '/repos/superhypersource/demo-app' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ default_branch: 'main' }));
+        return;
+      }
+      if (req.url === '/repos/superhypersource/demo-app/git/ref/heads/main' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ object: { sha: 'base-sha' } }));
+        return;
+      }
+      if (req.url === '/repos/superhypersource/demo-app/git/commits/base-sha' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ tree: { sha: 'base-tree' } }));
+        return;
+      }
+      if (req.url === '/repos/superhypersource/demo-app/git/trees' && req.method === 'POST') {
+        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sha: 'tree-sha' }));
+        return;
+      }
+      if (req.url === '/repos/superhypersource/demo-app/git/commits' && req.method === 'POST') {
+        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sha: 'commit-sha' }));
+        return;
+      }
+      if (req.url === '/repos/superhypersource/demo-app/git/refs' && req.method === 'POST') {
+        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ref: 'refs/heads/repostitch/mcp-pr' }));
+        return;
+      }
+      if (req.url === '/repos/superhypersource/demo-app/pulls' && req.method === 'POST') {
+        res.writeHead(201, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            number: 77,
+            html_url: 'https://github.com/superhypersource/demo-app/pull/77',
+          })
+        );
+        return;
+      }
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: `Not found: ${req.method} ${req.url}` } }));
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const outDir = path.join(createTempDir('repostitch-mcp-export-'), 'out');
+
+    try {
+      const stitchRes = await handleMcpMessage({
+        jsonrpc: '2.0',
+        id: 201,
+        method: 'tools/call',
+        params: {
+          name: 'stitch_project',
+          arguments: { projectId: 'proj-mcp', preset: 'framer', apiUrl: baseUrl, token: 'tok' },
+        },
+      });
+      expect(stitchRes?.result?.isError).toBe(false);
+      expect(JSON.parse(stitchRes?.result?.content[0].text).build.id).toBe('bld-mcp-1');
+
+      const exportRes = await handleMcpMessage({
+        jsonrpc: '2.0',
+        id: 202,
+        method: 'tools/call',
+        params: {
+          name: 'export_build',
+          arguments: { buildId: 'bld-mcp-1', outDir, apiUrl: baseUrl, token: 'tok' },
+        },
+      });
+      expect(exportRes?.result?.isError).toBe(false);
+      expect(JSON.parse(exportRes?.result?.content[0].text).buildId).toBe('bld-mcp-1');
+      expect(fs.existsSync(path.join(outDir, 'index.html'))).toBe(true);
+
+      const prRes = await handleMcpMessage({
+        jsonrpc: '2.0',
+        id: 203,
+        method: 'tools/call',
+        params: {
+          name: 'create_pull_request',
+          arguments: {
+            buildId: 'bld-mcp-1',
+            repo: 'superhypersource/demo-app',
+            branchName: 'repostitch/mcp-pr',
+            apiUrl: baseUrl,
+            token: 'tok',
+            githubToken: 'ghp_test',
+            githubApiBaseUrl: baseUrl,
+          },
+        },
+      });
+      expect(prRes?.result?.isError).toBe(false);
+      const prPayload = JSON.parse(prRes?.result?.content[0].text);
+      expect(prPayload.prNumber).toBe(77);
+      expect(prPayload.prUrl).toBe('https://github.com/superhypersource/demo-app/pull/77');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

@@ -4,7 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { apiRequest, extractZipBuffer } from './repostitch.mjs';
+import { auditProjectFilesForTokens } from '../shared/tokenAudit.mjs';
+import {
+  apiRequest,
+  createPullRequestFromBuild,
+  extractZipBuffer,
+  unpackZipFiles,
+} from './repostitch.mjs';
 
 export const MCP_PROTOCOL_VERSION = '2025-03-26';
 const SERVER_INFO = {
@@ -103,6 +109,68 @@ export const REPOSTITCH_MCP_TOOLS = [
         apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
         token: { type: 'string', description: 'Optional Bearer token override.' },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'stitch_project',
+    description:
+      'Stitch an existing RepoStitch project by projectId (or create and stitch a new project) using canonical @superhypersource/tokens.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string', description: 'Existing project ID to stitch.' },
+        name: { type: 'string', description: 'Project name when creating a new project.' },
+        repos: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'List of GitHub repository slugs to stitch.',
+        },
+        preset: { type: 'string', description: 'Design preset identifier (defaults to "framer").' },
+        description: { type: 'string', description: 'Optional project brief or prompt.' },
+        outDir: { type: 'string', description: 'Optional output directory to extract exported build files.' },
+        apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
+        token: { type: 'string', description: 'Optional Bearer token override.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'export_build',
+    description:
+      'Export a RepoStitch build archive, run @superhypersource/tokens compliance verification, and optionally extract files to disk.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        buildId: { type: 'string', description: 'Build ID to export.' },
+        projectId: { type: 'string', description: 'Project ID to stitch and export when buildId is omitted.' },
+        outDir: { type: 'string', description: 'Optional output directory to extract files to.' },
+        apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
+        token: { type: 'string', description: 'Optional Bearer token override.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_pull_request',
+    description:
+      'Export a RepoStitch build, verify @superhypersource/tokens compliance (failing fast on violations), and open a GitHub pull request using GITHUB_TOKEN.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        buildId: { type: 'string', description: 'Build ID to export and open a PR for.' },
+        projectId: { type: 'string', description: 'Project ID to stitch and open a PR for when buildId is omitted.' },
+        repo: { type: 'string', description: 'Target GitHub repository in "owner/repo" format.' },
+        baseBranch: { type: 'string', description: 'Base branch name (defaults to "main").' },
+        branchName: { type: 'string', description: 'Feature branch name for the pull request.' },
+        title: { type: 'string', description: 'Pull request title.' },
+        body: { type: 'string', description: 'Pull request body description.' },
+        githubToken: { type: 'string', description: 'Optional GitHub token override (defaults to GITHUB_TOKEN env).' },
+        githubApiBaseUrl: { type: 'string', description: 'Optional GitHub API base URL override.' },
+        apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
+        token: { type: 'string', description: 'Optional Bearer token override.' },
+      },
+      required: ['repo'],
       additionalProperties: false,
     },
   },
@@ -345,6 +413,143 @@ async function executeRepostitchTool(name, args, hooks = {}) {
       await extractZipFn(zipBuf, outDir);
       emitProgress?.(2, 2, 'Export complete');
       return { buildId, outDir };
+    }
+
+    case 'stitch_project': {
+      const totalSteps = args.outDir ? 3 : 2;
+      let project = null;
+      let projectId = args.projectId;
+
+      if (!projectId) {
+        emitProgress?.(0, totalSteps, 'Creating RepoStitch project');
+        const created = await requestFn(
+          apiUrl,
+          token,
+          '/api/v1/projects',
+          reqOpts({
+            method: 'POST',
+            body: {
+              name: args.name || 'MCP Stitch',
+              repos:
+                Array.isArray(args.repos) && args.repos.length > 0
+                  ? args.repos
+                  : ['shadcn/ui', 'open-webui'],
+              preset: args.preset || config.default_preset || 'framer',
+              description: args.description || '',
+            },
+          })
+        );
+        throwIfAborted(signal);
+        project = created.data;
+        projectId = project.id;
+      }
+
+      emitProgress?.(1, totalSteps, 'Running RepoStitch build');
+      const build = await requestFn(
+        apiUrl,
+        token,
+        `/api/v1/projects/${encodeURIComponent(projectId)}/stitch`,
+        reqOpts({
+          method: 'POST',
+          body: {
+            ...(Array.isArray(args.repos) && args.repos.length > 0
+              ? { repos: args.repos }
+              : project?.repoSlugs
+                ? { repos: project.repoSlugs }
+                : {}),
+            ...(args.preset || project?.presetId
+              ? { preset: args.preset || project.presetId }
+              : {}),
+          },
+        })
+      );
+      throwIfAborted(signal);
+
+      let outDir = null;
+      if (args.outDir) {
+        emitProgress?.(2, totalSteps, 'Downloading and extracting stitch archive');
+        const zipBuf = await requestFn(
+          apiUrl,
+          token,
+          `/api/v1/builds/${encodeURIComponent(build.id)}/export`,
+          reqOpts({ binary: true })
+        );
+        throwIfAborted(signal);
+        await extractZipFn(zipBuf, args.outDir);
+        outDir = args.outDir;
+      }
+
+      emitProgress?.(totalSteps, totalSteps, 'Completed stitch_project');
+      return { projectId, project, build, outDir };
+    }
+
+    case 'export_build': {
+      let buildId = args.buildId;
+      if (!buildId && !args.projectId) {
+        throw new Error('Provide either "buildId" or "projectId".');
+      }
+
+      emitProgress?.(0, 2, buildId ? 'Fetching build archive' : 'Triggering project stitch build');
+      if (!buildId && args.projectId) {
+        const build = await requestFn(
+          apiUrl,
+          token,
+          `/api/v1/projects/${encodeURIComponent(args.projectId)}/stitch`,
+          reqOpts({ method: 'POST', body: {} })
+        );
+        throwIfAborted(signal);
+        buildId = build.id;
+      }
+
+      emitProgress?.(1, 2, 'Downloading build archive and auditing tokens');
+      const zipBuf = await requestFn(
+        apiUrl,
+        token,
+        `/api/v1/builds/${encodeURIComponent(buildId)}/export`,
+        reqOpts({ binary: true })
+      );
+      throwIfAborted(signal);
+
+      const files = await unpackZipFiles(zipBuf);
+      const tokenAudit = auditProjectFilesForTokens(files);
+
+      let outDir = null;
+      if (args.outDir) {
+        await extractZipFn(zipBuf, args.outDir);
+        outDir = args.outDir;
+      }
+
+      emitProgress?.(2, 2, 'Export complete');
+      return {
+        buildId,
+        outDir,
+        fileCount: files.length,
+        files: files.map((f) => f.path),
+        tokenAudit,
+      };
+    }
+
+    case 'create_pull_request': {
+      emitProgress?.(0, 2, 'Exporting build and running @superhypersource/tokens audit');
+      const result = await createPullRequestFromBuild({
+        apiUrl,
+        token,
+        buildId: args.buildId,
+        projectId: args.projectId,
+        repo: args.repo,
+        baseBranch: args.baseBranch || 'main',
+        branchName: args.branchName,
+        title: args.title,
+        body: args.body,
+        githubToken: args.githubToken ?? defaults.githubToken ?? process.env.GITHUB_TOKEN ?? '',
+        githubApiBaseUrl: args.githubApiBaseUrl ?? defaults.githubApiBaseUrl,
+        requestFn,
+        fetchImpl: defaults.fetchImpl ?? fetch,
+        signal,
+      });
+      throwIfAborted(signal);
+      emitProgress?.(2, 2, `Opened pull request #${result.prNumber}`);
+      return result;
     }
 
     default:

@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
+import { auditProjectFilesForTokens } from '../shared/tokenAudit.mjs';
+import { createGitHubPullRequest, parseOwnerRepo } from '../shared/githubPr.mjs';
 
 const CONFIG_PATH = path.join(os.homedir(), '.config', 'repostitch', 'config.json');
 
@@ -255,6 +257,141 @@ export async function extractZipBuffer(buffer, outDir) {
   }
 }
 
+export async function unpackZipFiles(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const files = [];
+
+  for (const [relPath, entry] of Object.entries(zip.files)) {
+    if (relPath.includes('\0')) {
+      throw new Error(`Unsafe archive entry path: ${relPath}`);
+    }
+    if (
+      path.isAbsolute(relPath) ||
+      relPath.startsWith('/') ||
+      relPath.startsWith('\\') ||
+      /^[a-zA-Z]:/.test(relPath)
+    ) {
+      throw new Error(`Archive entry escapes output directory: ${relPath}`);
+    }
+    const normalizedRelPath = relPath.replace(/\\/g, '/');
+    const resolvedRoot = path.resolve('/repostitch-virtual-root');
+    const dest = path.resolve(resolvedRoot, normalizedRelPath);
+    const relative = path.relative(resolvedRoot, dest);
+    if (
+      relative === '..' ||
+      relative.startsWith(`..${path.sep}`) ||
+      relative.startsWith('../') ||
+      relative.startsWith('..\\') ||
+      path.isAbsolute(relative) ||
+      relative.includes('\0')
+    ) {
+      throw new Error(`Archive entry escapes output directory: ${relPath}`);
+    }
+    if (entry.dir) continue;
+    if (relative === '') {
+      throw new Error(`Unsafe archive entry path: ${relPath}`);
+    }
+    files.push({
+      path: normalizedRelPath.replace(/^\/+/, ''),
+      content: await entry.async('string'),
+    });
+  }
+
+  return files;
+}
+
+export async function createPullRequestFromBuild(options) {
+  const {
+    apiUrl,
+    token = '',
+    buildId: explicitBuildId,
+    projectId,
+    repo,
+    baseBranch = 'main',
+    branchName,
+    title,
+    body,
+    githubToken = process.env.GITHUB_TOKEN || '',
+    requestFn = apiRequest,
+    fetchImpl = fetch,
+    githubApiBaseUrl,
+    signal,
+  } = options;
+
+  const parsedRepo = parseOwnerRepo(repo);
+  if (!parsedRepo) {
+    const err = new Error('Provide a valid target repository via --repo <owner/repo>.');
+    err.status = 422;
+    throw err;
+  }
+
+  let buildId = explicitBuildId;
+  if (!buildId && projectId) {
+    const build = await requestFn(
+      apiUrl,
+      token,
+      `/api/v1/projects/${encodeURIComponent(projectId)}/stitch`,
+      { method: 'POST', body: {}, signal, fetchImpl }
+    );
+    buildId = build.id;
+  }
+  if (!buildId) {
+    const err = new Error('Provide --build <id> or --project <id>.');
+    err.status = 422;
+    throw err;
+  }
+
+  const zipBuf = await requestFn(
+    apiUrl,
+    token,
+    `/api/v1/builds/${encodeURIComponent(buildId)}/export`,
+    { binary: true, signal, fetchImpl }
+  );
+
+  const files = await unpackZipFiles(zipBuf);
+  const tokenAudit = auditProjectFilesForTokens(files);
+  if (!tokenAudit.passed) {
+    const err = new Error(`Token compliance audit failed: ${tokenAudit.summary}`);
+    err.status = 422;
+    err.tokenAudit = tokenAudit;
+    throw err;
+  }
+
+  const resolvedBranch = branchName || `repostitch/build-${buildId}`;
+  const resolvedTitle = title || `feat: stitch build ${buildId} via RepoStitch`;
+  const resolvedBody =
+    body ||
+    [
+      `Automated pull request opened by RepoStitch for build \`${buildId}\`.`,
+      '',
+      `- Verified files: ${files.length}`,
+      `- Token audit: passed (${tokenAudit.auditedFiles.length} source files checked against \`@superhypersource/tokens\`)`,
+    ].join('\n');
+
+  const pr = await createGitHubPullRequest({
+    token: githubToken,
+    owner: parsedRepo.owner,
+    repo: parsedRepo.repo,
+    baseBranch,
+    branchName: resolvedBranch,
+    title: resolvedTitle,
+    body: resolvedBody,
+    files,
+    fetchImpl,
+    apiBaseUrl: githubApiBaseUrl,
+  });
+
+  return {
+    buildId,
+    ...pr,
+    tokenAudit: {
+      passed: true,
+      auditedFiles: tokenAudit.auditedFiles.length,
+      summary: tokenAudit.summary,
+    },
+  };
+}
+
 function printHelp() {
   console.log(`RepoStitch CLI (MIT)
 
@@ -267,6 +404,7 @@ Usage:
   repostitch projects delete <id> [--json]
   repostitch stitch --repo <slug> [--preset <id>] [--name <name>] [--out <dir>] [--json]
   repostitch export (--project <id> | --build <id>) [--output <dir>] [--json]
+  repostitch pr (--build <id> | --project <id>) --repo <owner/repo> [--base <branch>] [--branch <name>] [--title <title>] [--json]
   repostitch mcp
 `);
 }
@@ -419,6 +557,30 @@ async function main() {
       await extractZipBuffer(zipBuf, outDir);
       if (asJson) console.log(JSON.stringify({ buildId, outDir }));
       else console.log(`Exported build ${buildId} -> ${outDir}`);
+      return;
+    }
+
+    if (cmd === 'pr') {
+      const targetRepo = flags.repo[0] || '';
+      const result = await createPullRequestFromBuild({
+        apiUrl,
+        token,
+        buildId: flags.build,
+        projectId: flags.project,
+        repo: targetRepo,
+        baseBranch: flags.base || 'main',
+        branchName: flags.branch,
+        title: flags.title,
+        body: flags.body,
+        githubToken: flags['github-token'] || process.env.GITHUB_TOKEN || '',
+      });
+      if (asJson) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(
+          `Opened PR #${result.prNumber} on ${result.fullName} (${result.branchName}): ${result.prUrl}`
+        );
+      }
       return;
     }
 

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
-import { apiRequest, extractZipBuffer, writeConfig } from './repostitch.mjs';
+import { apiRequest, createPullRequestFromBuild, extractZipBuffer, writeConfig } from './repostitch.mjs';
 
 const tempDirs: string[] = [];
 
@@ -218,6 +218,99 @@ describe('repostitch CLI security helpers', () => {
         })
       ).rejects.toThrow(/not found/i);
       expect(getAttempts).toBe(1);
+    });
+  });
+
+  describe('createPullRequestFromBuild (repostitch pr)', () => {
+    it('fails fast on hardcoded hex or --rs-* token violations without calling GitHub API', async () => {
+      const zip = new JSZip();
+      zip.file('index.html', '<!DOCTYPE html><html><body class="bg-[#09090B]">Bad</body></html>');
+      zip.file('src/index.css', ':root { --rs-bg: #111111; }');
+      const zipBuf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      const githubCalls: string[] = [];
+      const mockFetch = async (url: string) => {
+        if (url.includes('/api/v1/builds/bld_bad/export')) {
+          return new Response(zipBuf, { status: 200, headers: { 'Content-Type': 'application/zip' } });
+        }
+        githubCalls.push(url);
+        return new Response(JSON.stringify({}), { status: 200 });
+      };
+
+      await expect(
+        createPullRequestFromBuild({
+          apiUrl: 'http://127.0.0.1:8787',
+          repostitchToken: 'rsk_test',
+          githubToken: 'ghp_test',
+          buildId: 'bld_bad',
+          repo: 'superhypersource/demo-app',
+          fetchImpl: mockFetch,
+        })
+      ).rejects.toThrow(/Token audit failed/i);
+
+      expect(githubCalls).toEqual([]);
+    });
+
+    it('exports a token-compliant build and opens a GitHub PR via Git Data + Pulls API', async () => {
+      const zip = new JSZip();
+      zip.file('design/tokens/tokens.css', ':root { --shs-color-surface-void: #000000; }\n');
+      zip.file('index.html', '<!DOCTYPE html><html><body class="bg-background text-on-background">OK</body></html>');
+      zip.file('src/index.css', "@import '../design/tokens/tokens.css';\n");
+      const zipBuf = await zip.generateAsync({ type: 'nodebuffer' });
+
+      const calls: Array<{ method: string; url: string }> = [];
+      const mockFetch = async (url: string, init?: RequestInit) => {
+        const method = (init?.method || 'GET').toUpperCase();
+        calls.push({ method, url });
+
+        if (url.includes('/api/v1/builds/bld_ok/export')) {
+          return new Response(zipBuf, { status: 200, headers: { 'Content-Type': 'application/zip' } });
+        }
+        if (url.endsWith('/repos/superhypersource/demo-app') && method === 'GET') {
+          return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+        }
+        if (url.endsWith('/git/ref/heads/main') && method === 'GET') {
+          return new Response(JSON.stringify({ object: { sha: 'base-sha-1' } }), { status: 200 });
+        }
+        if (url.endsWith('/git/commits/base-sha-1') && method === 'GET') {
+          return new Response(JSON.stringify({ tree: { sha: 'base-tree-1' } }), { status: 200 });
+        }
+        if (url.endsWith('/git/trees') && method === 'POST') {
+          return new Response(JSON.stringify({ sha: 'new-tree-1' }), { status: 201 });
+        }
+        if (url.endsWith('/git/commits') && method === 'POST') {
+          return new Response(JSON.stringify({ sha: 'new-commit-1' }), { status: 201 });
+        }
+        if (url.endsWith('/git/refs') && method === 'POST') {
+          return new Response(JSON.stringify({ ref: 'refs/heads/repostitch/bld_ok' }), { status: 201 });
+        }
+        if (url.endsWith('/pulls') && method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              number: 42,
+              html_url: 'https://github.com/superhypersource/demo-app/pull/42',
+            }),
+            { status: 201 }
+          );
+        }
+        return new Response(JSON.stringify({ message: `Unexpected ${method} ${url}` }), { status: 404 });
+      };
+
+      const result = await createPullRequestFromBuild({
+        apiUrl: 'http://127.0.0.1:8787',
+        repostitchToken: 'rsk_test',
+        githubToken: 'ghp_test',
+        buildId: 'bld_ok',
+        repo: 'superhypersource/demo-app',
+        branchName: 'repostitch/bld_ok',
+        fetchImpl: mockFetch,
+      });
+
+      expect(result.prNumber).toBe(42);
+      expect(result.prUrl).toBe('https://github.com/superhypersource/demo-app/pull/42');
+      expect(result.branchName).toBe('repostitch/bld_ok');
+      expect(result.fileCount).toBe(3);
+      expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/pulls'))).toBe(true);
     });
   });
 });
