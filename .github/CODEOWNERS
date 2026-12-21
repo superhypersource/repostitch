@@ -1,21 +1,21 @@
 # Default reviewers by area. Keep this small and current.
 # See https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
 
-* @repostitch/maintainers
+* @superhypersource/maintainers
 
 # Runtime and security-sensitive surfaces need a second pair of eyes.
-/src/services/ @repostitch/runtime
-/src/store/ @repostitch/runtime
-/src/auth/ @repostitch/security
-/src/org/ @repostitch/security
-/nginx.conf @repostitch/security
-/Dockerfile @repostitch/security
-/docker-compose.yml @repostitch/security
-/.github/ @repostitch/maintainers
+/src/services/ @superhypersource/runtime
+/src/store/ @superhypersource/runtime
+/src/auth/ @superhypersource/security
+/src/org/ @superhypersource/security
+/nginx.conf @superhypersource/security
+/Dockerfile @superhypersource/security
+/docker-compose.yml @superhypersource/security
+/.github/ @superhypersource/maintainers
 
 # Design system changes affect every page.
-/src/design-system/ @repostitch/design
-/src/index.css @repostitch/design
-/design-tokens.json @repostitch/design
-/tailwind.config.js @repostitch/design
-/docs/design-system.md @repostitch/design
+/src/design-system/ @superhypersource/design
+/src/index.css @superhypersource/design
+/design-tokens.json @superhypersource/design
+/tailwind.config.js @superhypersource/design
+/docs/design-system.md @superhypersource/design

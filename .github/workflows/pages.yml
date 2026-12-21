@@ -31,6 +31,8 @@ jobs:
       - name: Build for GitHub Pages
         run: |
           npm run typecheck
+          npm run test
+          npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md
           npx vite build --base=/repostitch/
           cp dist/index.html dist/404.html
 
