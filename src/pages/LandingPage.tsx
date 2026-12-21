@@ -33,6 +33,10 @@ import {
   Headline,
   Mono,
   Section,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   SectionHeader,
   StatusDot,
   Title,
@@ -551,6 +555,7 @@ export function LandingPage() {
         {/* 3. Framed 3-Pane Architecture Showcase */}
         <Section id="preview" className="pt-0 pb-20">
           <Container>
+            <Tabs value={previewSurface} onChange={setPreviewSurface}>
             <div className="rounded-xl border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-surface/80">
               {/* Window chrome */}
               <div className="px-gutter-md py-2.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-gutter-md">
@@ -567,7 +572,7 @@ export function LandingPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
                     Vite HMR · Live
                   </span>
-                  <div className="flex items-center p-0.5 rounded bg-surface border border-outline" role="tablist" aria-label="Preview surface">
+                  <TabList className="flex items-center p-0.5 rounded bg-surface border border-outline" aria-label="Preview surface">
                     {(
                       [
                         { key: 'landing', label: 'Landing' },
@@ -575,12 +580,9 @@ export function LandingPage() {
                         { key: 'mobile', label: 'Mobile' },
                       ] as const
                     ).map((s) => (
-                      <button
+                      <Tab
                         key={s.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={previewSurface === s.key}
-                        onClick={() => setPreviewSurface(s.key)}
+                        value={s.key}
                         className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
                           previewSurface === s.key
                             ? 'bg-primary text-on-primary'
@@ -588,9 +590,9 @@ export function LandingPage() {
                         }`}
                       >
                         {s.label}
-                      </button>
+                      </Tab>
                     ))}
-                  </div>
+                  </TabList>
                   <span className="font-mono text-mono-sm text-secondary hidden sm:inline">
                     {previewRepos.length} repos linked
                   </span>
@@ -648,7 +650,10 @@ export function LandingPage() {
                 </div>
 
                 {/* Live iframe preview + WebContainer console footer */}
-                <div className="lg:col-span-8 rounded-lg bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[480px]">
+                <TabPanel
+                  value={previewSurface}
+                  className="lg:col-span-8 rounded-lg bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[480px]"
+                >
                   <iframe
                     key={`${selectedPreset}-${previewSurface}-${previewRepos.map((r) => r.slug).join(',')}-${promptInput}`}
                     srcDoc={liveLandingPreviewHtml}
@@ -662,9 +667,10 @@ export function LandingPage() {
                     </span>
                     <span className="text-success">[vite] hmr ready · {previewRepos.length} modules stitched</span>
                   </div>
-                </div>
+                </TabPanel>
               </div>
             </div>
+            </Tabs>
           </Container>
         </Section>
 

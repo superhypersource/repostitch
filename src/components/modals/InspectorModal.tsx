@@ -4,6 +4,7 @@ import { fetchRepoComponentSource } from '../../services/github';
 import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Icon, IconButton } from '../../design-system';
 
 export function InspectorModal() {
   const {
@@ -200,16 +201,16 @@ export function InspectorModal() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <IconButton
+              variant="outline"
+              size="sm"
               onClick={() => void refreshRepoFromGitHub(repo.id)}
+              aria-label="Sync live file tree from GitHub"
               title="Sync live file tree from GitHub"
-              className="inline-flex items-center justify-center w-8 h-8 rounded bg-surface text-on-surface-muted border border-outline transition-colors duration-state-change ease-state-change hover:text-on-surface hover:border-outline-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="bg-surface text-on-surface-muted border-outline hover:text-on-surface hover:border-outline-strong"
             >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                sync
-              </span>
-            </button>
+              <Icon name="sync" className="text-[17px]" />
+            </IconButton>
             <button
               type="button"
               onClick={closeInspector}

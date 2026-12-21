@@ -109,13 +109,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
             />
           </svg>
         ) : startIcon ? (
-          <span className={cn('inline-flex items-center justify-center shrink-0', iconSize[size])}>
+          <span
+            aria-hidden="true"
+            className={cn('inline-flex items-center justify-center shrink-0', iconSize[size])}
+          >
             {startIcon}
           </span>
         ) : null}
         <span className="truncate">{children}</span>
         {!loading && endIcon && (
-          <span className={cn('inline-flex items-center justify-center shrink-0', iconSize[size])}>
+          <span
+            aria-hidden="true"
+            className={cn('inline-flex items-center justify-center shrink-0', iconSize[size])}
+          >
             {endIcon}
           </span>
         )}
@@ -149,7 +155,9 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
         aria-label={ariaLabel}
         {...props}
       >
-        {children}
+        <span aria-hidden="true" className="inline-flex items-center justify-center">
+          {children}
+        </span>
       </Button>
     );
   }

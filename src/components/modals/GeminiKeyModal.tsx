@@ -7,6 +7,7 @@ import {
 } from '../../services/llmProvider';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Icon } from '../../design-system';
 
 export function GeminiKeyModal() {
   const {
@@ -205,9 +206,7 @@ export function GeminiKeyModal() {
                     aria-label={showKey ? 'Hide API key' : 'Show API key'}
                     className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                   >
-                    <span className="material-symbols-outlined text-[17px]">
-                      {showKey ? 'visibility_off' : 'visibility'}
-                    </span>
+                    <Icon name={showKey ? 'visibility_off' : 'visibility'} className="text-[17px]" />
                   </button>
                 </div>
                 <p className="text-body-md text-on-surface-muted">
@@ -238,9 +237,7 @@ export function GeminiKeyModal() {
                   aria-label={showKey ? 'Hide API key' : 'Show API key'}
                   className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
                 >
-                  <span className="material-symbols-outlined text-[17px]">
-                    {showKey ? 'visibility_off' : 'visibility'}
-                  </span>
+                  <Icon name={showKey ? 'visibility_off' : 'visibility'} className="text-[17px]" />
                 </button>
               </div>
               <p className="text-body-md text-on-surface-muted">

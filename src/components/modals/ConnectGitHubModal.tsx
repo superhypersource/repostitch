@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
+import { Icon } from '../../design-system';
 
 export function ConnectGitHubModal() {
   const {
@@ -169,9 +170,7 @@ export function ConnectGitHubModal() {
                 aria-label={showToken ? 'Hide token' : 'Show token'}
                 className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
               >
-                <span className="material-symbols-outlined text-[17px]">
-                  {showToken ? 'visibility_off' : 'visibility'}
-                </span>
+                <Icon name={showToken ? 'visibility_off' : 'visibility'} className="text-[17px]" />
               </button>
             </div>
             <p className="text-body-md text-on-surface-muted">
