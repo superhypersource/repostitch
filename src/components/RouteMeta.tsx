@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { getDoc } from '../business/docs';
+import { setTelemetryRoute, startWebVitalsObserver } from '../services/telemetry';
 
 const STATIC_META: Record<string, { title: string; description: string }> = {
   '/': {
@@ -141,6 +142,11 @@ function applyMeta(meta: PageMeta, pathname: string) {
  */
 export function RouteMeta() {
   const { pathname } = useLocation();
+
+  useEffect(() => {
+    startWebVitalsObserver(pathname);
+    setTelemetryRoute(pathname);
+  }, [pathname]);
 
   useEffect(() => {
     let cancelled = false;

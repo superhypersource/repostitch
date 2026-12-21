@@ -21,7 +21,8 @@
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run test && npm run build",
     "assets": "node scripts/generate-assets.mjs",
-    "licenses": "node scripts/licenses.mjs"
+    "licenses": "node scripts/licenses.mjs",
+    "ux:proposals": "node scripts/generate-ux-proposals.mjs"
   },
   "dependencies": {
     "@webcontainer/api": "^1.5.1",

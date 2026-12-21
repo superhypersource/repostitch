@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { trackFunnelEvent } from '../services/telemetry';
 import { MarketingLayout } from '../components/layout/MarketingLayout';
 import {
   CtaSection,
@@ -31,7 +32,12 @@ export function PricingPage() {
   const setBillingCycle = useOrgStore((s) => s.setBillingCycle);
   const currentPlan = useOrgStore((s) => s.org.plan);
 
+  useEffect(() => {
+    trackFunnelEvent('pricing_view', { cycle: 'annual' }, '/pricing');
+  }, []);
+
   const onSelect = (plan: Plan) => {
+    trackFunnelEvent('pricing_plan_select', { planId: plan.id, cycle }, '/pricing');
     if (plan.id === 'enterprise') {
       navigate('/contact?intent=enterprise');
       return;
@@ -59,7 +65,10 @@ export function PricingPage() {
               <button
                 key={c}
                 type="button"
-                onClick={() => setCycle(c)}
+                onClick={() => {
+                  setCycle(c);
+                  trackFunnelEvent('pricing_cycle_toggle', { cycle: c }, '/pricing');
+                }}
                 aria-pressed={cycle === c}
                 className={`px-4 py-1.5 rounded-full font-label text-label-md capitalize transition-colors ${
                   cycle === c ? 'bg-gradient-to-r from-primary to-secondary text-on-primary' : 'text-on-surface-muted hover:text-on-surface'

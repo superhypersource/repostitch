@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import {
+  applyTelemetryEvents,
+  buildTelemetrySummary,
+  createEmptyTelemetryState,
+  ensureTelemetryState,
+  pruneTelemetryState,
+} from './telemetry.mjs';
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -297,6 +304,7 @@ export function createSeedState(options = {}) {
       : [],
     contacts: [],
     webhooks: [],
+    telemetry: createEmptyTelemetryState(),
   };
 
   applyEnvAdminBootstrap(state, env);
@@ -388,6 +396,7 @@ export class RepoStitchDb {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1) {
+          ensureTelemetryState(parsed);
           if (applyEnvAdminBootstrap(parsed, env)) {
             this.data = parsed;
             this.#writeSync();
@@ -554,5 +563,24 @@ export class RepoStitchDb {
     }
     this.save();
     return entry;
+  }
+
+  recordTelemetryEvents(events, nowMs = Date.now()) {
+    const telemetry = ensureTelemetryState(this.data);
+    applyTelemetryEvents(telemetry, events, nowMs);
+    this.save();
+    return { accepted: events.length, dropped: 0 };
+  }
+
+  pruneTelemetry(nowMs = Date.now()) {
+    const telemetry = ensureTelemetryState(this.data);
+    pruneTelemetryState(telemetry, nowMs);
+    this.save();
+    return telemetry;
+  }
+
+  getTelemetrySummary(options = {}) {
+    const telemetry = ensureTelemetryState(this.data);
+    return buildTelemetrySummary(telemetry, options);
   }
 }

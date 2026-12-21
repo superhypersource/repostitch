@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { DEMO_CREDENTIALS, useAuthStore } from '../../auth/authStore';
 import { Button, Input, Mono } from '../../design-system';
+import { trackFunnelEvent } from '../../services/telemetry';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
 
 interface LocationState {
@@ -18,24 +19,39 @@ export function LoginPage() {
 
   const from = (location.state as LocationState | null)?.from ?? '/dashboard';
 
+  useEffect(() => {
+    trackFunnelEvent('login_view', undefined, '/login');
+  }, []);
+
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
+    trackFunnelEvent('login_submit', undefined, '/login');
     const result = signIn({ email, password });
     if (!result.ok) {
       setError(result.error ?? 'Unable to sign in.');
+      trackFunnelEvent('login_error', { outcome: 'error' }, '/login');
       return;
     }
+    trackFunnelEvent('login_success', { outcome: 'success' }, '/login');
     navigate(from, { replace: true });
   };
 
   const useDemo = () => {
+    trackFunnelEvent('login_demo', undefined, '/login');
     const result = signIn(DEMO_CREDENTIALS);
-    if (result.ok) navigate(from, { replace: true });
-    else setError(result.error ?? 'Demo sign-in failed.');
+    if (result.ok) {
+      trackFunnelEvent('login_success', { outcome: 'success' }, '/login');
+      navigate(from, { replace: true });
+    } else {
+      trackFunnelEvent('login_error', { outcome: 'error' }, '/login');
+      setError(result.error ?? 'Demo sign-in failed.');
+    }
   };
 
   const oauth = (provider: 'github' | 'google') => {
+    trackFunnelEvent('login_oauth', { provider }, '/login');
     signInOAuth(provider);
+    trackFunnelEvent('login_success', { provider, outcome: 'success' }, '/login');
     navigate(from, { replace: true });
   };
 

@@ -1,0 +1,43 @@
+name: Weekly UX Proposals
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-proposals:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate weekly UX proposals
+        env:
+          REPOSTITCH_TELEMETRY_SUMMARY_URL: ${{ vars.REPOSTITCH_TELEMETRY_SUMMARY_URL }}
+          REPOSTITCH_API_TOKEN: ${{ secrets.REPOSTITCH_API_TOKEN }}
+        run: |
+          if [ -n "$REPOSTITCH_TELEMETRY_SUMMARY_URL" ]; then
+            node scripts/generate-ux-proposals.mjs --url "$REPOSTITCH_TELEMETRY_SUMMARY_URL" --days 7 --out ux-proposals.json
+          else
+            node scripts/generate-ux-proposals.mjs --days 7 --out ux-proposals.json
+          fi
+
+      - name: Upload UX proposals artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-ux-proposals
+          path: ux-proposals.json
+          retention-days: 30
