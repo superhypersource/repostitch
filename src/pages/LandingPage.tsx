@@ -7,6 +7,7 @@ import { ImportSheetModal } from '../components/modals/ImportSheetModal';
 import { SiteFooter } from '../components/layout/SiteFooter';
 import { SiteHeader } from '../components/layout/SiteHeader';
 import { SkipLink } from '../components/layout/SkipLink';
+import { getScrollBehavior } from '../lib/motion';
 import { DESIGN_PRESETS } from '../services/designPresets';
 import {
   createPlaceholderRepo,
@@ -310,7 +311,7 @@ export function LandingPage() {
     setLandingRepos(tpl.repos);
     setSelectedPreset(tpl.presetId);
     setPromptInput(tpl.prompt);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: getScrollBehavior() });
   };
 
   const previewRepos: RepoItem[] = useMemo(() => {

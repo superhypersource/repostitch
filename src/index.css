@@ -82,6 +82,10 @@
   .stitch-edge-animated {
     animation: none;
   }
+
+  .react-flow__edge-path {
+    transition: none;
+  }
 }
 
 @keyframes fadeIn {
