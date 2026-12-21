@@ -310,7 +310,12 @@ export function LandingPage() {
     setLandingRepos(tpl.repos);
     setSelectedPreset(tpl.presetId);
     setPromptInput(tpl.prompt);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    void launchWorkspaceWithRepos(tpl.repos, [], {
+      prompt: tpl.prompt,
+      presetId: tpl.presetId,
+      autoBuild: true,
+    });
+    navigate('/workspace');
   };
 
   const previewRepos: RepoItem[] = useMemo(() => {
@@ -713,7 +718,7 @@ export function LandingPage() {
           <Container>
             <SectionHeader
               title="Popular multi-repo stitches"
-              description="Instant browser templates. Remix one to prefill the studio."
+              description="Instant browser templates. Remix one to launch the studio directly."
               action={
                 <Link
                   to="/templates"

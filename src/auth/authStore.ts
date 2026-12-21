@@ -32,9 +32,12 @@ interface AccountRecord {
   createdAt: string;
 }
 
+export type AuthErrorField = 'name' | 'email' | 'password' | 'form';
+
 export interface AuthResult {
   ok: boolean;
   error?: string;
+  field?: AuthErrorField;
 }
 
 interface AuthState {
@@ -42,7 +45,7 @@ interface AuthState {
   accounts: AccountRecord[];
   signUp: (input: { name: string; email: string; password: string }) => AuthResult;
   signIn: (input: { email: string; password: string; provider?: AuthProvider }) => AuthResult;
-  signInOAuth: (provider: Exclude<AuthProvider, 'email'>, profile?: { name: string; email: string }) => void;
+  signInOAuth: (provider: Exclude<AuthProvider, 'email'>, profile?: { name: string; email: string }) => AuthResult;
   signOut: () => void;
   updateProfile: (updates: Partial<Pick<AuthUser, 'name' | 'email' | 'avatarUrl' | 'plan'>>) => void;
   isAuthenticated: () => boolean;
@@ -92,11 +95,11 @@ export const useAuthStore = create<AuthState>()(
 
       signUp: ({ name, email, password }) => {
         const normalized = normalizeEmail(email);
-        if (!name.trim()) return { ok: false, error: 'Please enter your name.' };
-        if (!isValidEmail(normalized)) return { ok: false, error: 'Enter a valid email address.' };
-        if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+        if (!name.trim()) return { ok: false, field: 'name', error: 'Please enter your name.' };
+        if (!isValidEmail(normalized)) return { ok: false, field: 'email', error: 'Enter a valid email address.' };
+        if (password.length < 8) return { ok: false, field: 'password', error: 'Password must be at least 8 characters.' };
         if (get().accounts.some((a) => a.email === normalized)) {
-          return { ok: false, error: 'An account with this email already exists. Sign in instead.' };
+          return { ok: false, field: 'email', error: 'An account with this email already exists. Sign in instead.' };
         }
 
         const account: AccountRecord = {
@@ -124,10 +127,10 @@ export const useAuthStore = create<AuthState>()(
         const normalized = normalizeEmail(email);
         const account = get().accounts.find((a) => a.email === normalized);
         if (!account) {
-          return { ok: false, error: 'No account found for that email. Create one to get started.' };
+          return { ok: false, field: 'email', error: 'No account found for that email. Create one to get started.' };
         }
         if (account.passwordHash !== hashPassword(password)) {
-          return { ok: false, error: 'Incorrect password. Try again.' };
+          return { ok: false, field: 'password', error: 'Incorrect password. Try again.' };
         }
         const user: AuthUser = {
           id: account.id,
@@ -143,12 +146,20 @@ export const useAuthStore = create<AuthState>()(
       },
 
       signInOAuth: (provider, profile) => {
-        const email = normalizeEmail(profile?.email ?? `${provider}.user@repostitch.dev`);
+        const providerLabel = provider === 'github' ? 'GitHub' : 'Google';
+        if (!profile || !profile.name.trim() || !isValidEmail(profile.email)) {
+          return {
+            ok: false,
+            field: 'form',
+            error: `${providerLabel} OAuth is not configured in local demo mode. Use email or the demo account instead.`,
+          };
+        }
+        const email = normalizeEmail(profile.email);
         const existing = get().accounts.find((a) => a.email === email);
         const account: AccountRecord =
           existing ?? {
             id: `acct_${provider}_${Date.now().toString(36)}`,
-            name: profile?.name ?? (provider === 'github' ? 'GitHub User' : 'Google User'),
+            name: profile.name.trim(),
             email,
             passwordHash: hashPassword(`${provider}:${email}`),
             provider,
@@ -168,6 +179,7 @@ export const useAuthStore = create<AuthState>()(
             : [...state.accounts, account],
           user,
         }));
+        return { ok: true };
       },
 
       signOut: () => {
