@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const memory = new Map<string, string>();
 const localStorageStub = {
@@ -15,10 +15,21 @@ vi.stubGlobal('localStorage', localStorageStub);
 vi.stubGlobal('window', { localStorage: localStorageStub });
 
 const { useAuthStore, DEMO_CREDENTIALS, hashPassword, isValidEmail } = await import('./authStore');
+const { useOrgStore } = await import('../org/orgStore');
 const baseline = useAuthStore.getState();
 
 beforeEach(() => {
+  memory.clear();
   useAuthStore.setState(baseline, true);
+  useOrgStore.getState().resetWorkspace();
+  // Default to offline/static-only fallback unless a test mocks a live backend
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('ECONNREFUSED')));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.stubGlobal('localStorage', localStorageStub);
+  vi.stubGlobal('window', { localStorage: localStorageStub });
 });
 
 describe('credential helpers', () => {
@@ -39,28 +50,29 @@ describe('credential helpers', () => {
 });
 
 describe('demo sign-in', () => {
-  it('signs in with the documented demo credentials on the Team plan', () => {
-    const result = useAuthStore.getState().signIn(DEMO_CREDENTIALS);
+  it('signs in with the documented demo credentials on the Team plan', async () => {
+    const result = await useAuthStore.getState().signIn(DEMO_CREDENTIALS);
     expect(result.ok).toBe(true);
     const user = useAuthStore.getState().user;
     expect(user?.email).toBe(DEMO_CREDENTIALS.email);
     expect(user?.plan).toBe('team');
     expect(useAuthStore.getState().isAuthenticated()).toBe(true);
+    expect(useOrgStore.getState().org.name).toBe('Acme Labs');
   });
 
-  it('rejects a wrong password and an unknown email', () => {
-    const wrong = useAuthStore.getState().signIn({ ...DEMO_CREDENTIALS, password: 'wrong-password' });
+  it('rejects a wrong password and an unknown email', async () => {
+    const wrong = await useAuthStore.getState().signIn({ ...DEMO_CREDENTIALS, password: 'wrong-password' });
     expect(wrong.ok).toBe(false);
     expect(wrong.error).toContain('Incorrect password');
     expect(useAuthStore.getState().user).toBeNull();
 
-    const missing = useAuthStore.getState().signIn({ email: 'ghost@example.com', password: 'whatever' });
+    const missing = await useAuthStore.getState().signIn({ email: 'ghost@example.com', password: 'whatever' });
     expect(missing.ok).toBe(false);
     expect(missing.error).toContain('No account found');
   });
 
-  it('is case-insensitive on email', () => {
-    const result = useAuthStore.getState().signIn({
+  it('is case-insensitive on email', async () => {
+    const result = await useAuthStore.getState().signIn({
       email: 'DEMO@REPOSTITCH.DEV',
       password: DEMO_CREDENTIALS.password,
     });
@@ -69,16 +81,16 @@ describe('demo sign-in', () => {
 });
 
 describe('sign-up', () => {
-  it('validates name, email, password and duplicates', () => {
+  it('validates name, email, password and duplicates', async () => {
     const s = useAuthStore.getState();
-    expect(s.signUp({ name: '', email: 'a@b.co', password: 'longenough' }).ok).toBe(false);
-    expect(s.signUp({ name: 'A', email: 'bad', password: 'longenough' }).ok).toBe(false);
-    expect(s.signUp({ name: 'A', email: 'a@b.co', password: 'short' }).ok).toBe(false);
-    expect(s.signUp({ name: 'A', email: DEMO_CREDENTIALS.email, password: 'longenough' }).ok).toBe(false);
+    expect((await s.signUp({ name: '', email: 'a@b.co', password: 'longenough' })).ok).toBe(false);
+    expect((await s.signUp({ name: 'A', email: 'bad', password: 'longenough' })).ok).toBe(false);
+    expect((await s.signUp({ name: 'A', email: 'a@b.co', password: 'short' })).ok).toBe(false);
+    expect((await s.signUp({ name: 'A', email: DEMO_CREDENTIALS.email, password: 'longenough' })).ok).toBe(false);
   });
 
-  it('creates a Free account and signs the user in', () => {
-    const result = useAuthStore.getState().signUp({
+  it('creates a clean Free personal workspace on offline signup', async () => {
+    const result = await useAuthStore.getState().signUp({
       name: ' Ada Lovelace ',
       email: 'Ada@Example.com',
       password: 'analytical-engine',
@@ -92,6 +104,37 @@ describe('sign-up', () => {
     expect(state.accounts.find((a) => a.email === 'ada@example.com')?.passwordHash).toBe(
       hashPassword('analytical-engine')
     );
+
+    const orgState = useOrgStore.getState();
+    expect(orgState.org.plan).toBe('free');
+    expect(orgState.projects).toHaveLength(0);
+    expect(orgState.members).toHaveLength(1);
+    expect(orgState.aiCreditsUsed).toBe(0);
+  });
+
+  it('surfaces backend 409 conflict without creating a local session', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          error: {
+            code: 'conflict',
+            message: 'An account with this email already exists.',
+          },
+        }),
+      })
+    );
+
+    const result = await useAuthStore.getState().signUp({
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      password: 'analytical-engine',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('An account with this email already exists.');
+    expect(useAuthStore.getState().user).toBeNull();
   });
 });
 
@@ -108,19 +151,21 @@ describe('OAuth-shaped adapter', () => {
 });
 
 describe('profile and session', () => {
-  it('updates the profile and keeps the account record in sync', () => {
-    useAuthStore.getState().signIn(DEMO_CREDENTIALS);
+  it('updates the profile and keeps the account record in sync', async () => {
+    await useAuthStore.getState().signIn(DEMO_CREDENTIALS);
     useAuthStore.getState().updateProfile({ name: 'Renamed Demo' });
     expect(useAuthStore.getState().user?.name).toBe('Renamed Demo');
     expect(useAuthStore.getState().accounts.find((a) => a.id === 'acct_demo')?.name).toBe('Renamed Demo');
   });
 
-  it('signs out without deleting the account', () => {
-    useAuthStore.getState().signIn(DEMO_CREDENTIALS);
+  it('signs out without deleting the account and resets org state', async () => {
+    await useAuthStore.getState().signIn(DEMO_CREDENTIALS);
     const accounts = useAuthStore.getState().accounts.length;
     useAuthStore.getState().signOut();
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().isAuthenticated()).toBe(false);
     expect(useAuthStore.getState().accounts).toHaveLength(accounts);
+    expect(useOrgStore.getState().projects).toHaveLength(0);
+    expect(useOrgStore.getState().members).toHaveLength(0);
   });
 });

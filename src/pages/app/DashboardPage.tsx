@@ -4,7 +4,7 @@ import { AppShell } from '../../components/layout/AppShell';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
 import { useStitchStore } from '../../store/useStitchStore';
-import { checkBackendHealth } from '../../services/apiClient';
+import { SESSION_TOKEN_KEY } from '../../services/apiClient';
 import { getLimit, isUnlimited, PLANS } from '../../business/plans';
 import type { DesignPresetId } from '../../types/repostitch';
 import {
@@ -41,24 +41,46 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, aiCreditsUsed, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
+  const {
+    org,
+    projects,
+    members,
+    audit,
+    aiCreditsUsed,
+    syncStatus,
+    addProject,
+    deleteProject,
+    hydrateWorkspaceFromServer,
+  } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [reposInput, setReposInput] = useState('shadcn/ui, open-webui');
   const [presetId, setPresetId] = useState<DesignPresetId>('framer');
-  const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
-    void checkBackendHealth().then((health) => {
-      setApiConnected(Boolean(health));
-      if (health) {
-        void hydrateProjectsFromServer();
+    void hydrateWorkspaceFromServer();
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === SESSION_TOKEN_KEY) {
+        void hydrateWorkspaceFromServer();
       }
-    });
-  }, [hydrateProjectsFromServer]);
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [hydrateWorkspaceFromServer, user?.id]);
+
+  const syncBadge =
+    syncStatus === 'synced'
+      ? { tone: 'success' as const, label: 'API synced' }
+      : syncStatus === 'auth_required'
+        ? { tone: 'warning' as const, label: 'Sign-in required' }
+        : syncStatus === 'syncing'
+          ? { tone: 'neutral' as const, label: 'Syncing…' }
+          : { tone: 'neutral' as const, label: 'Offline' };
 
   const plan = PLANS[org.plan];
   const projectLimit = getLimit(org.plan, 'projects');
@@ -105,9 +127,9 @@ export function DashboardPage() {
       subtitle={`${org.name} · ${plan.name} plan · ${org.billingCycle} billing`}
       actions={
         <>
-          <Badge variant="soft" tone={apiConnected ? 'success' : 'neutral'}>
-            <StatusDot tone={apiConnected ? 'success' : 'neutral'} className="mr-1" />
-            {apiConnected ? 'API synced' : 'Local-first'}
+          <Badge variant="soft" tone={syncBadge.tone}>
+            <StatusDot tone={syncBadge.tone} className="mr-1" />
+            {syncBadge.label}
           </Badge>
           <Button variant="outline" size="md" onClick={() => navigate('/templates')}>
             Browse templates

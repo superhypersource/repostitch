@@ -69,29 +69,77 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(db.data.contacts).toHaveLength(1);
   });
 
-  it('requires member invites for signup, hashes passwords with scrypt, and never mutates org.plan', async () => {
+  it('supports open self-serve personal workspaces, invited team joins, scrypt hashing, and never mutates org.plan', async () => {
     const db = new RepoStitchDb({ inMemory: true });
     const initialPlan = db.data.org.plan;
 
-    // Uninvited signup must be rejected with 403 and leave org.plan unchanged
-    const uninvited = await dispatchApiRequest(
+    // Uninvited signup succeeds with 201 and provisions a clean personal Free workspace
+    const selfServe = await dispatchApiRequest(
       {
         method: 'POST',
         url: '/api/v1/auth/signup',
         body: JSON.stringify({
-          name: 'Grace Hopper',
-          email: 'grace@navy.mil',
+          name: 'Ada Lovelace',
+          email: 'ada@analytical.org',
           password: 'password123',
           plan: 'pro',
         }),
       },
       db
     );
-    expect(uninvited.status).toBe(403);
-    expect(JSON.parse(uninvited.body as string).error.code).toBe('invite_required');
+    expect(selfServe.status).toBe(201);
+    const selfServeBody = JSON.parse(selfServe.body as string);
+    expect(selfServeBody.token).toMatch(/^rs_sess_/);
+    expect(selfServeBody.user.email).toBe('ada@analytical.org');
+    expect(selfServeBody.user.plan).toBe('free');
+    expect(selfServeBody.org.plan).toBe('free');
+    expect(selfServeBody.org.seats).toBe(1);
+    expect(selfServeBody.org.aiCreditsUsed).toBe(0);
+    expect(selfServeBody.org.id).not.toBe('org_acme');
     expect(db.data.org.plan).toBe(initialPlan);
 
-    // Owner invites Grace Hopper
+    // Self-serve user sees 0 projects, 1 owner member, and cannot access Acme Labs resources
+    const selfHeaders = { Authorization: `Bearer ${selfServeBody.token}` };
+    const selfProjects = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/projects', headers: selfHeaders },
+      db
+    );
+    expect(selfProjects.status).toBe(200);
+    expect(JSON.parse(selfProjects.body as string).data).toEqual([]);
+
+    const selfMembers = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/org/members', headers: selfHeaders },
+      db
+    );
+    expect(selfMembers.status).toBe(200);
+    const selfMemberList = JSON.parse(selfMembers.body as string).data;
+    expect(selfMemberList).toHaveLength(1);
+    expect(selfMemberList[0].email).toBe('ada@analytical.org');
+    expect(selfMemberList[0].role).toBe('owner');
+
+    const crossTenantProject = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/projects/proj_1', headers: selfHeaders },
+      db
+    );
+    expect(crossTenantProject.status).toBe(404);
+
+    // Duplicate email returns 409 conflict
+    const duplicate = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Ada Again',
+          email: 'ada@analytical.org',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    expect(duplicate.status).toBe(409);
+    expect(JSON.parse(duplicate.body as string).error.code).toBe('conflict');
+
+    // Owner invites Grace Hopper into Acme Labs
     const ownerLogin = await dispatchApiRequest(
       {
         method: 'POST',
@@ -114,7 +162,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     );
     expect(invite.status).toBe(201);
 
-    // Invited signup succeeds and still does not mutate org.plan
+    // Invited signup joins Acme Labs (does not create a separate personal org) and preserves org.plan
     const signup = await dispatchApiRequest(
       {
         method: 'POST',
@@ -129,8 +177,10 @@ describe('RepoStitch full-stack HTTP API', () => {
       db
     );
     expect(signup.status).toBe(201);
-    const { token, user } = JSON.parse(signup.body as string);
+    const { token, user, org } = JSON.parse(signup.body as string);
     expect(user.email).toBe('grace@navy.mil');
+    expect(user.orgId).toBe('org_acme');
+    expect(org.id).toBe('org_acme');
     expect(db.data.org.plan).toBe(initialPlan);
 
     const me = await dispatchApiRequest(
@@ -295,7 +345,7 @@ describe('RepoStitch full-stack HTTP API', () => {
     expect(demoOverrideDb.data.apiKeys).toHaveLength(1);
   });
 
-  it('supports initial owner bootstrap via env vars or one-time signup and locks afterward', async () => {
+  it('supports env admin bootstrap and isolates subsequent self-serve signups into separate personal orgs', async () => {
     // 1. Env var bootstrap
     const envBootDb = new RepoStitchDb({
       inMemory: true,
@@ -318,23 +368,48 @@ describe('RepoStitch full-stack HTTP API', () => {
       envBootDb
     );
     expect(envOwnerLogin.status).toBe(200);
+    const envOwnerToken = JSON.parse(envOwnerLogin.body as string).token;
+    const ownerProjectRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${envOwnerToken}` },
+        body: JSON.stringify({ name: 'Owner Secret App' }),
+      },
+      envBootDb
+    );
+    expect(ownerProjectRes.status).toBe(201);
 
-    // Subsequent uninvited signup is blocked
-    const blockedAfterEnv = await dispatchApiRequest(
+    // Subsequent uninvited signup gets an isolated personal Free org and cannot see owner's org data
+    const selfServeAfterEnv = await dispatchApiRequest(
       {
         method: 'POST',
         url: '/api/v1/auth/signup',
         body: JSON.stringify({
-          name: 'Attacker',
-          email: 'attacker@evil.example',
+          name: 'Independent Builder',
+          email: 'builder@independent.example',
           password: 'password123',
         }),
       },
       envBootDb
     );
-    expect(blockedAfterEnv.status).toBe(403);
+    expect(selfServeAfterEnv.status).toBe(201);
+    const selfServeParsed = JSON.parse(selfServeAfterEnv.body as string);
+    expect(selfServeParsed.org.plan).toBe('free');
+    expect(selfServeParsed.org.id).not.toBe('org_acme');
 
-    // 2. One-time bootstrap signup on empty production DB
+    const isolatedProjects = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/projects',
+        headers: { Authorization: `Bearer ${selfServeParsed.token}` },
+      },
+      envBootDb
+    );
+    expect(isolatedProjects.status).toBe(200);
+    expect(JSON.parse(isolatedProjects.body as string).data).toEqual([]);
+
+    // 2. Fresh signup on empty production DB creates a personal Free org with owner scopes
     const emptyProdDb = new RepoStitchDb({
       inMemory: true,
       env: { NODE_ENV: 'production' },
@@ -353,34 +428,38 @@ describe('RepoStitch full-stack HTTP API', () => {
       emptyProdDb
     );
     expect(firstSignup.status).toBe(201);
+    const firstBody = JSON.parse(firstSignup.body as string);
     expect(emptyProdDb.data.members[0].role).toBe('owner');
+    expect(firstBody.org.plan).toBe('free');
     expect(emptyProdDb.data.org.plan).toBe('team');
 
-    const { token: ownerToken } = JSON.parse(firstSignup.body as string);
     const ownerAudit = await dispatchApiRequest(
       {
         method: 'GET',
         url: '/api/v1/audit',
-        headers: { Authorization: `Bearer ${ownerToken}` },
+        headers: { Authorization: `Bearer ${firstBody.token}` },
       },
       emptyProdDb
     );
     expect(ownerAudit.status).toBe(200);
 
-    // Second uninvited signup is now locked
+    // Second uninvited signup also gets its own isolated personal org
     const secondSignup = await dispatchApiRequest(
       {
         method: 'POST',
         url: '/api/v1/auth/signup',
         body: JSON.stringify({
-          name: 'Uninvited User',
-          email: 'uninvited@evil.example',
+          name: 'Second Builder',
+          email: 'second@example.com',
           password: 'password123',
         }),
       },
       emptyProdDb
     );
-    expect(secondSignup.status).toBe(403);
+    expect(secondSignup.status).toBe(201);
+    const secondBody = JSON.parse(secondSignup.body as string);
+    expect(secondBody.org.id).not.toBe(firstBody.org.id);
+    expect(secondBody.org.plan).toBe('free');
   });
 
   it('enforces member RBAC scopes and denies suspended or missing members', async () => {

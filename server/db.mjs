@@ -113,8 +113,10 @@ function applyEnvAdminBootstrap(state, env) {
   }
   const name = String(env?.REPOSTITCH_ADMIN_NAME || '').trim() || email.split('@')[0] || 'Workspace Owner';
   const createdAt = nowIso();
+  const orgId = state.org?.id || 'org_acme';
   state.users.push({
     id: uid('acct'),
+    orgId,
     name,
     email,
     passwordHash: hashPasswordScryptSync(password),
@@ -124,6 +126,7 @@ function applyEnvAdminBootstrap(state, env) {
   });
   state.members.push({
     id: uid('mem'),
+    orgId,
     name,
     email,
     role: 'owner',
@@ -134,9 +137,72 @@ function applyEnvAdminBootstrap(state, env) {
   return true;
 }
 
+export function normalizeDbState(state) {
+  if (!state || typeof state !== 'object') return state;
+  const defaultOrgId = state.org?.id || 'org_acme';
+  if (state.org && typeof state.org.aiCreditsUsed !== 'number') {
+    state.org.aiCreditsUsed = 0;
+  }
+  if (!Array.isArray(state.orgs) || state.orgs.length === 0) {
+    state.orgs = state.org ? [state.org] : [];
+  } else if (state.org) {
+    const idx = state.orgs.findIndex((o) => o.id === state.org.id);
+    if (idx === -1) {
+      state.orgs.unshift(state.org);
+    } else {
+      state.orgs[idx] = state.org;
+    }
+  }
+  for (const user of state.users || []) {
+    if (!user.orgId) user.orgId = defaultOrgId;
+  }
+  for (const member of state.members || []) {
+    if (!member.orgId) member.orgId = defaultOrgId;
+  }
+  for (const project of state.projects || []) {
+    if (!project.orgId) project.orgId = defaultOrgId;
+  }
+  for (const build of state.builds || []) {
+    if (!build.orgId) build.orgId = defaultOrgId;
+  }
+  for (const key of state.apiKeys || []) {
+    if (!key.orgId) key.orgId = defaultOrgId;
+  }
+  for (const entry of state.audit || []) {
+    if (entry.orgId === undefined) entry.orgId = defaultOrgId;
+  }
+  for (const hook of state.webhooks || []) {
+    if (!hook.orgId) hook.orgId = defaultOrgId;
+  }
+  return state;
+}
+
 export function createSeedState(options = {}) {
   const env = options.env || process.env;
   const demoEnabled = isDemoSeedingEnabled(options);
+
+  const defaultOrg = {
+    id: 'org_acme',
+    name: 'Acme Labs',
+    slug: 'acme-labs',
+    plan: 'team',
+    billingCycle: 'annual',
+    seats: 25,
+    aiCreditsUsed: demoEnabled ? 18 : 0,
+    region: env.REPOSTITCH_REGION || 'us-east-1',
+    createdAt: daysAgo(210),
+    sso: {
+      enabled: false,
+      enforced: false,
+      provider: 'saml',
+      domain: 'acme.dev',
+      metadataUrl: '',
+    },
+    scim: {
+      enabled: false,
+      endpoint: '/api/v1/scim/v2',
+    },
+  };
 
   const state = {
     version: 1,
@@ -144,6 +210,7 @@ export function createSeedState(options = {}) {
       ? [
           {
             id: 'acct_demo',
+            orgId: 'org_acme',
             name: 'Demo Builder',
             email: 'demo@repostitch.dev',
             passwordHash: hashPasswordScryptSync('demo1234'),
@@ -154,31 +221,13 @@ export function createSeedState(options = {}) {
         ]
       : [],
     sessions: {},
-    org: {
-      id: 'org_acme',
-      name: 'Acme Labs',
-      slug: 'acme-labs',
-      plan: 'team',
-      billingCycle: 'annual',
-      seats: 25,
-      region: env.REPOSTITCH_REGION || 'us-east-1',
-      createdAt: daysAgo(210),
-      sso: {
-        enabled: false,
-        enforced: false,
-        provider: 'saml',
-        domain: 'acme.dev',
-        metadataUrl: '',
-      },
-      scim: {
-        enabled: false,
-        endpoint: '/api/v1/scim/v2',
-      },
-    },
+    org: defaultOrg,
+    orgs: [defaultOrg],
     members: demoEnabled
       ? [
           {
             id: 'mem_1',
+            orgId: 'org_acme',
             name: 'Demo Builder',
             email: 'demo@repostitch.dev',
             role: 'owner',
@@ -188,6 +237,7 @@ export function createSeedState(options = {}) {
           },
           {
             id: 'mem_2',
+            orgId: 'org_acme',
             name: 'Maya Chen',
             email: 'maya@acme.dev',
             role: 'admin',
@@ -197,6 +247,7 @@ export function createSeedState(options = {}) {
           },
           {
             id: 'mem_3',
+            orgId: 'org_acme',
             name: 'Sofia Ramos',
             email: 'sofia@acme.dev',
             role: 'member',
@@ -210,6 +261,7 @@ export function createSeedState(options = {}) {
       ? [
           {
             id: 'proj_1',
+            orgId: 'org_acme',
             name: 'AI Agent Studio',
             slug: 'ai-agent-studio',
             description: 'Streaming chat, tool calls and a visual canvas stitched from 3 repos.',
@@ -223,6 +275,7 @@ export function createSeedState(options = {}) {
           },
           {
             id: 'proj_2',
+            orgId: 'org_acme',
             name: 'Billing Portal',
             slug: 'billing-portal',
             description: 'Customer-facing billing portal with role-based access and invoices.',
@@ -236,6 +289,7 @@ export function createSeedState(options = {}) {
           },
           {
             id: 'proj_3',
+            orgId: 'org_acme',
             name: 'Docs Playground',
             slug: 'docs-playground',
             description: 'MDX documentation with an interactive component playground.',
@@ -254,6 +308,7 @@ export function createSeedState(options = {}) {
       ? [
           {
             id: 'key_1',
+            orgId: 'org_acme',
             name: 'CI / GitHub Actions',
             prefix: 'rsk_live_7f2a',
             tokenHash: hashPasswordScryptSync('rsk_live_demo_ci_token'),
@@ -268,6 +323,7 @@ export function createSeedState(options = {}) {
       ? [
           {
             id: 'aud_1',
+            orgId: 'org_acme',
             actor: 'maya@acme.dev',
             action: 'project.created',
             target: 'billing-portal',
@@ -277,6 +333,7 @@ export function createSeedState(options = {}) {
           },
           {
             id: 'aud_2',
+            orgId: 'org_acme',
             actor: 'demo@repostitch.dev',
             action: 'apikey.created',
             target: 'CI / GitHub Actions',
@@ -286,6 +343,7 @@ export function createSeedState(options = {}) {
           },
           {
             id: 'aud_3',
+            orgId: 'org_acme',
             actor: 'system',
             action: 'stitch.completed',
             target: 'ai-agent-studio',
@@ -388,6 +446,7 @@ export class RepoStitchDb {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && parsed.version === 1) {
+          normalizeDbState(parsed);
           if (applyEnvAdminBootstrap(parsed, env)) {
             this.data = parsed;
             this.#writeSync();
@@ -538,9 +597,10 @@ export class RepoStitchDb {
     }
   }
 
-  appendAudit({ actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
+  appendAudit({ orgId, actor, action, target, ip = '127.0.0.1', severity = 'info' }) {
     const entry = {
       id: uid('aud'),
+      orgId: orgId !== undefined ? orgId : (this.data.org?.id || 'org_acme'),
       actor,
       action,
       target,
