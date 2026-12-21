@@ -169,7 +169,7 @@ export function ConnectGitHubModal() {
                 aria-label={showToken ? 'Hide token' : 'Show token'}
                 className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
               >
-                <span className="material-symbols-outlined text-[17px]">
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                   {showToken ? 'visibility_off' : 'visibility'}
                 </span>
               </button>
