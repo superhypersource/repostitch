@@ -14,6 +14,7 @@ import { ProductBriefModal } from '../components/modals/ProductBriefModal';
 import { useAuthStore } from '../auth/authStore';
 import { slugify, useOrgStore } from '../org/orgStore';
 import { useShallow } from 'zustand/react/shallow';
+import { formatRunStopReason } from '../services/runController';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
@@ -44,7 +45,10 @@ export function WorkspacePage() {
     llmProvider,
     isSynthesizing,
     isGeneratingDesign,
+    activeRun,
+    lastRunSummary,
     autoStitch,
+    cancelActiveRun,
     openExportModal,
     openGitHubModal,
     openGeminiModal,
@@ -70,7 +74,10 @@ export function WorkspacePage() {
       llmProvider: s.llmProvider,
       isSynthesizing: s.isSynthesizing,
       isGeneratingDesign: s.isGeneratingDesign,
+      activeRun: s.activeRun,
+      lastRunSummary: s.lastRunSummary,
       autoStitch: s.autoStitch,
+      cancelActiveRun: s.cancelActiveRun,
       openExportModal: s.openExportModal,
       openGitHubModal: s.openGitHubModal,
       openGeminiModal: s.openGeminiModal,
@@ -81,6 +88,8 @@ export function WorkspacePage() {
       restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
     }))
   );
+
+  const isRunActive = Boolean(activeRun) || isSynthesizing || isGeneratingDesign;
 
   const hasActiveAiKey =
     llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
@@ -288,7 +297,7 @@ export function WorkspacePage() {
 
             <button
               type="button"
-              disabled={isSynthesizing || isGeneratingDesign}
+              disabled={isRunActive}
               onClick={() => void autoStitch()}
               className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
             >
@@ -296,7 +305,7 @@ export function WorkspacePage() {
                 auto_awesome
               </span>
               <span>
-                {isSynthesizing || isGeneratingDesign ? (
+                {isRunActive ? (
                   'Designing...'
                 ) : (
                   <>
@@ -305,6 +314,40 @@ export function WorkspacePage() {
                 )}
               </span>
             </button>
+
+            {isRunActive && (
+              <button
+                type="button"
+                onClick={cancelActiveRun}
+                aria-label="Cancel active run"
+                className="inline-flex items-center justify-center gap-1 min-h-[36px] lg:min-h-0 px-2.5 py-1.5 rounded bg-surface border border-error/60 font-mono text-[11px] text-error hover:bg-error/10 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  stop_circle
+                </span>
+                <span>Cancel</span>
+              </button>
+            )}
+
+            {!isRunActive && lastRunSummary && (
+              <span
+                role="status"
+                title={
+                  lastRunSummary.errorMessage
+                    ? `${lastRunSummary.kind}: ${lastRunSummary.stopReason} (${lastRunSummary.errorMessage})`
+                    : `${lastRunSummary.kind}: ${lastRunSummary.stopReason} (${lastRunSummary.completedSteps}/${lastRunSummary.totalSteps} steps)`
+                }
+                className={`hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] shrink-0 ${
+                  lastRunSummary.stopReason === 'completed'
+                    ? 'bg-success/10 border-success/40 text-success'
+                    : lastRunSummary.stopReason === 'cancelled' || lastRunSummary.stopReason === 'iteration_cap'
+                      ? 'bg-warning/10 border-warning/40 text-warning'
+                      : 'bg-error/10 border-error/40 text-error'
+                }`}
+              >
+                <span>{formatRunStopReason(lastRunSummary.stopReason)}</span>
+              </span>
+            )}
 
             {user && (
               <button

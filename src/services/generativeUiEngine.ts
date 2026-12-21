@@ -1837,6 +1837,9 @@ CRITICAL Self-Containment & Styling Requirements:
   ];
 
   try {
+    if (signal?.aborted) {
+      throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
     const completion = await callLlmCompletion({
       config: resolvedConfig,
       messages: initialMessages,
@@ -1907,6 +1910,9 @@ CRITICAL Self-Containment & Styling Requirements:
       swarmLog: loop.swarmSteps,
     };
   } catch (err) {
+    if (signal?.aborted) {
+      throw err;
+    }
     const reason = err instanceof Error ? err.message : 'LLM UI generation failed';
     const localHtml = buildLocalStitchHtml({ blueprint, repos, surface, presetId });
     const patched = applyDeterministicHtmlPatch({

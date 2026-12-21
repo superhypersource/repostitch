@@ -723,6 +723,9 @@ export async function synthesizeProductBlueprint(params: {
   };
 
   // STAGE 1: SCOUT
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
   const contexts: RepoEnrichedContext[] = await Promise.all(
     repos.map(async (repo) => {
       const selectedComponents = repo.components
@@ -753,6 +756,10 @@ export async function synthesizeProductBlueprint(params: {
       }
     })
   );
+
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+  }
 
   const combinedDossierSummary = buildCombinedArchitectureDossierSummary(
     repos,
@@ -885,6 +892,9 @@ Return ONLY valid JSON matching this exact schema:
       draftBlueprint = parsed;
       initialMessages.push({ role: 'assistant', content: completion.text });
     } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
       synthesisError = err instanceof Error ? err.message : 'LLM synthesis request failed';
     }
   }
