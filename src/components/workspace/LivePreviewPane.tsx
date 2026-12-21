@@ -4,6 +4,12 @@ import {
   injectGuaranteedBaseStyles,
   injectPreviewRuntimeBridge,
 } from '../../services/generativeUiEngine';
+import {
+  isTrustedMessageSource,
+  isValidSurfaceMode,
+  parsePreviewTelemetryMessage,
+  parseSharedStateSyncMessage,
+} from '../../services/iframeVerifier';
 import { formatProviderModelBadge } from '../../services/llmProvider';
 import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 import {
@@ -40,6 +46,9 @@ export function LivePreviewPane() {
     refineDesign,
     cancelActiveAiRun,
     handlePreviewRuntimeError,
+    sharedSurfaceState,
+    mergeSharedSurfaceState,
+    recordPreviewTelemetry,
     productBlueprint,
     productBrief,
     openBriefModal,
@@ -74,6 +83,9 @@ export function LivePreviewPane() {
       refineDesign: s.refineDesign,
       cancelActiveAiRun: s.cancelActiveAiRun,
       handlePreviewRuntimeError: s.handlePreviewRuntimeError,
+      sharedSurfaceState: s.sharedSurfaceState,
+      mergeSharedSurfaceState: s.mergeSharedSurfaceState,
+      recordPreviewTelemetry: s.recordPreviewTelemetry,
       productBlueprint: s.productBlueprint,
       productBrief: s.productBrief,
       openBriefModal: s.openBriefModal,
@@ -101,6 +113,15 @@ export function LivePreviewPane() {
   const [refinePrompt, setRefinePrompt] = useState('');
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
+  const [mountedSurfaces, setMountedSurfaces] = useState<SurfaceMode[]>(() => [surfaceMode]);
+  const iframeRefs = useRef<Partial<Record<SurfaceMode, HTMLIFrameElement | null>>>({});
+  const webContainerIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const sharedSurfaceStateRef = useRef(sharedSurfaceState);
+  sharedSurfaceStateRef.current = sharedSurfaceState;
+
+  useEffect(() => {
+    setMountedSurfaces((prev) => (prev.includes(surfaceMode) ? prev : [...prev, surfaceMode]));
+  }, [surfaceMode]);
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
@@ -186,35 +207,138 @@ export function LivePreviewPane() {
   };
 
   useEffect(() => {
-    const validSurfaces = new Set<SurfaceMode>([
-      'landing',
-      'dashboard',
-      'mobile',
-      'onboarding',
-      'pricing',
-    ]);
+    const getAllowedWindows = (): Array<Window | null | undefined> => [
+      ...Object.values(iframeRefs.current).map((frame) => frame?.contentWindow),
+      webContainerIframeRef.current?.contentWindow,
+    ];
+
+    const broadcastSharedState = (
+      nextState: typeof sharedSurfaceStateRef.current,
+      excludeSource?: MessageEventSource | null
+    ) => {
+      for (const win of getAllowedWindows()) {
+        if (!win || win === excludeSource) continue;
+        try {
+          win.postMessage({ type: 'repostitch:state-update', state: nextState }, '*');
+        } catch {
+          // Ignore detached iframe windows
+        }
+      }
+    };
+
     const handleMessage = (event: MessageEvent) => {
+      const allowedWindows = getAllowedWindows();
+      if (!isTrustedMessageSource(event.source, allowedWindows)) {
+        return;
+      }
+
       const data = event.data as {
         type?: string;
-        surface?: SurfaceMode;
+        surface?: unknown;
         source?: 'iframe' | 'webcontainer';
         message?: string;
         stack?: string;
         componentTitle?: string;
         repoSlug?: string;
       } | null;
-      if (data?.type === 'repostitch:navigate' && data.surface && validSurfaces.has(data.surface)) {
-        setSurfaceMode(data.surface);
+
+      if (!data || typeof data !== 'object') return;
+
+      if (data.type === 'repostitch:ready') {
+        const currentShared = sharedSurfaceStateRef.current;
+        if (Object.keys(currentShared).length > 0 && event.source && 'postMessage' in event.source) {
+          try {
+            (event.source as Window).postMessage(
+              { type: 'repostitch:state-update', state: currentShared },
+              '*'
+            );
+          } catch {
+            // Ignore detached window
+          }
+        }
         return;
       }
-      if (data?.type === 'repostitch:runtime-error' && typeof data.message === 'string') {
+
+      if (data.type === 'repostitch:state-sync') {
+        const parsedSync = parseSharedStateSyncMessage(data);
+        if (!parsedSync) return;
+        const nextState = {
+          ...sharedSurfaceStateRef.current,
+          ...parsedSync.patch,
+        };
+        sharedSurfaceStateRef.current = nextState;
+        mergeSharedSurfaceState(parsedSync.patch);
+        broadcastSharedState(nextState, event.source);
+        return;
+      }
+
+      if (data.type === 'repostitch:navigate') {
+        if (isValidSurfaceMode(data.surface)) {
+          setSurfaceMode(data.surface);
+        } else {
+          const invalidTarget = typeof data.surface === 'string' ? data.surface : String(data.surface ?? '');
+          const brokenMsg = `Unresolved repostitch:navigate target "${invalidTarget}"`;
+          recordPreviewTelemetry({
+            type: 'repostitch:telemetry',
+            kind: 'broken-navigation',
+            surface: surfaceMode,
+            targetSurface: invalidTarget,
+            message: brokenMsg,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }),
+          });
+          void handlePreviewRuntimeError({
+            message: brokenMsg,
+            source: event.source === webContainerIframeRef.current?.contentWindow ? 'webcontainer' : 'iframe',
+            surface: surfaceMode,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }),
+          });
+        }
+        return;
+      }
+
+      if (data.type === 'repostitch:telemetry') {
+        const telemetry = parsePreviewTelemetryMessage(data, surfaceMode);
+        if (!telemetry) return;
+        recordPreviewTelemetry(telemetry);
+        if (
+          telemetry.kind === 'window.onerror' ||
+          telemetry.kind === 'unhandledrejection' ||
+          telemetry.kind === 'console.error' ||
+          telemetry.kind === 'broken-navigation'
+        ) {
+          void handlePreviewRuntimeError({
+            message: telemetry.message,
+            stack: telemetry.stack,
+            source: event.source === webContainerIframeRef.current?.contentWindow ? 'webcontainer' : 'iframe',
+            surface: telemetry.surface,
+            timestamp:
+              telemetry.timestamp ||
+              new Date().toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              }),
+          });
+        }
+        return;
+      }
+
+      if (data.type === 'repostitch:runtime-error' && typeof data.message === 'string') {
         void handlePreviewRuntimeError({
           message: data.message,
           stack: typeof data.stack === 'string' ? data.stack : undefined,
           source: data.source === 'webcontainer' ? 'webcontainer' : 'iframe',
           componentTitle: typeof data.componentTitle === 'string' ? data.componentTitle : undefined,
           repoSlug: typeof data.repoSlug === 'string' ? data.repoSlug : undefined,
-          surface: data.surface && validSurfaces.has(data.surface) ? data.surface : surfaceMode,
+          surface: isValidSurfaceMode(data.surface) ? data.surface : surfaceMode,
           timestamp: new Date().toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
@@ -225,7 +349,13 @@ export function LivePreviewPane() {
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [setSurfaceMode, handlePreviewRuntimeError, surfaceMode]);
+  }, [
+    setSurfaceMode,
+    handlePreviewRuntimeError,
+    mergeSharedSurfaceState,
+    recordPreviewTelemetry,
+    surfaceMode,
+  ]);
 
   const startSwarmReplay = () => {
     setPreviewMode('stitch');
@@ -239,17 +369,24 @@ export function LivePreviewPane() {
       : 0;
   const currentReplayStep = activeSwarmLog[clampedReplayIndex] ?? null;
 
-  const rawHtml = activeVersion?.html ?? '';
-  const activeHtml = useMemo(
-    () =>
-      rawHtml
+  const surfaceHtmlMap = useMemo(() => {
+    const map: Partial<Record<SurfaceMode, string>> = {};
+    for (const surface of mountedSurfaces) {
+      const versions = htmlVersions[surface] ?? [];
+      const idx = Math.min(activeHtmlVersionIndex[surface] ?? 0, Math.max(0, versions.length - 1));
+      const version = versions[idx];
+      const html = version?.html ?? '';
+      map[surface] = html
         ? injectPreviewRuntimeBridge(
-            injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos),
-            surfaceMode
+            injectGuaranteedBaseStyles(html, version?.presetId ?? designPresetId, workspaceRepos),
+            surface
           )
-        : '',
-    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode]
-  );
+        : '';
+    }
+    return map;
+  }, [mountedSurfaces, htmlVersions, activeHtmlVersionIndex, designPresetId, workspaceRepos]);
+
+  const activeHtml = surfaceHtmlMap[surfaceMode] ?? '';
 
   const handleRefineSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -315,7 +452,7 @@ export function LivePreviewPane() {
     idle: 'Waiting for Run Stitch...',
     booting: 'Booting WebContainer kernel...',
     installing: 'Running npm install inside browser...',
-    stitching: 'Fetching GitHub modules & generating 3-surface App.tsx...',
+    stitching: 'Fetching GitHub modules & generating 5-surface App.tsx...',
     ready: 'WebContainer Vite server active',
     error: 'WebContainer unavailable',
   };
@@ -1208,13 +1345,47 @@ export function LivePreviewPane() {
               </div>
             )}
 
-            <iframe
-              key={`${surfaceMode}-${activeVersion?.id}-${designPresetId}-${previewRefreshKey}`}
-              srcDoc={activeHtml}
-              title={`AI Stitch Design — ${surfaceMode}`}
-              sandbox="allow-scripts allow-forms allow-modals"
-              className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
-            />
+            {mountedSurfaces.map((surface) => {
+              const versions = htmlVersions[surface] ?? [];
+              const idx = Math.min(
+                activeHtmlVersionIndex[surface] ?? 0,
+                Math.max(0, versions.length - 1)
+              );
+              const version = versions[idx];
+              const frameHtml = surfaceHtmlMap[surface] ?? '';
+              const isActiveSurface = surface === surfaceMode;
+              return (
+                <iframe
+                  key={`${surface}-${version?.id ?? 'empty'}-${designPresetId}-${previewRefreshKey}`}
+                  ref={(el) => {
+                    iframeRefs.current[surface] = el;
+                  }}
+                  srcDoc={frameHtml}
+                  title={`AI Stitch Design — ${surface}`}
+                  data-surface-frame={surface}
+                  aria-hidden={!isActiveSurface}
+                  sandbox="allow-scripts allow-forms allow-modals"
+                  onLoad={() => {
+                    const win = iframeRefs.current[surface]?.contentWindow;
+                    if (win && Object.keys(sharedSurfaceStateRef.current).length > 0) {
+                      try {
+                        win.postMessage(
+                          { type: 'repostitch:state-update', state: sharedSurfaceStateRef.current },
+                          '*'
+                        );
+                      } catch {
+                        // Ignore detached iframe
+                      }
+                    }
+                  }}
+                  className={
+                    isActiveSurface
+                      ? 'w-full h-full flex-1 border-0 bg-background min-h-[380px]'
+                      : 'hidden'
+                  }
+                />
+              );
+            })}
 
             {/* Real Swarm Iteration Telemetry Replay Inspector */}
             {swarmReplayActive && (
@@ -1320,6 +1491,7 @@ export function LivePreviewPane() {
           >
             {webContainerUrl ? (
               <iframe
+                ref={webContainerIframeRef}
                 key={`${webContainerUrl}-${previewRefreshKey}`}
                 src={webContainerUrl}
                 title="WebContainer Live Stitched Preview"

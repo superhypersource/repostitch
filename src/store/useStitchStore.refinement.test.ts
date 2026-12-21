@@ -129,4 +129,80 @@ describe('useStitchStore multi-turn refinement history & runtime error bridge', 
         .consoleLogs.some((l) => l.message.includes('Reached auto-repair cap'))
     ).toBe(true);
   });
+
+  it('runs generateAllSelectedScreens and autoStitch across all selected surfaces with runtime verification', async () => {
+    const allFive = ['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const;
+    useStitchStore.setState((prev) => ({
+      productBrief: {
+        ...prev.productBrief,
+        selectedScreens: [...allFive],
+      },
+      surfaceVerification: {},
+    }));
+
+    await useStitchStore.getState().autoStitch();
+
+    const state = useStitchStore.getState();
+    for (const surface of allFive) {
+      expect(state.htmlVersions[surface].length).toBeGreaterThanOrEqual(1);
+      expect(state.surfaceVerification[surface]?.passed).toBe(true);
+      const latest = state.htmlVersions[surface][state.htmlVersions[surface].length - 1];
+      expect(latest.runtimeVerified).toBe(true);
+    }
+  });
+
+  it('captures deliberate JS error and broken navigation target in verifyAndRepairSurface and repairs within 2 passes', async () => {
+    await useStitchStore.getState().ensureWorkspaceInitialized();
+
+    const brokenHtml = `<!DOCTYPE html>
+<html lang="en"><head><title>Broken Surface</title></head>
+<body>
+  <main>
+    <button data-route-surface="missing-surface">Broken Nav</button>
+  </main>
+  <script>
+    throw new Error('Injected runtime crash');
+    window.parent.postMessage({ type: 'repostitch:navigate', surface: 'invalid-target' }, '*');
+  </script>
+</body></html>`;
+
+    useStitchStore.setState((prev) => ({
+      htmlVersions: {
+        ...prev.htmlVersions,
+        pricing: [
+          {
+            id: 'v-broken-pricing',
+            versionLabel: 'v1',
+            html: brokenHtml,
+            prompt: 'Broken test',
+            presetId: 'obsidian',
+            source: 'local',
+            timestamp: '12:00:00',
+          },
+        ],
+      },
+      activeHtmlVersionIndex: {
+        ...prev.activeHtmlVersionIndex,
+        pricing: 0,
+      },
+      telemetryEvents: [],
+    }));
+
+    const verification = await useStitchStore.getState().verifyAndRepairSurface('pricing');
+    expect(verification.passed).toBe(true);
+    expect(verification.repairPassesRun).toBe(1);
+
+    const afterState = useStitchStore.getState();
+    expect(
+      afterState.telemetryEvents.some((e) => e.kind === 'broken-navigation')
+    ).toBe(true);
+    expect(
+      afterState.telemetryEvents.some((e) => e.kind === 'window.onerror')
+    ).toBe(true);
+    expect(afterState.htmlVersions.pricing.length).toBe(2);
+    const repaired = afterState.htmlVersions.pricing[1];
+    expect(repaired.runtimeVerified).toBe(true);
+    expect(repaired.html).not.toContain('missing-surface');
+    expect(repaired.html).not.toContain('invalid-target');
+  });
 });

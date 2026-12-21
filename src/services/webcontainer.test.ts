@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRESET_REPOS } from './github';
 import {
   ensureBaseAndServerWithInstance,
+  generateStandaloneThreeSurfaceAppTsx,
+  generateWebContainerAppTsx,
+  getWebContainerMockSource,
   type SpawnedWebContainerProcess,
   type WebContainerLike,
 } from './webcontainer';
@@ -133,5 +137,39 @@ describe('webcontainer timeout and cleanup guards', () => {
     });
     expect(res.url).toBe('https://recovered.local');
     expect(devCalls).toBe(2);
+  });
+
+  it('generates five-surface WebContainer and standalone App.tsx covering landing, dashboard, mobile, onboarding, and pricing', () => {
+    const repos = [PRESET_REPOS['shadcn/ui'], PRESET_REPOS['vercel/ai-chatbot']];
+    const wcApp = generateWebContainerAppTsx('MultiSurface Studio', repos);
+    const standaloneApp = generateStandaloneThreeSurfaceAppTsx('MultiSurface Studio', repos);
+
+    for (const code of [wcApp, standaloneApp]) {
+      expect(code).toContain("'landing' | 'dashboard' | 'mobile' | 'onboarding' | 'pricing'");
+      expect(code).toContain("surface === 'landing'");
+      expect(code).toContain("surface === 'dashboard'");
+      expect(code).toContain("surface === 'mobile'");
+      expect(code).toContain("surface === 'onboarding'");
+      expect(code).toContain("surface === 'pricing'");
+      expect(code).toContain('repostitch:state-sync');
+      expect(code).toContain('repostitch:state-update');
+    }
+
+    expect(wcApp).toContain("import Link from './mocks/next-link'");
+    expect(wcApp).toContain('repostitch:wc-navigate');
+    expect(standaloneApp).not.toContain('./mocks/next-link');
+  });
+
+  it('wires WebContainer next/link and next/navigation shims to switch routes instead of no-op logging', () => {
+    const linkSource = getWebContainerMockSource('next-link.tsx');
+    const navSource = getWebContainerMockSource('next-navigation.ts');
+
+    expect(linkSource).toContain('navigateToRoute(href)');
+    expect(linkSource).not.toContain('[mock next/link] navigate:');
+    expect(navSource).toContain('resolveSurfaceFromHref');
+    expect(navSource).toContain('repostitch:wc-navigate');
+    expect(navSource).toContain('repostitch:navigate');
+    expect(navSource).toContain("onboarding: 'onboarding'");
+    expect(navSource).toContain("pricing: 'pricing'");
   });
 });
