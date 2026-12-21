@@ -256,6 +256,7 @@ export function createSeedState(options = {}) {
             id: 'key_1',
             name: 'CI / GitHub Actions',
             prefix: 'rsk_live_7f2a',
+            lookupPrefix: 'rsk_live_demo_',
             tokenHash: hashPasswordScryptSync('rsk_live_demo_ci_token'),
             scopes: ['projects:read', 'projects:write', 'stitch:run', 'audit:read', 'org:read'],
             createdAt: daysAgo(40),

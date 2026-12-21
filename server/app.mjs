@@ -173,7 +173,11 @@ function parseAllowedOrigins(raw) {
   );
 }
 
+const API_KEY_LOOKUP_PREFIX_LENGTH = 14;
+const VERIFIED_API_KEY_CACHE_MAX_SIZE = 512;
+
 const verifiedApiKeyCache = new WeakMap();
+const apiKeyPrefixIndex = new WeakMap();
 
 function getVerifiedApiKeyCache(db) {
   let cache = verifiedApiKeyCache.get(db);
@@ -184,7 +188,71 @@ function getVerifiedApiKeyCache(db) {
   return cache;
 }
 
-async function resolveAuth(headers, db) {
+function touchVerifiedApiKeyCacheEntry(cache, token, entry) {
+  cache.delete(token);
+  cache.set(token, entry);
+}
+
+function setVerifiedApiKeyCacheEntry(cache, token, entry) {
+  if (cache.has(token)) {
+    cache.delete(token);
+  } else if (cache.size >= VERIFIED_API_KEY_CACHE_MAX_SIZE) {
+    const oldestToken = cache.keys().next().value;
+    if (oldestToken !== undefined) {
+      cache.delete(oldestToken);
+    }
+  }
+  cache.set(token, entry);
+}
+
+function evictVerifiedApiKeyById(db, keyId) {
+  const cache = verifiedApiKeyCache.get(db);
+  if (!cache) return;
+  for (const [token, entry] of cache.entries()) {
+    if (entry.id === keyId) {
+      cache.delete(token);
+    }
+  }
+}
+
+function invalidateApiKeyPrefixIndex(db) {
+  apiKeyPrefixIndex.delete(db);
+}
+
+function getApiKeyPrefixIndex(db) {
+  const apiKeys = Array.isArray(db?.data?.apiKeys) ? db.data.apiKeys : [];
+  let index = apiKeyPrefixIndex.get(db);
+  if (!index || index.apiKeysRef !== apiKeys || index.apiKeysLength !== apiKeys.length) {
+    const byPrefix = new Map();
+    const legacy = [];
+    for (const candidate of apiKeys) {
+      if (candidate.revoked) continue;
+      if (
+        typeof candidate.lookupPrefix === 'string' &&
+        candidate.lookupPrefix.length === API_KEY_LOOKUP_PREFIX_LENGTH
+      ) {
+        let bucket = byPrefix.get(candidate.lookupPrefix);
+        if (!bucket) {
+          bucket = [];
+          byPrefix.set(candidate.lookupPrefix, bucket);
+        }
+        bucket.push(candidate);
+      } else {
+        legacy.push(candidate);
+      }
+    }
+    index = {
+      apiKeysRef: apiKeys,
+      apiKeysLength: apiKeys.length,
+      byPrefix,
+      legacy,
+    };
+    apiKeyPrefixIndex.set(db, index);
+  }
+  return index;
+}
+
+async function resolveAuth(headers, db, verifyApiKey = verifyPasswordScrypt) {
   const rawAuth = headers?.authorization || headers?.Authorization || '';
   const match = String(rawAuth).match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
@@ -199,21 +267,35 @@ async function resolveAuth(headers, db) {
       apiKey = db.data.apiKeys.find(
         (k) => !k.revoked && k.id === cached.id && k.tokenHash === cached.tokenHash
       );
-      if (!apiKey) {
+      if (apiKey) {
+        touchVerifiedApiKeyCacheEntry(cache, token, cached);
+      } else {
         cache.delete(token);
       }
     }
     if (!apiKey) {
-      for (const candidate of db.data.apiKeys) {
-        if (candidate.revoked) continue;
-        if (await verifyPasswordScrypt(token, candidate.tokenHash)) {
-          apiKey = candidate;
-          if (cache.size >= 512) {
-            cache.clear();
+      const index = getApiKeyPrefixIndex(db);
+      const lookupPrefix = token.slice(0, API_KEY_LOOKUP_PREFIX_LENGTH);
+      const prefixCandidates =
+        lookupPrefix.length === API_KEY_LOOKUP_PREFIX_LENGTH
+          ? index.byPrefix.get(lookupPrefix)
+          : undefined;
+      const candidateGroups = prefixCandidates
+        ? [prefixCandidates, index.legacy]
+        : [index.legacy];
+      for (const candidates of candidateGroups) {
+        for (const candidate of candidates) {
+          if (candidate.revoked) continue;
+          if (await verifyApiKey(token, candidate.tokenHash)) {
+            apiKey = candidate;
+            setVerifiedApiKeyCacheEntry(cache, token, {
+              id: candidate.id,
+              tokenHash: candidate.tokenHash,
+            });
+            break;
           }
-          cache.set(token, { id: candidate.id, tokenHash: candidate.tokenHash });
-          break;
         }
+        if (apiKey) break;
       }
     }
     if (!apiKey) return null;
@@ -803,7 +885,11 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     return apiJson(200, { token, user: publicUser(user) });
   }
 
-  const auth = await resolveAuth(headers, db);
+  const verifyApiKey =
+    typeof context?.verifyPasswordScrypt === 'function'
+      ? context.verifyPasswordScrypt
+      : verifyPasswordScrypt;
+  const auth = await resolveAuth(headers, db, verifyApiKey);
 
   if (upperMethod === 'GET' && pathname === '/v1/auth/me') {
     if (!auth) return apiError(401, 'unauthorized', 'Not signed in.');
@@ -1099,7 +1185,7 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const denied = requireScope(auth, 'org:read');
     if (denied) return denied;
     return apiJson(200, {
-      data: db.data.apiKeys.map(({ tokenHash: _hash, ...rest }) => rest),
+      data: db.data.apiKeys.map(({ tokenHash: _hash, lookupPrefix: _lookupPrefix, ...rest }) => rest),
     });
   }
 
@@ -1112,10 +1198,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       : ['projects:read', 'stitch:run'];
     if (!name) return apiError(422, 'validation_error', 'Key name is required.');
     const rawToken = `rsk_live_${crypto.randomBytes(18).toString('hex')}`;
+    const lookupPrefix = rawToken.slice(0, API_KEY_LOOKUP_PREFIX_LENGTH);
     const record = {
       id: uid('key'),
       name,
-      prefix: `${rawToken.slice(0, 14)}…`,
+      prefix: `${lookupPrefix}…`,
+      lookupPrefix,
       tokenHash: await hashPasswordScrypt(rawToken),
       scopes,
       createdAt: new Date().toISOString(),
@@ -1123,8 +1211,9 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       revoked: false,
     };
     db.data.apiKeys.unshift(record);
+    invalidateApiKeyPrefixIndex(db);
     db.appendAudit({ actor: auth.actor, action: 'apikey.created', target: name, severity: 'info' });
-    const { tokenHash: _hash, ...safe } = record;
+    const { tokenHash: _hash, lookupPrefix: _lookupPrefix, ...safe } = record;
     return apiJson(201, { data: safe, token: rawToken });
   }
 
@@ -1137,6 +1226,8 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     const key = db.data.apiKeys.find((k) => k.id === decoded.value);
     if (!key) return apiError(404, 'not_found', 'API key not found.');
     key.revoked = true;
+    invalidateApiKeyPrefixIndex(db);
+    evictVerifiedApiKeyById(db, key.id);
     db.appendAudit({ actor: auth.actor, action: 'apikey.revoked', target: key.name, severity: 'warning' });
     return apiJson(200, { revoked: true, id: key.id });
   }
