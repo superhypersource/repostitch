@@ -149,7 +149,7 @@ export function RepoLibrarySidebar() {
             onKeyDown={handleSearchKeyDown}
             aria-label="Paste GitHub URL or search repositories"
             placeholder="Paste GitHub URL or search..."
-            className="w-full pl-8 pr-2.5 py-1.5 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
+            className="w-full pl-8 pr-2.5 py-1.5 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary"
           />
         </div>
 

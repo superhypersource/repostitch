@@ -227,7 +227,7 @@ export function WorkspacePage() {
               value={projectTitle}
               onChange={(e) => setProjectTitle(e.target.value)}
               aria-label="Project title"
-              className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:outline-none focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48 truncate"
+              className="bg-transparent border border-transparent hover:border-outline focus:border-primary focus:bg-surface rounded px-1.5 lg:px-2 py-1 min-h-[36px] lg:min-h-0 font-label text-[13px] lg:text-label-lg text-on-background focus:ring-0 flex-1 min-w-0 w-full lg:flex-initial lg:w-44 xl:w-48 truncate"
             />
 
             <span
