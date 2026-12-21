@@ -24,10 +24,13 @@ const {
   getPeakReposPerProject,
   useOrgStore,
 } = await import('./orgStore');
+const { useAuthStore } = await import('../auth/authStore');
 const baseline = useOrgStore.getState();
+const authBaseline = useAuthStore.getState();
 
 beforeEach(() => {
   useOrgStore.setState(baseline, true);
+  useAuthStore.setState(authBaseline, true);
 });
 
 describe('seeded organization', () => {
@@ -138,12 +141,13 @@ describe('projects', () => {
       name: 'Billing Portal!',
       description: 'Invoices and seats',
     });
-    expect(project.slug).toBe('billing-portal');
-    expect(useOrgStore.getState().projects[0]?.id).toBe(project.id);
+    expect(project).not.toBeNull();
+    expect(project!.slug).toBe('billing-portal');
+    expect(useOrgStore.getState().projects[0]?.id).toBe(project!.id);
     expect(useOrgStore.getState().audit[0]?.action).toBe('project.created');
 
-    useOrgStore.getState().deleteProject(project.id);
-    expect(useOrgStore.getState().projects.find((p) => p.id === project.id)).toBeUndefined();
+    useOrgStore.getState().deleteProject(project!.id);
+    expect(useOrgStore.getState().projects.find((p) => p.id === project!.id)).toBeUndefined();
     expect(useOrgStore.getState().audit[0]?.action).toBe('project.deleted');
   });
 
@@ -154,9 +158,10 @@ describe('projects', () => {
       repoSlugs: ['shadcn/ui', 'open-webui'],
       presetId: 'framer',
     });
-    expect(project.repos).toBe(2);
-    expect(project.repoSlugs).toEqual(['shadcn/ui', 'open-webui']);
-    expect(project.presetId).toBe('framer');
+    expect(project).not.toBeNull();
+    expect(project!.repos).toBe(2);
+    expect(project!.repoSlugs).toEqual(['shadcn/ui', 'open-webui']);
+    expect(project!.presetId).toBe('framer');
   });
 });
 
@@ -270,5 +275,117 @@ describe('billing usage and plan-aware invoices', () => {
     expect(migrated.org.plan).toBe('pro');
     expect(migrated.org.billingCycle).toBe('monthly');
     expect(migrated.invoices).toEqual(buildInvoicesForPlan('pro', 'monthly'));
+  });
+});
+
+describe('RBAC guardrails, auth actor attribution, and complete audit logging', () => {
+  function signInAs(email: string, name = 'Test User') {
+    useAuthStore.setState({
+      user: {
+        id: `usr_${email}`,
+        name,
+        email,
+        provider: 'email',
+        plan: 'team',
+        createdAt: new Date().toISOString(),
+      },
+    });
+  }
+
+  it('blocks a viewer from all 14 mutating actions without modifying state', () => {
+    signInAs('liam@acme.dev', 'Liam Okafor');
+    const before = useOrgStore.getState();
+    const initialPlan = before.org.plan;
+    const initialCycle = before.org.billingCycle;
+    const initialMembers = before.members.length;
+    const initialKeys = before.apiKeys.length;
+    const initialProjects = before.projects.length;
+    const initialAudit = before.audit.length;
+
+    expect(before.setPlan('enterprise').ok).toBe(false);
+    expect(before.setBillingCycle('monthly').ok).toBe(false);
+    expect(before.inviteMember({ name: 'New', email: 'new@acme.dev', role: 'viewer' }).ok).toBe(false);
+    expect(before.updateMemberRole('mem_3', 'admin').ok).toBe(false);
+    expect(before.setMemberStatus('mem_3', 'suspended').ok).toBe(false);
+    expect(before.removeMember('mem_3').ok).toBe(false);
+    expect(before.createApiKey({ name: 'Viewer Key', scopes: ['projects:read'] }).ok).toBe(false);
+    expect(before.revokeApiKey('key_1').ok).toBe(false);
+    expect(before.addProject({ name: 'Denied', description: 'Nope' })).toBeNull();
+    expect(before.updateProject('proj_1', { name: 'Hacked' }).ok).toBe(false);
+    expect(before.deleteProject('proj_1').ok).toBe(false);
+    expect(before.updateSso({ enabled: true }).ok).toBe(false);
+    expect(before.setScim(true).ok).toBe(false);
+    expect(before.clearAudit().ok).toBe(false);
+
+    const after = useOrgStore.getState();
+    expect(after.org.plan).toBe(initialPlan);
+    expect(after.org.billingCycle).toBe(initialCycle);
+    expect(after.members).toHaveLength(initialMembers);
+    expect(after.apiKeys).toHaveLength(initialKeys);
+    expect(after.projects).toHaveLength(initialProjects);
+    expect(after.audit).toHaveLength(initialAudit);
+    expect(after.lastPermissionError?.code).toBe('FORBIDDEN');
+  });
+
+  it('allows a member to mutate projects with their own actor email, but blocks org/admin/audit actions', () => {
+    signInAs('sofia@acme.dev', 'Sofia Ramos');
+    const s = useOrgStore.getState();
+
+    // Blocked org/security/billing/member/key/audit actions
+    expect(s.setPlan('pro').ok).toBe(false);
+    expect(s.setBillingCycle('monthly').ok).toBe(false);
+    expect(s.inviteMember({ name: 'X', email: 'x@acme.dev', role: 'viewer' }).ok).toBe(false);
+    expect(s.updateMemberRole('mem_4', 'admin').ok).toBe(false);
+    expect(s.setMemberStatus('mem_4', 'suspended').ok).toBe(false);
+    expect(s.removeMember('mem_4').ok).toBe(false);
+    expect(s.createApiKey({ name: 'Key', scopes: ['projects:read'] }).ok).toBe(false);
+    expect(s.revokeApiKey('key_1').ok).toBe(false);
+    expect(s.updateSso({ enabled: true }).ok).toBe(false);
+    expect(s.setScim(true).ok).toBe(false);
+    expect(s.clearAudit().ok).toBe(false);
+
+    // Allowed project mutations with active auth email attribution
+    const created = useOrgStore.getState().addProject({
+      name: 'Member App',
+      description: 'Created by Sofia',
+    });
+    expect(created).not.toBeNull();
+    expect(useOrgStore.getState().audit[0]?.actor).toBe('sofia@acme.dev');
+    expect(useOrgStore.getState().audit[0]?.action).toBe('project.created');
+
+    const updated = useOrgStore.getState().updateProject(created!.id, {
+      description: 'Updated description',
+      status: 'live',
+    });
+    expect(updated.ok).toBe(true);
+    expect(useOrgStore.getState().audit[0]?.actor).toBe('sofia@acme.dev');
+    expect(useOrgStore.getState().audit[0]?.action).toBe('project.updated');
+
+    const deleted = useOrgStore.getState().deleteProject(created!.id);
+    expect(deleted.ok).toBe(true);
+    expect(useOrgStore.getState().audit[0]?.actor).toBe('sofia@acme.dev');
+    expect(useOrgStore.getState().audit[0]?.action).toBe('project.deleted');
+  });
+
+  it('allows admin org mutations attributed to admin email, blocks admin clearAudit, and records reset event for owner clearAudit', () => {
+    signInAs('maya@acme.dev', 'Maya Chen');
+
+    expect(useOrgStore.getState().setPlan('pro').ok).toBe(true);
+    expect(useOrgStore.getState().audit[0]?.actor).toBe('maya@acme.dev');
+    expect(useOrgStore.getState().audit[0]?.action).toBe('billing.plan_changed');
+
+    // Admin cannot clearAudit (owner-only)
+    const adminClear = useOrgStore.getState().clearAudit();
+    expect(adminClear.ok).toBe(false);
+    expect(useOrgStore.getState().audit.length).toBeGreaterThan(1);
+
+    // Owner can clearAudit and leaves a recorded critical reset event
+    signInAs('demo@repostitch.dev', 'Demo Builder');
+    const ownerClear = useOrgStore.getState().clearAudit();
+    expect(ownerClear.ok).toBe(true);
+    expect(useOrgStore.getState().audit).toHaveLength(1);
+    expect(useOrgStore.getState().audit[0]?.action).toBe('audit.cleared');
+    expect(useOrgStore.getState().audit[0]?.actor).toBe('demo@repostitch.dev');
+    expect(useOrgStore.getState().audit[0]?.severity).toBe('critical');
   });
 });

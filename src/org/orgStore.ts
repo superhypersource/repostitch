@@ -6,6 +6,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { useAuthStore } from '../auth/authStore';
 import type { BillingCycle, PlanId } from '../business/plans';
 import { checkSeatLimit, PLANS } from '../business/plans';
 import {
@@ -20,6 +21,32 @@ export type MemberStatus = 'active' | 'invited' | 'suspended';
 export type ProjectStatus = 'draft' | 'live' | 'archived';
 export type AuditSeverity = 'info' | 'warning' | 'critical';
 export type SsoProvider = 'saml' | 'oidc';
+export type OrgScope =
+  | 'projects:read'
+  | 'projects:write'
+  | 'stitch:run'
+  | 'org:read'
+  | 'org:write'
+  | 'audit:read';
+
+export const ROLE_SCOPES: Record<Role, readonly OrgScope[]> = {
+  owner: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  admin: ['projects:read', 'projects:write', 'stitch:run', 'org:read', 'org:write', 'audit:read'],
+  member: ['projects:read', 'projects:write', 'stitch:run'],
+  viewer: ['projects:read'],
+};
+
+export interface OrgPermissionError {
+  ok: false;
+  code: 'FORBIDDEN';
+  error: string;
+  action: string;
+  actor: string;
+  role: Role | null;
+  required: OrgScope | 'owner';
+}
+
+export type OrgActionResult = { ok: true } | OrgPermissionError;
 
 export interface Member {
   id: string;
@@ -111,20 +138,30 @@ interface OrgState {
   audit: AuditEntry[];
   aiCreditsUsed: number;
   invoices: Invoice[];
+  lastPermissionError: OrgPermissionError | null;
 
   // Org & billing
-  setPlan: (plan: PlanId) => void;
-  setBillingCycle: (cycle: BillingCycle) => void;
+  setPlan: (plan: PlanId) => OrgActionResult;
+  setBillingCycle: (cycle: BillingCycle) => OrgActionResult;
 
   // Members
-  inviteMember: (input: { name: string; email: string; role: Role }) => { ok: boolean; error?: string };
-  updateMemberRole: (id: string, role: Role) => void;
-  setMemberStatus: (id: string, status: MemberStatus) => void;
-  removeMember: (id: string) => void;
+  inviteMember: (input: { name: string; email: string; role: Role }) => {
+    ok: boolean;
+    code?: 'FORBIDDEN';
+    error?: string;
+  };
+  updateMemberRole: (id: string, role: Role) => OrgActionResult;
+  setMemberStatus: (id: string, status: MemberStatus) => OrgActionResult;
+  removeMember: (id: string) => OrgActionResult;
 
   // API keys
-  createApiKey: (input: { name: string; scopes: string[] }) => { ok: boolean; token?: string; error?: string };
-  revokeApiKey: (id: string) => void;
+  createApiKey: (input: { name: string; scopes: string[] }) => {
+    ok: boolean;
+    token?: string;
+    code?: 'FORBIDDEN';
+    error?: string;
+  };
+  revokeApiKey: (id: string) => OrgActionResult;
 
   // Projects
   addProject: (input: {
@@ -134,21 +171,21 @@ interface OrgState {
     repoSlugs?: string[];
     presetId?: DesignPresetId;
     repos?: number;
-  }) => Project;
+  }) => Project | null;
   updateProject: (
     id: string,
     updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'repoSlugs' | 'presetId' | 'repos'>>
-  ) => void;
-  deleteProject: (id: string) => void;
+  ) => OrgActionResult;
+  deleteProject: (id: string) => OrgActionResult;
   hydrateProjectsFromServer: () => Promise<boolean>;
 
   // Enterprise security
-  updateSso: (updates: Partial<SsoConfig>) => void;
-  setScim: (enabled: boolean) => void;
+  updateSso: (updates: Partial<SsoConfig>) => OrgActionResult;
+  setScim: (enabled: boolean) => OrgActionResult;
 
   // Audit
   appendAudit: (entry: Omit<AuditEntry, 'id' | 'at' | 'ip'> & { ip?: string }) => void;
-  clearAudit: () => void;
+  clearAudit: () => OrgActionResult;
 }
 
 const nowIso = () => new Date().toISOString();
@@ -373,6 +410,96 @@ export const ALL_SCOPES = [
   'audit:read',
 ] as const;
 
+const DEMO_FALLBACK_ACTOR = 'demo@repostitch.dev';
+
+function resolveCurrentActor(members: Member[]): {
+  actor: string;
+  role: Role | null;
+  reason?: string;
+} {
+  const authUser = useAuthStore.getState().user;
+  if (!authUser) {
+    // Preserve local-first demo experience when no backend / auth session is active.
+    const demoOwner = members.find(
+      (m) => m.email.toLowerCase() === DEMO_FALLBACK_ACTOR && m.status !== 'suspended'
+    );
+    return {
+      actor: demoOwner?.email ?? DEMO_FALLBACK_ACTOR,
+      role: demoOwner?.role ?? 'owner',
+    };
+  }
+
+  const normalizedEmail = authUser.email.trim().toLowerCase();
+  const member = members.find((m) => m.email.trim().toLowerCase() === normalizedEmail);
+  if (!member) {
+    return {
+      actor: authUser.email,
+      role: null,
+      reason: `User "${authUser.email}" is not a member of this organization.`,
+    };
+  }
+  if (member.status === 'suspended') {
+    return {
+      actor: authUser.email,
+      role: null,
+      reason: `Member "${authUser.email}" is suspended.`,
+    };
+  }
+  return {
+    actor: authUser.email,
+    role: member.role,
+  };
+}
+
+function authorizeAction(
+  members: Member[],
+  action: string,
+  required: OrgScope | 'owner'
+): { ok: true; actor: string; role: Role } | OrgPermissionError {
+  const { actor, role, reason } = resolveCurrentActor(members);
+  if (!role) {
+    return {
+      ok: false,
+      code: 'FORBIDDEN',
+      action,
+      actor,
+      role: null,
+      required,
+      error: `Permission denied for ${action}: ${reason ?? 'unauthorized actor.'}`,
+    };
+  }
+
+  if (required === 'owner') {
+    if (role !== 'owner') {
+      return {
+        ok: false,
+        code: 'FORBIDDEN',
+        action,
+        actor,
+        role,
+        required,
+        error: `Permission denied for ${action}: role "${role}" cannot perform owner-only actions.`,
+      };
+    }
+    return { ok: true, actor, role };
+  }
+
+  const allowedScopes = ROLE_SCOPES[role] ?? [];
+  if (!allowedScopes.includes(required)) {
+    return {
+      ok: false,
+      code: 'FORBIDDEN',
+      action,
+      actor,
+      role,
+      required,
+      error: `Permission denied for ${action}: role "${role}" lacks required scope "${required}".`,
+    };
+  }
+
+  return { ok: true, actor, role };
+}
+
 export const useOrgStore = create<OrgState>()(
   persist(
     (set, get) => ({
@@ -383,34 +510,54 @@ export const useOrgStore = create<OrgState>()(
       audit: SEED_AUDIT,
       aiCreditsUsed: DEFAULT_AI_CREDITS_USED,
       invoices: buildInvoicesForPlan(SEED_ORG.plan, SEED_ORG.billingCycle),
+      lastPermissionError: null,
 
       setPlan: (plan) => {
+        const authz = authorizeAction(get().members, 'setPlan', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         set((state) => ({
           org: { ...state.org, plan },
           invoices: buildInvoicesForPlan(plan, state.org.billingCycle),
+          lastPermissionError: null,
         }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'billing.plan_changed',
           target: plan,
           severity: 'warning',
         });
+        return { ok: true };
       },
 
       setBillingCycle: (billingCycle) => {
+        const authz = authorizeAction(get().members, 'setBillingCycle', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         set((state) => ({
           org: { ...state.org, billingCycle },
           invoices: buildInvoicesForPlan(state.org.plan, billingCycle),
+          lastPermissionError: null,
         }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'billing.cycle_changed',
           target: billingCycle,
           severity: 'info',
         });
+        return { ok: true };
       },
 
       inviteMember: ({ name, email, role }) => {
+        const authz = authorizeAction(get().members, 'inviteMember', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return { ok: false, code: authz.code, error: authz.error };
+        }
         const normalized = email.trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
           return { ok: false, error: 'Enter a valid email address.' };
@@ -434,9 +581,10 @@ export const useOrgStore = create<OrgState>()(
         set((state) => ({
           members: [...state.members, member],
           org: { ...state.org, seats: state.members.length + 1 },
+          lastPermissionError: null,
         }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'member.invited',
           target: normalized,
           severity: 'info',
@@ -445,46 +593,72 @@ export const useOrgStore = create<OrgState>()(
       },
 
       updateMemberRole: (id, role) => {
+        const authz = authorizeAction(get().members, 'updateMemberRole', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         set((state) => ({
           members: state.members.map((m) => (m.id === id ? { ...m, role } : m)),
+          lastPermissionError: null,
         }));
         const member = get().members.find((m) => m.id === id);
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'member.role_changed',
           target: `${member?.email ?? id} → ${role}`,
           severity: role === 'admin' || role === 'owner' ? 'warning' : 'info',
         });
+        return { ok: true };
       },
 
       setMemberStatus: (id, status) => {
+        const authz = authorizeAction(get().members, 'setMemberStatus', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         set((state) => ({
           members: state.members.map((m) => (m.id === id ? { ...m, status } : m)),
+          lastPermissionError: null,
         }));
         const member = get().members.find((m) => m.id === id);
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: `member.${status}`,
           target: member?.email ?? id,
           severity: status === 'suspended' ? 'critical' : 'info',
         });
+        return { ok: true };
       },
 
       removeMember: (id) => {
+        const authz = authorizeAction(get().members, 'removeMember', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         const member = get().members.find((m) => m.id === id);
         set((state) => ({
           members: state.members.filter((m) => m.id !== id),
           org: { ...state.org, seats: Math.max(1, state.members.length - 1) },
+          lastPermissionError: null,
         }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'member.removed',
           target: member?.email ?? id,
           severity: 'warning',
         });
+        return { ok: true };
       },
 
       createApiKey: ({ name, scopes }) => {
+        const authz = authorizeAction(get().members, 'createApiKey', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return { ok: false, code: authz.code, error: authz.error };
+        }
         if (!name.trim()) return { ok: false, error: 'Give the key a name.' };
         if (scopes.length === 0) return { ok: false, error: 'Select at least one scope.' };
         const raw = Array.from({ length: 24 }, () =>
@@ -500,9 +674,9 @@ export const useOrgStore = create<OrgState>()(
           lastUsedAt: null,
           revoked: false,
         };
-        set((state) => ({ apiKeys: [key, ...state.apiKeys] }));
+        set((state) => ({ apiKeys: [key, ...state.apiKeys], lastPermissionError: null }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'apikey.created',
           target: key.name,
           severity: 'info',
@@ -511,19 +685,31 @@ export const useOrgStore = create<OrgState>()(
       },
 
       revokeApiKey: (id) => {
+        const authz = authorizeAction(get().members, 'revokeApiKey', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         set((state) => ({
           apiKeys: state.apiKeys.map((k) => (k.id === id ? { ...k, revoked: true } : k)),
+          lastPermissionError: null,
         }));
         const key = get().apiKeys.find((k) => k.id === id);
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'apikey.revoked',
           target: key?.name ?? id,
           severity: 'warning',
         });
+        return { ok: true };
       },
 
       addProject: ({ name, description, status = 'draft', repoSlugs, presetId, repos }) => {
+        const authz = authorizeAction(get().members, 'addProject', 'projects:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return null;
+        }
         const cleanSlugs = repoSlugs?.map((s) => s.trim()).filter(Boolean);
         const project: Project = {
           id: uid('proj'),
@@ -538,9 +724,9 @@ export const useOrgStore = create<OrgState>()(
           updatedAt: nowIso(),
           createdAt: nowIso(),
         };
-        set((state) => ({ projects: [project, ...state.projects] }));
+        set((state) => ({ projects: [project, ...state.projects], lastPermissionError: null }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'project.created',
           target: project.slug,
           severity: 'info',
@@ -562,23 +748,47 @@ export const useOrgStore = create<OrgState>()(
       },
 
       updateProject: (id, updates) => {
+        const authz = authorizeAction(get().members, 'updateProject', 'projects:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
+        const existing = get().projects.find((p) => p.id === id);
         set((state) => ({
           projects: state.projects.map((p) =>
             p.id === id ? { ...p, ...updates, updatedAt: nowIso() } : p
           ),
+          lastPermissionError: null,
         }));
+        const updated = get().projects.find((p) => p.id === id);
+        get().appendAudit({
+          actor: authz.actor,
+          action: 'project.updated',
+          target: updated?.slug ?? existing?.slug ?? id,
+          severity: 'info',
+        });
+        return { ok: true };
       },
 
       deleteProject: (id) => {
+        const authz = authorizeAction(get().members, 'deleteProject', 'projects:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         const project = get().projects.find((p) => p.id === id);
-        set((state) => ({ projects: state.projects.filter((p) => p.id !== id) }));
+        set((state) => ({
+          projects: state.projects.filter((p) => p.id !== id),
+          lastPermissionError: null,
+        }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'project.deleted',
           target: project?.slug ?? id,
           severity: 'warning',
         });
         void deleteBackendProject(id);
+        return { ok: true };
       },
 
       hydrateProjectsFromServer: async () => {
@@ -589,28 +799,44 @@ export const useOrgStore = create<OrgState>()(
       },
 
       updateSso: (updates) => {
-        set((state) => ({ org: { ...state.org, sso: { ...state.org.sso, ...updates } } }));
+        const authz = authorizeAction(get().members, 'updateSso', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
+        set((state) => ({
+          org: { ...state.org, sso: { ...state.org.sso, ...updates } },
+          lastPermissionError: null,
+        }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: 'security.sso_updated',
           target: Object.keys(updates).join(', '),
           severity: 'critical',
         });
+        return { ok: true };
       },
 
       setScim: (enabled) => {
+        const authz = authorizeAction(get().members, 'setScim', 'org:write');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
         const token = enabled
           ? `scim_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`
           : undefined;
         set((state) => ({
           org: { ...state.org, scim: { ...state.org.scim, enabled, token } },
+          lastPermissionError: null,
         }));
         get().appendAudit({
-          actor: 'demo@repostitch.dev',
+          actor: authz.actor,
           action: `security.scim_${enabled ? 'enabled' : 'disabled'}`,
           target: 'SCIM',
           severity: 'critical',
         });
+        return { ok: true };
       },
 
       appendAudit: (entry) =>
@@ -626,7 +852,29 @@ export const useOrgStore = create<OrgState>()(
           ].slice(0, 200),
         })),
 
-      clearAudit: () => set({ audit: [] }),
+      clearAudit: () => {
+        const authz = authorizeAction(get().members, 'clearAudit', 'owner');
+        if (!authz.ok) {
+          set({ lastPermissionError: authz });
+          return authz;
+        }
+        const clearedCount = get().audit.length;
+        set({
+          audit: [
+            {
+              id: uid('aud'),
+              actor: authz.actor,
+              action: 'audit.cleared',
+              target: `${clearedCount} entries cleared`,
+              ip: '198.51.100.7',
+              severity: 'critical',
+              at: nowIso(),
+            },
+          ],
+          lastPermissionError: null,
+        });
+        return { ok: true };
+      },
     }),
     {
       name: 'repostitch.org.v1',

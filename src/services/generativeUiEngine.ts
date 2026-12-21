@@ -47,14 +47,21 @@ export interface GeneratedDesignResult {
 const FULL_DOC_REFINEMENT_BUDGET_CHARS = 80_000;
 
 /**
- * Idempotently injects a lightweight runtime error bridge into preview iframe HTML
- * so unhandled errors and rejected promises post `repostitch:runtime-error` to the host.
+ * Idempotently injects a lightweight runtime error bridge and per-render
+ * navigation token into preview iframe HTML so unhandled errors post
+ * `repostitch:runtime-error` and route buttons include the expected nav token.
  */
-export function injectPreviewRuntimeBridge(html: string, surface: SurfaceMode): string {
+export function injectPreviewRuntimeBridge(
+  html: string,
+  surface: SurfaceMode,
+  navToken?: string
+): string {
   const stripped = stripScriptElementsById(html, 'repostitch-runtime-bridge', true);
   const safeSurface = surface.replace(/[^a-z0-9_-]/gi, '');
+  const safeNavToken = typeof navToken === 'string' ? navToken.replace(/[^a-zA-Z0-9_-]/g, '') : '';
   const bridgeScript = `<script id="repostitch-runtime-bridge">
 (function () {
+  window.__REPOSTITCH_NAV_TOKEN__ = '${safeNavToken}';
   var reported = Object.create(null);
   function postRuntimeError(message, stack) {
     try {
@@ -1532,7 +1539,14 @@ export function buildLocalStitchHtml(params: {
         const targetSurface = btn.getAttribute('data-route-surface');
         if (!targetSurface) return;
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'repostitch:navigate', surface: targetSurface }, '*');
+          window.parent.postMessage(
+            {
+              type: 'repostitch:navigate',
+              surface: targetSurface,
+              token: window.__REPOSTITCH_NAV_TOKEN__ || '',
+            },
+            '*'
+          );
         } else {
           window.location.href = targetSurface + '.html';
         }
@@ -1829,7 +1843,7 @@ CRITICAL Self-Containment & Styling Requirements:
 2. ZERO EXTERNAL CDN DEPENDENCIES: Do NOT rely on cdn.tailwindcss.com, unpkg.com, Bootstrap, or external CSS/JS CDNs for layout, styling, or icons—they may be blocked by strict iframe/COEP policies.
 3. Write COMPLETE, modern, responsive inline <style> CSS using CSS Custom Properties (:root tokens), Framer-inspired smooth motion keyframes & spring hover transitions (cubic-bezier(0.22, 1, 0.36, 1)), Webflow-inspired 12-column Bento grid sections, crisp 1px borders, glassmorphism/card elevation, typography scale (system-ui + monospace), pill badges, styled inputs/buttons, and focus-visible rings.
 4. Use crisp inline <svg> icons (and inline SVG charts/diagrams where helpful) — never external icon fonts or scripts.
-5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working top navigation route bar (Overview, Workspace, Setup, Pricing, Mobile) that posts window.parent.postMessage({ type: 'repostitch:navigate', surface }, '*'), working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
+5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working top navigation route bar (Overview, Workspace, Setup, Pricing, Mobile) that posts window.parent.postMessage({ type: 'repostitch:navigate', surface, token: window.__REPOSTITCH_NAV_TOKEN__ || '' }, '*'), working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
 
   const initialMessages: LlmMessage[] = [
     { role: 'system', content: systemPrompt },

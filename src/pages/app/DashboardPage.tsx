@@ -76,6 +76,7 @@ export function DashboardPage() {
       .map((s) => s.trim())
       .filter(Boolean);
     const project = addProject({ name, description, repoSlugs, presetId });
+    if (!project) return;
     setDialogOpen(false);
     setName('');
     setDescription('');

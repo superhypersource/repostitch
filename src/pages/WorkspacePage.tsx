@@ -289,7 +289,19 @@ export function WorkspacePage() {
             <button
               type="button"
               disabled={isSynthesizing || isGeneratingDesign}
-              onClick={() => void autoStitch()}
+              onClick={() => {
+                void (async () => {
+                  const res = await autoStitch();
+                  if (res.requiresConfirmation && typeof window !== 'undefined') {
+                    const proceed = window.confirm(
+                      `${res.error ?? 'Overwrite existing workspace state?'}\n\nA snapshot will be saved so you can restore the previous state.`
+                    );
+                    if (proceed) {
+                      await autoStitch({ confirmed: true, approvalToken: res.approvalToken });
+                    }
+                  }
+                })();
+              }}
               className="inline-flex items-center justify-center gap-1.5 min-h-[36px] lg:min-h-0 px-2.5 lg:px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-[12px] lg:text-label-md whitespace-nowrap transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">

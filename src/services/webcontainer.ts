@@ -12,6 +12,21 @@ export type LogLevel = 'info' | 'success' | 'warning' | 'error';
 export type LogCallback = (level: LogLevel, message: string) => void;
 export type PhaseCallback = (phase: WebContainerPhase) => void;
 
+export interface WebContainerFsLike {
+  readdir(path: string): Promise<string[]>;
+  readFile(path: string, encoding: 'utf-8'): Promise<string>;
+  writeFile(path: string, contents: string): Promise<void>;
+  rm(path: string, options?: { force?: boolean; recursive?: boolean }): Promise<void>;
+  mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
+}
+
+export interface WebContainerFileSnapshot {
+  createdAt: string;
+  stitched: Record<string, string>;
+  stubs: Record<string, string>;
+  appTsx: string | null;
+}
+
 interface WebContainerGlobalState {
   baseMounted: boolean;
   depsInstalled: boolean;
@@ -19,6 +34,7 @@ interface WebContainerGlobalState {
   devServerUrl: string | null;
   devServerPromise: Promise<string> | null;
   stitchChain: Promise<string>;
+  lastFileSnapshot: WebContainerFileSnapshot | null;
 }
 
 declare global {
@@ -36,6 +52,7 @@ function getWcState(): WebContainerGlobalState {
       devServerUrl: null,
       devServerPromise: null,
       stitchChain: Promise.resolve(''),
+      lastFileSnapshot: null,
     };
   }
   return globalThis.__REPOSTITCH_WC_STATE__;
@@ -1731,6 +1748,94 @@ export function generateStandaloneThreeSurfaceAppTsx(
   });
 }
 
+async function snapshotDirectoryFiles(
+  fs: WebContainerFsLike,
+  dir: string
+): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  try {
+    const entries = await fs.readdir(dir);
+    for (const entry of entries) {
+      try {
+        files[entry] = await fs.readFile(`${dir}/${entry}`, 'utf-8');
+      } catch {
+        // Ignore subdirectories or unreadable entries
+      }
+    }
+  } catch {
+    // Directory may not exist yet
+  }
+  return files;
+}
+
+export async function backupWebContainerStitchFiles(
+  fs: WebContainerFsLike
+): Promise<WebContainerFileSnapshot> {
+  const [stitched, stubs] = await Promise.all([
+    snapshotDirectoryFiles(fs, 'src/stitched'),
+    snapshotDirectoryFiles(fs, 'src/mocks/stubs'),
+  ]);
+  let appTsx: string | null = null;
+  try {
+    appTsx = await fs.readFile('src/App.tsx', 'utf-8');
+  } catch {
+    appTsx = null;
+  }
+
+  const snapshot: WebContainerFileSnapshot = {
+    createdAt: new Date().toISOString(),
+    stitched,
+    stubs,
+    appTsx,
+  };
+  getWcState().lastFileSnapshot = snapshot;
+  return snapshot;
+}
+
+export async function restoreWebContainerStitchFiles(
+  fs: WebContainerFsLike,
+  snapshot?: WebContainerFileSnapshot | null
+): Promise<boolean> {
+  const activeSnapshot = snapshot ?? getWcState().lastFileSnapshot;
+  if (!activeSnapshot) return false;
+
+  for (const [dir, files] of [
+    ['src/stitched', activeSnapshot.stitched],
+    ['src/mocks/stubs', activeSnapshot.stubs],
+  ] as const) {
+    try {
+      const existing = await fs.readdir(dir);
+      await Promise.all(existing.map((f) => fs.rm(`${dir}/${f}`, { force: true })));
+    } catch {
+      await fs.mkdir(dir, { recursive: true });
+    }
+    await Promise.all(
+      Object.entries(files).map(([fileName, contents]) =>
+        fs.writeFile(`${dir}/${fileName}`, contents)
+      )
+    );
+  }
+
+  if (activeSnapshot.appTsx !== null) {
+    await fs.writeFile('src/App.tsx', activeSnapshot.appTsx);
+  }
+
+  return true;
+}
+
+export async function restoreLastWebContainerSnapshot(
+  onLog?: LogCallback
+): Promise<boolean> {
+  const wc = globalThis.__REPOSTITCH_WC_INSTANCE__;
+  const snapshot = getWcState().lastFileSnapshot;
+  if (!wc || !snapshot) return false;
+  const restored = await restoreWebContainerStitchFiles(wc.fs, snapshot);
+  if (restored) {
+    onLog?.('info', '[snapshot] Restored previous WebContainer sandbox files');
+  }
+  return restored;
+}
+
 export function stitchAndRunInWebContainer(params: {
   projectTitle: string;
   repos: RepoItem[];
@@ -1789,68 +1894,86 @@ export function stitchAndRunInWebContainer(params: {
         })
       );
 
-      for (const dir of ['src/stitched', 'src/mocks/stubs', 'src/styles']) {
-        try {
-          const existingFiles = await wc.fs.readdir(dir);
-          if (dir !== 'src/styles') {
-            await Promise.all(existingFiles.map((f) => wc.fs.rm(`${dir}/${f}`, { force: true })));
-          }
-        } catch {
-          await wc.fs.mkdir(dir, { recursive: true });
-        }
+      const preOverwriteSnapshot = await backupWebContainerStitchFiles(wc.fs);
+      const backedUpCount =
+        Object.keys(preOverwriteSnapshot.stitched).length +
+        Object.keys(preOverwriteSnapshot.stubs).length +
+        (preOverwriteSnapshot.appTsx !== null ? 1 : 0);
+      if (backedUpCount > 0) {
+        onLog(
+          'info',
+          `[snapshot] Backed up ${backedUpCount} existing WebContainer file(s) before overwrite`
+        );
       }
 
-      // Ensure ~/styles and @/styles fallback stubs exist even on pre-booted containers
-      await Promise.all([
-        wc.fs.writeFile('src/styles.ts', '// Fallback stub for ~/styles or @/styles imports\nexport default {};\n'),
-        wc.fs.writeFile('src/styles.css', '/* Fallback stylesheet for ~/styles.css imports */\n'),
-        wc.fs.writeFile('src/styles/index.ts', '// Fallback directory index stub for ~/styles imports\nexport default {};\n'),
-        wc.fs.writeFile('src/styles/index.css', '/* Fallback stylesheet for ~/styles/index.css imports */\n'),
-      ]);
+      try {
+        for (const dir of ['src/stitched', 'src/mocks/stubs', 'src/styles']) {
+          try {
+            const existingFiles = await wc.fs.readdir(dir);
+            if (dir !== 'src/styles') {
+              await Promise.all(existingFiles.map((f) => wc.fs.rm(`${dir}/${f}`, { force: true })));
+            }
+          } catch {
+            await wc.fs.mkdir(dir, { recursive: true });
+          }
+        }
 
-      const allStubs = preparedModules.flatMap((m) => m.stubs);
-      await Promise.all(
-        allStubs.map((stub) => wc.fs.writeFile(`src/mocks/stubs/${stub.fileName}`, stub.code))
-      );
+        // Ensure ~/styles and @/styles fallback stubs exist even on pre-booted containers
+        await Promise.all([
+          wc.fs.writeFile('src/styles.ts', '// Fallback stub for ~/styles or @/styles imports\nexport default {};\n'),
+          wc.fs.writeFile('src/styles.css', '/* Fallback stylesheet for ~/styles.css imports */\n'),
+          wc.fs.writeFile('src/styles/index.ts', '// Fallback directory index stub for ~/styles imports\nexport default {};\n'),
+          wc.fs.writeFile('src/styles/index.css', '/* Fallback stylesheet for ~/styles/index.css imports */\n'),
+        ]);
 
-      await Promise.all(
-        preparedModules.map((mod) => wc.fs.writeFile(`src/stitched/${mod.fileName}`, mod.code))
-      );
-
-      const activeBlueprint =
-        blueprint ??
-        buildLocalBlueprint(
-          projectTitle,
-          repos.map((r) => ({
-            slug: r.slug,
-            description: r.description,
-            topics: r.topics ?? [],
-            readmeExcerpt: '',
-            selectedComponents: r.components
-              .filter((c) => c.selected && !c.isPlaceholder)
-              .map((c) => c.name),
-            framework: r.framework,
-          }))
+        const allStubs = preparedModules.flatMap((m) => m.stubs);
+        await Promise.all(
+          allStubs.map((stub) => wc.fs.writeFile(`src/mocks/stubs/${stub.fileName}`, stub.code))
         );
 
-      const appSource = buildThreeSurfaceAppCode({
-        projectTitle,
-        repos,
-        blueprint: activeBlueprint,
-        modules: preparedModules,
-        standalone: false,
-      });
-      await wc.fs.writeFile('src/App.tsx', appSource);
+        await Promise.all(
+          preparedModules.map((mod) => wc.fs.writeFile(`src/stitched/${mod.fileName}`, mod.code))
+        );
 
-      const liveCount = preparedModules.filter((m) => m.mode === 'live-source').length;
-      const adapterCount = preparedModules.length - liveCount;
-      onLog(
-        'success',
-        `✓ Stitched 3-Surface App (${activeBlueprint.productName} · ${liveCount} live, ${adapterCount} adapters)`
-      );
-      onPhase('ready');
-      onServerReady(url);
-      return url;
+        const activeBlueprint =
+          blueprint ??
+          buildLocalBlueprint(
+            projectTitle,
+            repos.map((r) => ({
+              slug: r.slug,
+              description: r.description,
+              topics: r.topics ?? [],
+              readmeExcerpt: '',
+              selectedComponents: r.components
+                .filter((c) => c.selected && !c.isPlaceholder)
+                .map((c) => c.name),
+              framework: r.framework,
+            }))
+          );
+
+        const appSource = buildThreeSurfaceAppCode({
+          projectTitle,
+          repos,
+          blueprint: activeBlueprint,
+          modules: preparedModules,
+          standalone: false,
+        });
+        await wc.fs.writeFile('src/App.tsx', appSource);
+
+        const liveCount = preparedModules.filter((m) => m.mode === 'live-source').length;
+        const adapterCount = preparedModules.length - liveCount;
+        onLog(
+          'success',
+          `✓ Stitched 3-Surface App (${activeBlueprint.productName} · ${liveCount} live, ${adapterCount} adapters)`
+        );
+        onPhase('ready');
+        onServerReady(url);
+        return url;
+      } catch (err) {
+        await restoreWebContainerStitchFiles(wc.fs, preOverwriteSnapshot).catch(() => false);
+        onLog('warning', '[snapshot] Rolled back WebContainer files after stitch failure');
+        throw err;
+      }
     });
 
   return state.stitchChain;

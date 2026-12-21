@@ -899,7 +899,12 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
         repos: nextSlugs ? nextSlugs.length : existing.repos,
         updatedAt: new Date().toISOString(),
       };
-      db.save();
+      db.appendAudit({
+        actor: auth.actor,
+        action: 'project.updated',
+        target: db.data.projects[idx].slug || db.data.projects[idx].id,
+        severity: 'info',
+      });
       return apiJson(200, { data: db.data.projects[idx] });
     }
     if (upperMethod === 'DELETE') {
@@ -935,10 +940,35 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       ? jsonBody.repos.map(String)
       : project.repoSlugs || ['shadcn/ui'];
     const preset = String(jsonBody.preset || project.presetId || 'framer');
+    const isApproved = jsonBody.approved === true;
+
+    if (!isApproved) {
+      const pendingBuild = {
+        id: uid('bld'),
+        project_id: project.id,
+        status: 'pending_approval',
+        approval_required: true,
+        repos,
+        preset,
+        preview_url: `/workspace?project=${encodeURIComponent(project.id)}`,
+        duration_ms: 420 + repos.length * 140,
+        created_at: new Date().toISOString(),
+      };
+      db.data.builds.unshift(pendingBuild);
+      db.appendAudit({
+        actor: auth.actor,
+        action: 'stitch.pending_approval',
+        target: project.slug,
+        severity: 'info',
+      });
+      return apiJson(201, pendingBuild);
+    }
+
     const build = {
       id: uid('bld'),
       project_id: project.id,
       status: 'ready',
+      approved: true,
       repos,
       preset,
       preview_url: `/workspace?project=${encodeURIComponent(project.id)}`,
@@ -1069,17 +1099,48 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       if (decoded.error) return decoded.error;
       const idx = db.data.members.findIndex((m) => m.id === decoded.value);
       if (idx === -1) return apiError(404, 'not_found', 'Member not found.');
-      db.data.members[idx] = {
-        ...db.data.members[idx],
-        ...(['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role)
-          ? { role: jsonBody.role }
-          : {}),
-        ...(['active', 'invited', 'suspended'].includes(jsonBody.status)
-          ? { status: jsonBody.status }
-          : {}),
+      const previous = db.data.members[idx];
+      const nextRole = ['owner', 'admin', 'member', 'viewer'].includes(jsonBody.role)
+        ? jsonBody.role
+        : previous.role;
+      const nextStatus = ['active', 'invited', 'suspended'].includes(jsonBody.status)
+        ? jsonBody.status
+        : previous.status;
+      const updated = {
+        ...previous,
+        role: nextRole,
+        status: nextStatus,
       };
-      db.save();
-      return apiJson(200, { data: db.data.members[idx] });
+      db.data.members[idx] = updated;
+
+      const roleChanged = nextRole !== previous.role;
+      const statusChanged = nextStatus !== previous.status;
+      const severity =
+        nextStatus === 'suspended'
+          ? 'critical'
+          : roleChanged && (nextRole === 'owner' || nextRole === 'admin')
+            ? 'warning'
+            : 'info';
+      const action =
+        statusChanged && !roleChanged
+          ? `member.${nextStatus}`
+          : roleChanged && !statusChanged
+            ? 'member.role_changed'
+            : 'member.updated';
+      const target =
+        roleChanged && !statusChanged
+          ? `${updated.email} → ${nextRole}`
+          : statusChanged && !roleChanged
+            ? updated.email
+            : `${updated.email} (${nextRole}, ${nextStatus})`;
+
+      db.appendAudit({
+        actor: auth.actor,
+        action,
+        target,
+        severity,
+      });
+      return apiJson(200, { data: updated });
     }
     if (upperMethod === 'DELETE') {
       const denied = requireScope(auth, 'org:write');

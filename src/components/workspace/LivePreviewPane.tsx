@@ -20,6 +20,108 @@ import type {
   SurfaceMode,
 } from '../../types/repostitch';
 
+export const VALID_PREVIEW_SURFACES = new Set<SurfaceMode>([
+  'landing',
+  'dashboard',
+  'mobile',
+  'onboarding',
+  'pricing',
+]);
+
+export interface PreviewMessagePayload {
+  type?: string;
+  surface?: SurfaceMode;
+  token?: string;
+  source?: 'iframe' | 'webcontainer';
+  message?: string;
+  stack?: string;
+  componentTitle?: string;
+  repoSlug?: string;
+}
+
+export interface PreviewMessageValidationContext {
+  stitchWindow: MessageEventSource | null;
+  webContainerWindow: MessageEventSource | null;
+  webContainerUrl: string | null;
+  expectedNavToken: string;
+}
+
+export function createPreviewNavToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `nav_${crypto.randomUUID().replace(/-/g, '')}`;
+  }
+  return `nav_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function getExpectedOrigin(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+export function validatePreviewMessage(
+  event: Pick<MessageEvent, 'source' | 'origin' | 'data'>,
+  ctx: PreviewMessageValidationContext
+):
+  | { kind: 'navigate'; surface: SurfaceMode }
+  | { kind: 'runtime-error'; data: PreviewMessagePayload; from: 'iframe' | 'webcontainer' }
+  | null {
+  if (!event.source) return null;
+
+  const isFromStitch = Boolean(ctx.stitchWindow && event.source === ctx.stitchWindow);
+  const isFromWebContainer = Boolean(
+    ctx.webContainerWindow && event.source === ctx.webContainerWindow
+  );
+
+  if (!isFromStitch && !isFromWebContainer) {
+    return null;
+  }
+
+  if (isFromStitch) {
+    // Sandboxed srcDoc iframe (without allow-same-origin) always emits opaque origin "null".
+    if (event.origin !== 'null') {
+      return null;
+    }
+  } else if (isFromWebContainer) {
+    const expectedWcOrigin = getExpectedOrigin(ctx.webContainerUrl);
+    if (!expectedWcOrigin || event.origin !== expectedWcOrigin) {
+      return null;
+    }
+  }
+
+  const data = event.data as PreviewMessagePayload | null;
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+
+  if (data.type === 'repostitch:navigate') {
+    if (
+      !ctx.expectedNavToken ||
+      typeof data.token !== 'string' ||
+      data.token !== ctx.expectedNavToken
+    ) {
+      return null;
+    }
+    if (data.surface && VALID_PREVIEW_SURFACES.has(data.surface)) {
+      return { kind: 'navigate', surface: data.surface };
+    }
+    return null;
+  }
+
+  if (data.type === 'repostitch:runtime-error' && typeof data.message === 'string') {
+    return {
+      kind: 'runtime-error',
+      data,
+      from: isFromWebContainer ? 'webcontainer' : 'iframe',
+    };
+  }
+
+  return null;
+}
+
 export function LivePreviewPane() {
   const {
     workspaceRepos,
@@ -101,6 +203,8 @@ export function LivePreviewPane() {
   const [refinePrompt, setRefinePrompt] = useState('');
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
+  const stitchIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const webContainerIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const designContract = useMemo(
     () => buildDesignContract(designPresetId, workspaceRepos),
@@ -185,36 +289,39 @@ export function LivePreviewPane() {
     setTimeout(() => setCopiedArchitecture(false), 1600);
   };
 
+  const rawHtml = activeVersion?.html ?? '';
+  const previewNavToken = useMemo(
+    () => createPreviewNavToken(),
+    [surfaceMode, activeVersion?.id, designPresetId, previewRefreshKey, rawHtml]
+  );
+
   useEffect(() => {
-    const validSurfaces = new Set<SurfaceMode>([
-      'landing',
-      'dashboard',
-      'mobile',
-      'onboarding',
-      'pricing',
-    ]);
     const handleMessage = (event: MessageEvent) => {
-      const data = event.data as {
-        type?: string;
-        surface?: SurfaceMode;
-        source?: 'iframe' | 'webcontainer';
-        message?: string;
-        stack?: string;
-        componentTitle?: string;
-        repoSlug?: string;
-      } | null;
-      if (data?.type === 'repostitch:navigate' && data.surface && validSurfaces.has(data.surface)) {
-        setSurfaceMode(data.surface);
+      const validated = validatePreviewMessage(event, {
+        stitchWindow: stitchIframeRef.current?.contentWindow ?? null,
+        webContainerWindow: webContainerIframeRef.current?.contentWindow ?? null,
+        webContainerUrl,
+        expectedNavToken: previewNavToken,
+      });
+      if (!validated) return;
+
+      if (validated.kind === 'navigate') {
+        setSurfaceMode(validated.surface);
         return;
       }
-      if (data?.type === 'repostitch:runtime-error' && typeof data.message === 'string') {
+
+      if (validated.kind === 'runtime-error') {
+        const { data, from } = validated;
         void handlePreviewRuntimeError({
-          message: data.message,
+          message: data.message as string,
           stack: typeof data.stack === 'string' ? data.stack : undefined,
-          source: data.source === 'webcontainer' ? 'webcontainer' : 'iframe',
+          source: from,
           componentTitle: typeof data.componentTitle === 'string' ? data.componentTitle : undefined,
           repoSlug: typeof data.repoSlug === 'string' ? data.repoSlug : undefined,
-          surface: data.surface && validSurfaces.has(data.surface) ? data.surface : surfaceMode,
+          surface:
+            data.surface && VALID_PREVIEW_SURFACES.has(data.surface)
+              ? data.surface
+              : surfaceMode,
           timestamp: new Date().toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
@@ -225,7 +332,7 @@ export function LivePreviewPane() {
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [setSurfaceMode, handlePreviewRuntimeError, surfaceMode]);
+  }, [setSurfaceMode, handlePreviewRuntimeError, surfaceMode, webContainerUrl, previewNavToken]);
 
   const startSwarmReplay = () => {
     setPreviewMode('stitch');
@@ -239,16 +346,16 @@ export function LivePreviewPane() {
       : 0;
   const currentReplayStep = activeSwarmLog[clampedReplayIndex] ?? null;
 
-  const rawHtml = activeVersion?.html ?? '';
   const activeHtml = useMemo(
     () =>
       rawHtml
         ? injectPreviewRuntimeBridge(
             injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos),
-            surfaceMode
+            surfaceMode,
+            previewNavToken
           )
         : '',
-    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode]
+    [rawHtml, activeVersion?.presetId, designPresetId, workspaceRepos, surfaceMode, previewNavToken]
   );
 
   const handleRefineSubmit = async (e: FormEvent) => {
@@ -1209,6 +1316,7 @@ export function LivePreviewPane() {
             )}
 
             <iframe
+              ref={stitchIframeRef}
               key={`${surfaceMode}-${activeVersion?.id}-${designPresetId}-${previewRefreshKey}`}
               srcDoc={activeHtml}
               title={`AI Stitch Design — ${surfaceMode}`}
@@ -1320,6 +1428,7 @@ export function LivePreviewPane() {
           >
             {webContainerUrl ? (
               <iframe
+                ref={webContainerIframeRef}
                 key={`${webContainerUrl}-${previewRefreshKey}`}
                 src={webContainerUrl}
                 title="WebContainer Live Stitched Preview"
@@ -1359,7 +1468,17 @@ export function LivePreviewPane() {
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={runStitch}
+                    onClick={() => {
+                      const res = runStitch();
+                      if (res.requiresConfirmation && typeof window !== 'undefined') {
+                        const proceed = window.confirm(
+                          `${res.error ?? 'Overwrite active WebContainer files?'}\n\nExisting files will be backed up before overwriting.`
+                        );
+                        if (proceed) {
+                          runStitch({ confirmed: true, approvalToken: res.approvalToken });
+                        }
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
