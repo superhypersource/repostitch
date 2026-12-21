@@ -57,6 +57,7 @@ own licenses. This file is informational; each package ships its full text.
 | @types/d3-zoom | 3.0.9 | MIT |
 | @types/deep-eql | 4.0.2 | MIT |
 | @types/estree | 1.0.11 | MIT |
+| @types/node | 22.20.8 | MIT |
 | @types/react | 19.3.3 | MIT |
 | @types/react-dom | 19.3.0 | MIT |
 | @typescript/typescript-aix-ppc64 | 7.0.2 | Apache-2.0 |
@@ -214,6 +215,7 @@ own licenses. This file is informational; each package ships its full text.
 | to-regex-range | 5.0.1 | MIT |
 | ts-interface-checker | 0.1.13 | Apache-2.0 |
 | typescript | 7.0.2 | Apache-2.0 |
+| undici-types | 6.21.0 | MIT |
 | update-browserslist-db | 1.4.0 | MIT |
 | util-deprecate | 1.0.2 | MIT |
 | vite | 8.4.2 | MIT |

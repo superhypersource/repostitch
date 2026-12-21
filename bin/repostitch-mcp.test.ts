@@ -15,6 +15,24 @@ import {
 
 const tempDirs: string[] = [];
 
+type McpResponse = Awaited<ReturnType<typeof handleMcpMessage>>;
+
+function expectResultResponse(response: McpResponse) {
+  expect(response).toBeTruthy();
+  if (!response || !('result' in response)) {
+    throw new Error(`Expected MCP result response, received: ${JSON.stringify(response)}`);
+  }
+  return response.result;
+}
+
+function expectErrorResponse(response: McpResponse) {
+  expect(response).toBeTruthy();
+  if (!response || !('error' in response)) {
+    throw new Error(`Expected MCP error response, received: ${JSON.stringify(response)}`);
+  }
+  return response.error;
+}
+
 function createTempDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   tempDirs.push(dir);
@@ -32,16 +50,20 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
   it('supports initialize (2025-03-26, tools+logging), ping, tools/list, and -32602 on unknown tools', async () => {
     expect(MCP_PROTOCOL_VERSION).toBe('2025-03-26');
 
-    const init = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
-    expect(init?.result?.protocolVersion).toBe('2025-03-26');
-    expect(init?.result?.capabilities?.tools).toBeDefined();
-    expect(init?.result?.capabilities?.logging).toBeDefined();
+    const init = expectResultResponse(
+      await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+    );
+    expect(init?.protocolVersion).toBe('2025-03-26');
+    expect(init?.capabilities?.tools).toBeDefined();
+    expect(init?.capabilities?.logging).toBeDefined();
 
     const ping = await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'ping' });
     expect(ping).toEqual({ jsonrpc: '2.0', id: 2, result: {} });
 
-    const list = await handleMcpMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
-    const names = list?.result?.tools?.map((t: { name: string }) => t.name) ?? [];
+    const list = expectResultResponse(
+      await handleMcpMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' })
+    );
+    const names = list?.tools?.map((t: { name: string }) => t.name) ?? [];
     expect(names).toEqual(
       expect.arrayContaining([
         'repostitch_whoami',
@@ -53,13 +75,15 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
     );
     expect(REPOSTITCH_MCP_TOOLS.length).toBe(5);
 
-    const unknown = await handleMcpMessage({
-      jsonrpc: '2.0',
-      id: 4,
-      method: 'tools/call',
-      params: { name: 'repostitch_unknown', arguments: {} },
-    });
-    expect(unknown?.error?.code).toBe(-32602);
+    const unknown = expectErrorResponse(
+      await handleMcpMessage({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'repostitch_unknown', arguments: {} },
+      })
+    );
+    expect(unknown?.code).toBe(-32602);
   });
 
   it('executes whoami, projects_list, projects_create, stitch, and export with progress notifications', async () => {
@@ -110,43 +134,49 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
     try {
       const notifications: Array<{ method?: string; params?: Record<string, unknown> }> = [];
 
-      const whoamiRes = await handleMcpMessage(
-        {
-          jsonrpc: '2.0',
-          id: 10,
-          method: 'tools/call',
-          params: {
-            name: 'repostitch_whoami',
-            arguments: { apiUrl, token: 'test-token' },
-            _meta: { progressToken: 'who-1' },
+      const whoamiResult = expectResultResponse(
+        await handleMcpMessage(
+          {
+            jsonrpc: '2.0',
+            id: 10,
+            method: 'tools/call',
+            params: {
+              name: 'repostitch_whoami',
+              arguments: { apiUrl, token: 'test-token' },
+              _meta: { progressToken: 'who-1' },
+            },
           },
-        },
-        { sendNotification: (frame: { method?: string; params?: Record<string, unknown> }) => notifications.push(frame) }
+          { sendNotification: (frame: { method?: string; params?: Record<string, unknown> }) => notifications.push(frame) }
+        )
       );
-      expect(whoamiRes?.result?.isError).toBe(false);
-      expect(JSON.parse(whoamiRes?.result?.content[0].text).user.email).toBe('agent@superhypersource.dev');
+      expect(whoamiResult?.isError).toBe(false);
+      expect(JSON.parse(whoamiResult?.content[0].text).user.email).toBe('agent@superhypersource.dev');
       expect(notifications.some((n) => n.method === 'notifications/progress' && n.params?.progressToken === 'who-1')).toBe(
         true
       );
 
-      const listRes = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 11,
-        method: 'tools/call',
-        params: { name: 'repostitch_projects_list', arguments: { apiUrl } },
-      });
-      expect(JSON.parse(listRes?.result?.content[0].text).data).toHaveLength(1);
+      const listResult = expectResultResponse(
+        await handleMcpMessage({
+          jsonrpc: '2.0',
+          id: 11,
+          method: 'tools/call',
+          params: { name: 'repostitch_projects_list', arguments: { apiUrl } },
+        })
+      );
+      expect(JSON.parse(listResult?.content[0].text).data).toHaveLength(1);
 
-      const stitchRes = await handleMcpMessage({
-        jsonrpc: '2.0',
-        id: 12,
-        method: 'tools/call',
-        params: {
-          name: 'repostitch_stitch',
-          arguments: { apiUrl, name: 'MCP Test', repos: ['a/b'], outDir },
-        },
-      });
-      expect(stitchRes?.result?.isError).toBe(false);
+      const stitchResult = expectResultResponse(
+        await handleMcpMessage({
+          jsonrpc: '2.0',
+          id: 12,
+          method: 'tools/call',
+          params: {
+            name: 'repostitch_stitch',
+            arguments: { apiUrl, name: 'MCP Test', repos: ['a/b'], outDir },
+          },
+        })
+      );
+      expect(stitchResult?.isError).toBe(false);
       expect(fs.readFileSync(path.join(outDir, 'README.md'), 'utf8')).toBe('# Stitched App\n');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

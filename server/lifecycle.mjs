@@ -37,6 +37,15 @@ export function formatServerBindError(err, { host = '0.0.0.0', port, serviceName
 /**
  * Attach a startup/runtime error listener to an HTTP server so bind errors like
  * EADDRINUSE emit a concise diagnostic to stderr and exit cleanly without a stack trace.
+ *
+ * @param {import('node:http').Server} server
+ * @param {{
+ *   host?: string;
+ *   port?: number;
+ *   serviceName?: string;
+ *   stderr?: { write: (chunk: string) => unknown };
+ *   onError?: (err: unknown, message: string) => void;
+ * }} [options]
  */
 export function attachServerErrorHandler(
   server,
