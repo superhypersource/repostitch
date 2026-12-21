@@ -240,6 +240,55 @@ export function checkProjectLimit(planId: PlanId, currentProjects: number): stri
   return null;
 }
 
+export function checkRepoLimit(planId: PlanId, repoCount: number): string | null {
+  const limit = getLimit(planId, 'reposPerProject');
+  if (isUnlimited(limit)) return null;
+  if (repoCount > limit) {
+    return `Your ${PLANS[planId].name} plan allows up to ${limit} repos per stitch. Upgrade to add more.`;
+  }
+  return null;
+}
+
+export function checkAiGenerationLimit(
+  planId: PlanId,
+  currentGenerations: number,
+  adding = 1
+): string | null {
+  const limit = getLimit(planId, 'aiGenerationsPerMonth');
+  if (isUnlimited(limit)) return null;
+  if (currentGenerations + adding > limit) {
+    return `Your ${PLANS[planId].name} plan allows ${limit} AI generations per month. Upgrade for more.`;
+  }
+  return null;
+}
+
+/** Minimum monthly spending limit in whole USD for a self-serve paid plan. */
+export function getMinSpendLimitDollars(planId: PlanId): number {
+  const plan = PLANS[planId];
+  return plan.priceMonthly ?? 0;
+}
+
+/** Compute checkout amount and prorated credit (in cents) when switching plans. */
+export function calculateProratedUpgradeCents(
+  currentPlan: PlanId,
+  targetPlan: PlanId,
+  cycle: BillingCycle
+): { baseCents: number; proratedCreditCents: number; dueTodayCents: number } {
+  const target = PLANS[targetPlan];
+  const current = PLANS[currentPlan];
+  const targetPrice = cycle === 'annual' ? target.priceAnnual : target.priceMonthly;
+  const currentPrice = cycle === 'annual' ? current.priceAnnual : current.priceMonthly;
+  const baseCents = Math.max(0, Math.round((targetPrice ?? 0) * 100));
+  const currentCents = Math.max(0, Math.round((currentPrice ?? 0) * 100));
+  // Assume ~50% remaining period credit when upgrading from an existing paid tier.
+  const proratedCreditCents =
+    currentPlan !== targetPlan && currentCents > 0 && baseCents > currentCents
+      ? Math.round(currentCents * 0.5)
+      : 0;
+  const dueTodayCents = Math.max(0, baseCents - proratedCreditCents);
+  return { baseCents, proratedCreditCents, dueTodayCents };
+}
+
 export const FEATURE_MATRIX: Array<{
   label: string;
   key: EntitlementKey;

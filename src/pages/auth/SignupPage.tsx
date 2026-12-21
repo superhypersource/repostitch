@@ -32,16 +32,24 @@ export function SignupPage() {
       setError(result.error ?? 'Unable to create your account.');
       return;
     }
-    if (selectedPlan) {
-      useOrgStore.getState().setPlan(selectedPlan);
+    if (selectedPlan === 'free') {
+      useOrgStore.getState().setPlan('free');
+    }
+    if (selectedPlan === 'pro' || selectedPlan === 'team') {
+      navigate(`/settings?tab=billing&upgrade=${selectedPlan}`, { replace: true });
+      return;
     }
     navigate('/dashboard', { replace: true });
   };
 
   const oauth = (provider: 'github' | 'google') => {
     signInOAuth(provider);
-    if (selectedPlan) {
-      useOrgStore.getState().setPlan(selectedPlan);
+    if (selectedPlan === 'free') {
+      useOrgStore.getState().setPlan('free');
+    }
+    if (selectedPlan === 'pro' || selectedPlan === 'team') {
+      navigate(`/settings?tab=billing&upgrade=${selectedPlan}`, { replace: true });
+      return;
     }
     navigate('/dashboard', { replace: true });
   };

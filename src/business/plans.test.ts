@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   annualSavingsPercent,
+  calculateProratedUpgradeCents,
+  checkAiGenerationLimit,
   checkProjectLimit,
+  checkRepoLimit,
   checkSeatLimit,
   FEATURE_MATRIX,
   formatLimit,
   formatPrice,
   formatPriceSuffix,
   getLimit,
+  getMinSpendLimitDollars,
   getPlan,
   isUnlimited,
   PLANS,
@@ -83,6 +87,39 @@ describe('entitlement enforcement', () => {
     expect(checkProjectLimit('free', 2)).toBeNull();
     expect(checkProjectLimit('free', 3)).toContain('3 projects');
     expect(checkProjectLimit('pro', 10_000)).toBeNull();
+  });
+
+  it('blocks plans beyond their repos-per-stitch limit', () => {
+    expect(checkRepoLimit('free', 3)).toBeNull();
+    expect(checkRepoLimit('free', 4)).toContain('3 repos per stitch');
+    expect(checkRepoLimit('pro', 10)).toBeNull();
+    expect(checkRepoLimit('pro', 11)).toContain('10 repos per stitch');
+    expect(checkRepoLimit('team', 25)).toBeNull();
+    expect(checkRepoLimit('team', 26)).toContain('25 repos per stitch');
+  });
+
+  it('blocks plans beyond their monthly AI generation limit', () => {
+    expect(checkAiGenerationLimit('free', 24)).toBeNull();
+    expect(checkAiGenerationLimit('free', 25)).toContain('25 AI generations');
+    expect(checkAiGenerationLimit('pro', 499)).toBeNull();
+    expect(checkAiGenerationLimit('pro', 500)).toContain('500 AI generations');
+    expect(checkAiGenerationLimit('enterprise', 1_000_000)).toBeNull();
+  });
+
+  it('computes minimum spend caps and prorated upgrade amounts', () => {
+    expect(getMinSpendLimitDollars('free')).toBe(0);
+    expect(getMinSpendLimitDollars('pro')).toBe(19);
+    expect(getMinSpendLimitDollars('team')).toBe(39);
+
+    const freeToPro = calculateProratedUpgradeCents('free', 'pro', 'monthly');
+    expect(freeToPro.baseCents).toBe(1900);
+    expect(freeToPro.proratedCreditCents).toBe(0);
+    expect(freeToPro.dueTodayCents).toBe(1900);
+
+    const proToTeam = calculateProratedUpgradeCents('pro', 'team', 'monthly');
+    expect(proToTeam.baseCents).toBe(3900);
+    expect(proToTeam.proratedCreditCents).toBe(950);
+    expect(proToTeam.dueTodayCents).toBe(2950);
   });
 
   it('formats unlimited values', () => {

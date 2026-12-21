@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useOrgStore } from '../org/orgStore';
 import type {
   ConsoleLogEntry,
   DesignPresetId,
@@ -1582,6 +1583,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   inventProduct: async () => {
     const state = get();
     const targetRepos = getActiveWorkspaceRepos(state);
+    const quota = useOrgStore.getState().recordAiGeneration(targetRepos.length);
+    if (!quota.ok) {
+      get().appendLog('warning', `! ${quota.error} Visit /settings?tab=billing to upgrade.`);
+      return;
+    }
     const llmConfig: LlmConfig = {
       provider: state.llmProvider,
       geminiApiKey: state.geminiApiKey,
@@ -1663,6 +1669,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const state = get();
     const targetSurface = surfaceOverride ?? state.surfaceMode;
     const targetRepos = getActiveWorkspaceRepos(state);
+    const quota = useOrgStore.getState().recordAiGeneration(targetRepos.length);
+    if (!quota.ok) {
+      get().appendLog('warning', `! ${quota.error} Visit /settings?tab=billing to upgrade.`);
+      return;
+    }
     const llmConfig: LlmConfig = {
       provider: state.llmProvider,
       geminiApiKey: state.geminiApiKey,

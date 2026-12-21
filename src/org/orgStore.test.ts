@@ -19,8 +19,6 @@ vi.stubGlobal('localStorage', localStorageStub);
 vi.stubGlobal('window', { localStorage: localStorageStub });
 
 const {
-  buildInvoicesForPlan,
-  DEFAULT_AI_CREDITS_USED,
   getPeakReposPerProject,
   useOrgStore,
 } = await import('./orgStore');
@@ -203,36 +201,60 @@ describe('plan changes', () => {
   });
 });
 
-describe('billing usage and plan-aware invoices', () => {
-  it('seeds aiCreditsUsed and derives consistent annual team invoices', () => {
-    const s = useOrgStore.getState();
-    expect(s.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
-    expect(s.invoices).toHaveLength(2);
-    expect(s.invoices.every((inv) => inv.amount === '$390.00')).toBe(true);
-    expect(s.invoices.every((inv) => inv.plan === 'team' && inv.billingCycle === 'annual')).toBe(true);
+describe('plan limit enforcement and live usage metering', () => {
+  it('blocks creating a fourth project on the Free plan', () => {
+    useOrgStore.getState().setPlan('free');
+    expect(useOrgStore.getState().projects).toHaveLength(3);
+
+    const res = useOrgStore.getState().createProject({
+      name: 'Fourth Project',
+      description: 'Should be blocked',
+      repoSlugs: ['shadcn/ui'],
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.limitFeature).toBe('projects');
+      expect(res.error).toContain('3 projects');
+    }
+    expect(useOrgStore.getState().projects).toHaveLength(3);
+    expect(() =>
+      useOrgStore.getState().addProject({ name: 'Fourth', description: 'Blocked' })
+    ).toThrow(/3 projects/);
   });
 
-  it('updates invoices consistently when toggling billing cycle and switching plans', () => {
-    useOrgStore.getState().setBillingCycle('monthly');
-    let invoices = useOrgStore.getState().invoices;
-    expect(invoices).toHaveLength(3);
-    expect(invoices.every((inv) => inv.amount === '$39.00')).toBe(true);
-
-    useOrgStore.getState().setPlan('pro');
-    invoices = useOrgStore.getState().invoices;
-    expect(invoices).toHaveLength(3);
-    expect(invoices.every((inv) => inv.amount === '$19.00')).toBe(true);
-
-    useOrgStore.getState().setBillingCycle('annual');
-    invoices = useOrgStore.getState().invoices;
-    expect(invoices).toHaveLength(2);
-    expect(invoices.every((inv) => inv.amount === '$190.00')).toBe(true);
-
+  it('blocks projects exceeding reposPerProject on the Free plan', () => {
     useOrgStore.getState().setPlan('free');
-    expect(useOrgStore.getState().invoices).toEqual([]);
+    // Delete one project so we are under the 3-project cap
+    const firstId = useOrgStore.getState().projects[0].id;
+    useOrgStore.getState().deleteProject(firstId);
 
-    useOrgStore.getState().setPlan('enterprise');
-    expect(useOrgStore.getState().invoices).toEqual([]);
+    const res = useOrgStore.getState().createProject({
+      name: 'Too Many Repos',
+      description: '4 repos on free',
+      repoSlugs: ['a/1', 'b/2', 'c/3', 'd/4'],
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.limitFeature).toBe('reposPerProject');
+      expect(res.error).toContain('3 repos per stitch');
+    }
+  });
+
+  it('tracks live AI generations and blocks past Free plan monthly cap', () => {
+    useOrgStore.getState().setPlan('free');
+    expect(useOrgStore.getState().usage.aiGenerations).toBe(0);
+
+    for (let i = 0; i < 25; i += 1) {
+      const ok = useOrgStore.getState().recordAiGeneration(2);
+      expect(ok.ok).toBe(true);
+    }
+    expect(useOrgStore.getState().usage.aiGenerations).toBe(25);
+
+    const blocked = useOrgStore.getState().recordAiGeneration(2);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.limitFeature).toBe('aiGenerationsPerMonth');
+    expect(blocked.error).toContain('25 AI generations');
+    expect(useOrgStore.getState().usage.aiGenerations).toBe(25);
   });
 
   it('computes peak repos per project from stored projects', () => {
@@ -247,7 +269,7 @@ describe('billing usage and plan-aware invoices', () => {
     expect(getPeakReposPerProject(useOrgStore.getState().projects)).toBe(5);
   });
 
-  it('migrates legacy persisted storage without aiCreditsUsed or invoices cleanly', async () => {
+  it('migrates legacy persisted storage without usage or invoices cleanly', async () => {
     const legacyState = {
       state: {
         org: {
@@ -266,9 +288,9 @@ describe('billing usage and plan-aware invoices', () => {
     await useOrgStore.persist.rehydrate();
 
     const migrated = useOrgStore.getState();
-    expect(migrated.aiCreditsUsed).toBe(DEFAULT_AI_CREDITS_USED);
+    expect(migrated.usage.aiGenerations).toBe(0);
     expect(migrated.org.plan).toBe('pro');
     expect(migrated.org.billingCycle).toBe('monthly');
-    expect(migrated.invoices).toEqual(buildInvoicesForPlan('pro', 'monthly'));
+    expect(migrated.invoices.length).toBeGreaterThan(0);
   });
 });

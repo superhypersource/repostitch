@@ -7,11 +7,20 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { BillingCycle, PlanId } from '../business/plans';
-import { checkSeatLimit, PLANS } from '../business/plans';
 import {
-  createBackendProject,
+  checkAiGenerationLimit,
+  checkProjectLimit,
+  checkRepoLimit,
+  checkSeatLimit,
+} from '../business/plans';
+import {
+  createBackendProjectChecked,
   deleteBackendProject,
+  fetchBackendInvoices,
+  fetchBackendOrg,
   fetchBackendProjects,
+  fetchBackendUsage,
+  type BackendInvoice,
 } from '../services/apiClient';
 import type { DesignPresetId } from '../types/repostitch';
 
@@ -90,12 +99,21 @@ export interface ScimConfig {
   token?: string;
 }
 
+export interface UsageState {
+  period: string;
+  aiGenerations: number;
+  peakReposPerStitch: number;
+}
+
+export type BillingInvoice = BackendInvoice;
+
 export interface Organization {
   id: string;
   name: string;
   slug: string;
   plan: PlanId;
   billingCycle: BillingCycle;
+  spendLimitCents: number | null;
   seats: number;
   region: string;
   createdAt: string;
@@ -103,18 +121,39 @@ export interface Organization {
   scim: ScimConfig;
 }
 
+export interface CreateProjectInput {
+  name: string;
+  description: string;
+  status?: ProjectStatus;
+  repoSlugs?: string[];
+  presetId?: DesignPresetId;
+  repos?: number;
+}
+
+export type CreateProjectResult =
+  | { ok: true; project: Project }
+  | { ok: false; error: string; limitFeature: 'projects' | 'reposPerProject' };
+
 interface OrgState {
   org: Organization;
   members: Member[];
   apiKeys: ApiKey[];
   projects: Project[];
   audit: AuditEntry[];
-  aiCreditsUsed: number;
-  invoices: Invoice[];
+  usage: UsageState;
+  invoices: BillingInvoice[];
 
   // Org & billing
   setPlan: (plan: PlanId) => void;
   setBillingCycle: (cycle: BillingCycle) => void;
+  setSpendLimitCents: (spendLimitCents: number | null) => void;
+  addInvoice: (invoice: BillingInvoice) => void;
+  recordAiGeneration: (repoCount?: number) => {
+    ok: boolean;
+    error?: string;
+    limitFeature?: 'reposPerProject' | 'aiGenerationsPerMonth';
+  };
+  hydrateBillingFromServer: () => Promise<boolean>;
 
   // Members
   inviteMember: (input: { name: string; email: string; role: Role }) => { ok: boolean; error?: string };
@@ -127,14 +166,8 @@ interface OrgState {
   revokeApiKey: (id: string) => void;
 
   // Projects
-  addProject: (input: {
-    name: string;
-    description: string;
-    status?: ProjectStatus;
-    repoSlugs?: string[];
-    presetId?: DesignPresetId;
-    repos?: number;
-  }) => Project;
+  createProject: (input: CreateProjectInput) => CreateProjectResult;
+  addProject: (input: CreateProjectInput) => Project;
   updateProject: (
     id: string,
     updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'repoSlugs' | 'presetId' | 'repos'>>
@@ -153,6 +186,10 @@ interface OrgState {
 
 const nowIso = () => new Date().toISOString();
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const currentYearMonth = () => {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+};
 
 function slugify(name: string): string {
   return (
@@ -174,6 +211,7 @@ const SEED_ORG: Organization = {
   slug: 'acme-labs',
   plan: 'team',
   billingCycle: 'annual',
+  spendLimitCents: 10000,
   seats: 25,
   region: 'us-east-1',
   createdAt: daysAgo(210),
@@ -328,37 +366,53 @@ const SEED_AUDIT: AuditEntry[] = [
   },
 ];
 
-export const DEFAULT_AI_CREDITS_USED = 18;
+const SEED_USAGE: UsageState = {
+  period: currentYearMonth(),
+  aiGenerations: 0,
+  peakReposPerStitch: 3,
+};
 
-export function buildInvoicesForPlan(plan: PlanId, billingCycle: BillingCycle): Invoice[] {
-  const catalogPlan = PLANS[plan];
-  const price = billingCycle === 'monthly' ? catalogPlan.priceMonthly : catalogPlan.priceAnnual;
-  if (price === null || price <= 0) {
-    return [];
-  }
-
-  const amount = `$${price.toFixed(2)}`;
-  const dates =
-    billingCycle === 'annual'
-      ? [
-          { id: 'INV-2026-012', date: '2026-12-01' },
-          { id: 'INV-2026-011', date: '2025-12-01' },
-        ]
-      : [
-          { id: 'INV-2026-012', date: '2026-12-01' },
-          { id: 'INV-2026-011', date: '2026-11-01' },
-          { id: 'INV-2026-010', date: '2026-10-01' },
-        ];
-
-  return dates.map((entry) => ({
-    id: entry.id,
-    date: entry.date,
-    amount,
-    status: 'Paid',
-    plan,
-    billingCycle,
-  }));
-}
+const SEED_INVOICES: BillingInvoice[] = [
+  {
+    id: 'INV-2026-012',
+    number: 'INV-2026-012',
+    date: '2026-12-01',
+    amountCents: 39000,
+    currency: 'usd',
+    status: 'paid',
+    plan: 'team',
+    billingCycle: 'annual',
+    spendLimitCents: 10000,
+    orgName: 'Acme Labs',
+    customerEmail: 'demo@repostitch.dev',
+  },
+  {
+    id: 'INV-2026-011',
+    number: 'INV-2026-011',
+    date: '2026-11-01',
+    amountCents: 3900,
+    currency: 'usd',
+    status: 'paid',
+    plan: 'team',
+    billingCycle: 'monthly',
+    spendLimitCents: 10000,
+    orgName: 'Acme Labs',
+    customerEmail: 'demo@repostitch.dev',
+  },
+  {
+    id: 'INV-2026-010',
+    number: 'INV-2026-010',
+    date: '2026-10-01',
+    amountCents: 3900,
+    currency: 'usd',
+    status: 'paid',
+    plan: 'team',
+    billingCycle: 'monthly',
+    spendLimitCents: 10000,
+    orgName: 'Acme Labs',
+    customerEmail: 'demo@repostitch.dev',
+  },
+];
 
 export function getPeakReposPerProject(projects: Project[]): number {
   return projects.reduce((max, project) => Math.max(max, project.repos), 0);
@@ -381,13 +435,12 @@ export const useOrgStore = create<OrgState>()(
       apiKeys: SEED_API_KEYS,
       projects: SEED_PROJECTS,
       audit: SEED_AUDIT,
-      aiCreditsUsed: DEFAULT_AI_CREDITS_USED,
-      invoices: buildInvoicesForPlan(SEED_ORG.plan, SEED_ORG.billingCycle),
+      usage: SEED_USAGE,
+      invoices: SEED_INVOICES,
 
       setPlan: (plan) => {
         set((state) => ({
           org: { ...state.org, plan },
-          invoices: buildInvoicesForPlan(plan, state.org.billingCycle),
         }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
@@ -400,7 +453,6 @@ export const useOrgStore = create<OrgState>()(
       setBillingCycle: (billingCycle) => {
         set((state) => ({
           org: { ...state.org, billingCycle },
-          invoices: buildInvoicesForPlan(state.org.plan, billingCycle),
         }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
@@ -408,6 +460,82 @@ export const useOrgStore = create<OrgState>()(
           target: billingCycle,
           severity: 'info',
         });
+      },
+
+      setSpendLimitCents: (spendLimitCents) => {
+        set((state) => ({ org: { ...state.org, spendLimitCents } }));
+        get().appendAudit({
+          actor: 'demo@repostitch.dev',
+          action: 'billing.spend_limit_updated',
+          target: spendLimitCents === null ? 'none' : `$${(spendLimitCents / 100).toFixed(2)}/mo`,
+          severity: 'info',
+        });
+      },
+
+      addInvoice: (invoice) => {
+        set((state) => {
+          if (state.invoices.some((i) => i.id === invoice.id)) return state;
+          return { invoices: [invoice, ...state.invoices] };
+        });
+      },
+
+      recordAiGeneration: (repoCount = 0) => {
+        const state = get();
+        const period = currentYearMonth();
+        const currentUsage =
+          state.usage.period === period
+            ? state.usage
+            : { period, aiGenerations: 0, peakReposPerStitch: state.usage.peakReposPerStitch };
+
+        if (repoCount > 0) {
+          const repoBlock = checkRepoLimit(state.org.plan, repoCount);
+          if (repoBlock) {
+            return { ok: false, error: repoBlock, limitFeature: 'reposPerProject' };
+          }
+        }
+        const aiBlock = checkAiGenerationLimit(state.org.plan, currentUsage.aiGenerations, 1);
+        if (aiBlock) {
+          return { ok: false, error: aiBlock, limitFeature: 'aiGenerationsPerMonth' };
+        }
+        set({
+          usage: {
+            period,
+            aiGenerations: currentUsage.aiGenerations + 1,
+            peakReposPerStitch: Math.max(currentUsage.peakReposPerStitch, repoCount),
+          },
+        });
+        return { ok: true };
+      },
+
+      hydrateBillingFromServer: async () => {
+        const [remoteUsage, remoteInvoices, remoteOrg] = await Promise.all([
+          fetchBackendUsage(),
+          fetchBackendInvoices(),
+          fetchBackendOrg<Partial<Organization>>(),
+        ]);
+        if (!remoteUsage && !remoteInvoices && !remoteOrg) return false;
+        set((state) => ({
+          org: {
+            ...state.org,
+            ...(remoteOrg ?? {}),
+            ...(remoteUsage
+              ? {
+                  plan: remoteUsage.plan,
+                  billingCycle: remoteUsage.billingCycle,
+                  spendLimitCents: remoteUsage.spendLimitCents,
+                }
+              : {}),
+          },
+          usage: remoteUsage
+            ? {
+                period: remoteUsage.period,
+                aiGenerations: remoteUsage.aiGenerations.used,
+                peakReposPerStitch: remoteUsage.reposPerProject.used,
+              }
+            : state.usage,
+          invoices: remoteInvoices ?? state.invoices,
+        }));
+        return true;
       },
 
       inviteMember: ({ name, email, role }) => {
@@ -523,14 +651,25 @@ export const useOrgStore = create<OrgState>()(
         });
       },
 
-      addProject: ({ name, description, status = 'draft', repoSlugs, presetId, repos }) => {
+      createProject: ({ name, description, status = 'draft', repoSlugs, presetId, repos }) => {
+        const state = get();
+        const projectBlock = checkProjectLimit(state.org.plan, state.projects.length);
+        if (projectBlock) {
+          return { ok: false, error: projectBlock, limitFeature: 'projects' };
+        }
         const cleanSlugs = repoSlugs?.map((s) => s.trim()).filter(Boolean);
+        const repoCount = cleanSlugs ? cleanSlugs.length : (repos ?? 0);
+        const repoBlock = checkRepoLimit(state.org.plan, repoCount);
+        if (repoBlock) {
+          return { ok: false, error: repoBlock, limitFeature: 'reposPerProject' };
+        }
+
         const project: Project = {
           id: uid('proj'),
           name: name.trim() || 'Untitled project',
           slug: slugify(name),
           description: description.trim(),
-          repos: cleanSlugs ? cleanSlugs.length : (repos ?? 0),
+          repos: repoCount,
           ...(cleanSlugs && cleanSlugs.length > 0 ? { repoSlugs: cleanSlugs } : {}),
           ...(presetId ? { presetId } : {}),
           status,
@@ -538,34 +677,67 @@ export const useOrgStore = create<OrgState>()(
           updatedAt: nowIso(),
           createdAt: nowIso(),
         };
-        set((state) => ({ projects: [project, ...state.projects] }));
+        set((prev) => ({
+          projects: [project, ...prev.projects],
+          usage: {
+            ...prev.usage,
+            peakReposPerStitch: Math.max(prev.usage.peakReposPerStitch, repoCount),
+          },
+        }));
         get().appendAudit({
           actor: 'demo@repostitch.dev',
           action: 'project.created',
           target: project.slug,
           severity: 'info',
         });
-        void createBackendProject<Project>({
+        void createBackendProjectChecked<Project>({
           name: project.name,
           description: project.description,
           repoSlugs: project.repoSlugs,
           presetId: project.presetId,
           status: project.status,
-        }).then((remote) => {
-          if (remote && remote.id && remote.id !== project.id) {
-            set((state) => ({
-              projects: state.projects.map((p) => (p.id === project.id ? { ...p, id: remote.id } : p)),
+        }).then((res) => {
+          if (res.ok && res.data && res.data.id && res.data.id !== project.id) {
+            set((prev) => ({
+              projects: prev.projects.map((p) => (p.id === project.id ? { ...p, id: res.data.id } : p)),
+            }));
+          } else if (!res.ok && !res.offline && (res.status === 402 || res.status === 403)) {
+            // Server rejected project creation due to plan limits; roll back optimistic local insert.
+            set((prev) => ({
+              projects: prev.projects.filter((p) => p.id !== project.id),
             }));
           }
         });
-        return project;
+        return { ok: true, project };
+      },
+
+      addProject: (input) => {
+        const result = get().createProject(input);
+        if (!result.ok) {
+          throw new Error(result.error);
+        }
+        return result.project;
       },
 
       updateProject: (id, updates) => {
+        const nextRepoCount = updates.repoSlugs
+          ? updates.repoSlugs.length
+          : updates.repos;
+        if (typeof nextRepoCount === 'number') {
+          const repoBlock = checkRepoLimit(get().org.plan, nextRepoCount);
+          if (repoBlock) return;
+        }
         set((state) => ({
           projects: state.projects.map((p) =>
             p.id === id ? { ...p, ...updates, updatedAt: nowIso() } : p
           ),
+          usage:
+            typeof nextRepoCount === 'number'
+              ? {
+                  ...state.usage,
+                  peakReposPerStitch: Math.max(state.usage.peakReposPerStitch, nextRepoCount),
+                }
+              : state.usage,
         }));
       },
 
@@ -631,10 +803,14 @@ export const useOrgStore = create<OrgState>()(
     {
       name: 'repostitch.org.v1',
       merge: (persistedState, currentState) => {
-        const persisted = (persistedState ?? {}) as Partial<OrgState>;
+        const persisted = (persistedState as Partial<OrgState> | undefined) ?? {};
         const mergedOrg: Organization = {
           ...currentState.org,
           ...(persisted.org ?? {}),
+          spendLimitCents:
+            persisted.org?.spendLimitCents !== undefined
+              ? persisted.org.spendLimitCents
+              : currentState.org.spendLimitCents,
           sso: {
             ...currentState.org.sso,
             ...(persisted.org?.sso ?? {}),
@@ -644,18 +820,12 @@ export const useOrgStore = create<OrgState>()(
             ...(persisted.org?.scim ?? {}),
           },
         };
-        const aiCreditsUsed =
-          typeof persisted.aiCreditsUsed === 'number' && Number.isFinite(persisted.aiCreditsUsed)
-            ? persisted.aiCreditsUsed
-            : DEFAULT_AI_CREDITS_USED;
-        const invoices = buildInvoicesForPlan(mergedOrg.plan, mergedOrg.billingCycle);
-
         return {
           ...currentState,
           ...persisted,
           org: mergedOrg,
-          aiCreditsUsed,
-          invoices,
+          usage: persisted.usage ?? currentState.usage,
+          invoices: persisted.invoices ?? currentState.invoices,
         };
       },
     }
