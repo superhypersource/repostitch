@@ -10,6 +10,7 @@ export {
   colors,
   borderRadius,
   spacing,
+  size,
   fontFamily,
   fontSize,
   motion,
@@ -24,6 +25,7 @@ export {
   type ColorKey,
   type BorderRadiusKey,
   type SpacingKey,
+  type SizeKey,
   type FontFamilyKey,
   type FontSizeKey,
   type MotionKey,
@@ -41,6 +43,7 @@ export {
   type IconButtonProps,
   type ButtonVariant,
   type ButtonSize,
+  type IconButtonSize,
 } from './components/Button';
 
 // Card

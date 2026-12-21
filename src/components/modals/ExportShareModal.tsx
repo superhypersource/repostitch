@@ -982,7 +982,7 @@ export function ExportShareModal() {
                         <button
                           type="button"
                           onClick={handleDisconnectDeployProvider}
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-muted hover:text-error hover:border-error/60 transition-colors"
+                          className="min-h-target inline-flex items-center px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-muted hover:text-error hover:border-error/60 transition-colors"
                         >
                           Disconnect
                         </button>
@@ -1008,7 +1008,7 @@ export function ExportShareModal() {
                         type="button"
                         onClick={() => setShowDeployToken((v) => !v)}
                         aria-label={showDeployToken ? 'Hide provider token' : 'Show provider token'}
-                        className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
+                        className="absolute right-1.5 min-w-target min-h-target inline-flex items-center justify-center rounded text-on-surface-muted hover:text-on-surface"
                       >
                         <span className="material-symbols-outlined text-[17px]">
                           {showDeployToken ? 'visibility_off' : 'visibility'}
@@ -1078,7 +1078,7 @@ export function ExportShareModal() {
                           setGithubMode('new-repo');
                           setActiveExportPanel('github');
                         }}
-                        className="font-mono text-mono-sm text-on-primary-soft hover:underline"
+                        className="min-h-target inline-flex items-center font-mono text-mono-sm text-on-primary-soft hover:underline"
                       >
                         Push to GitHub first →
                       </button>
@@ -1202,7 +1202,7 @@ export function ExportShareModal() {
                           <button
                             type="button"
                             onClick={() => setActiveExportPanel('deploy')}
-                            className="font-mono text-mono-sm text-on-primary-soft hover:underline"
+                            className="min-h-target inline-flex items-center font-mono text-mono-sm text-on-primary-soft hover:underline"
                           >
                             Deploy this repo live →
                           </button>
@@ -1270,7 +1270,7 @@ export function ExportShareModal() {
                               key={candidate.fullName}
                               type="button"
                               onClick={() => handleSelectPrRepo(candidate.fullName)}
-                              className={`px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                              className={`min-h-target inline-flex items-center px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
                                 prTargetRepoInput === candidate.fullName
                                   ? 'bg-primary/20 border-primary text-on-surface'
                                   : 'bg-background border-outline text-on-surface-muted hover:border-outline-strong hover:text-on-surface'
