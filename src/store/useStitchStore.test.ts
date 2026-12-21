@@ -876,3 +876,231 @@ describe('useStitchStore canvas undo/redo history', () => {
     expect(isolatedStore.getState().canvasUndoStack).toHaveLength(20);
   });
 });
+
+describe('useStitchStore project routing, IndexedDB persistence, and isolation', () => {
+  function createInMemoryIdb() {
+    const databases = new Map<string, Map<string, Map<string, unknown>>>();
+    return {
+      open(dbName: string) {
+        const request: Record<string, unknown> = {
+          result: null,
+          onupgradeneeded: null,
+          onsuccess: null,
+          onerror: null,
+          onblocked: null,
+        };
+        queueMicrotask(() => {
+          let stores = databases.get(dbName);
+          const isNew = !stores;
+          if (!stores) {
+            stores = new Map<string, Map<string, unknown>>();
+            databases.set(dbName, stores);
+          }
+          const db = {
+            objectStoreNames: { contains: (name: string) => stores!.has(name) },
+            createObjectStore: (name: string) => {
+              if (!stores!.has(name)) stores!.set(name, new Map<string, unknown>());
+              return {};
+            },
+            transaction: () => {
+              const tx: Record<string, unknown> = {
+                oncomplete: null,
+                onerror: null,
+                onabort: null,
+                objectStore: (name: string) => {
+                  const map = stores!.get(name) ?? new Map<string, unknown>();
+                  stores!.set(name, map);
+                  return {
+                    put: (value: { key: string }) => {
+                      map.set(value.key, structuredClone(value));
+                      queueMicrotask(() => {
+                        if (typeof tx.oncomplete === 'function') tx.oncomplete();
+                      });
+                      return {};
+                    },
+                    get: (key: string) => {
+                      const getReq: Record<string, unknown> = {
+                        result: undefined,
+                        onsuccess: null,
+                        onerror: null,
+                      };
+                      queueMicrotask(() => {
+                        const val = map.get(key);
+                        getReq.result = val !== undefined ? structuredClone(val) : undefined;
+                        if (typeof getReq.onsuccess === 'function') getReq.onsuccess();
+                      });
+                      return getReq;
+                    },
+                    delete: (key: string) => {
+                      map.delete(key);
+                      queueMicrotask(() => {
+                        if (typeof tx.oncomplete === 'function') tx.oncomplete();
+                      });
+                      return {};
+                    },
+                  };
+                },
+              };
+              return tx;
+            },
+            onclose: null,
+          };
+          request.result = db;
+          if (isNew && typeof request.onupgradeneeded === 'function') request.onupgradeneeded();
+          if (typeof request.onsuccess === 'function') request.onsuccess();
+        });
+        return request;
+      },
+    };
+  }
+
+  it('persists full draft (connections, nodePositions, blueprint, swarmSteps, htmlVersions) and restores on reload', async () => {
+    vi.resetModules();
+    memory.clear();
+    const fakeIdb = createInMemoryIdb();
+    vi.stubGlobal('indexedDB', fakeIdb);
+
+    try {
+      const { useOrgStore } = await import('../org/orgStore');
+      const project = useOrgStore.getState().addProject({
+        name: 'Reloadable Project',
+        description: 'Persists canvas and synthesis across reload',
+        repoSlugs: ['shadcn/ui', 'open-webui'],
+        presetId: 'framer',
+      });
+
+      const storeMod1 = await import('../store/useStitchStore');
+      const restoredInitial = await storeMod1.useStitchStore
+        .getState()
+        .restoreFromShareHashOrStorage(project.id);
+      expect(restoredInitial).toBe(true);
+      expect(storeMod1.useStitchStore.getState().activeProjectId).toBe(project.id);
+      expect(storeMod1.useStitchStore.getState().projectTitle).toBe('Reloadable Project');
+
+      // Mutate node position, remove a connection, and run inventProduct + generateDesign
+      storeMod1.useStitchStore.getState().updateNodePosition('shadcn/ui', { x: 222, y: 333 });
+      const edgeToRemove = storeMod1.useStitchStore
+        .getState()
+        .connections.find((c) => c.source === 'open-webui');
+      expect(edgeToRemove).toBeDefined();
+      storeMod1.useStitchStore.getState().removeConnection(edgeToRemove!.id);
+      await storeMod1.useStitchStore.getState().inventProduct();
+      await storeMod1.useStitchStore.getState().generateDesign('dashboard');
+
+      // Wait for debounced subscriber or flush explicitly
+      await storeMod1.flushPendingWorkspaceDraftSave();
+
+      const beforeReload = storeMod1.useStitchStore.getState();
+      expect(beforeReload.swarmSteps.length).toBeGreaterThan(0);
+      expect(beforeReload.htmlVersions.dashboard.length).toBeGreaterThan(0);
+
+      // Simulate full browser reload by resetting modules while preserving IndexedDB
+      vi.resetModules();
+      const storeMod2 = await import('../store/useStitchStore');
+      const restoredAfterReload = await storeMod2.useStitchStore
+        .getState()
+        .restoreFromShareHashOrStorage(project.id);
+      expect(restoredAfterReload).toBe(true);
+
+      const afterReload = storeMod2.useStitchStore.getState();
+      expect(afterReload.activeProjectId).toBe(project.id);
+      expect(afterReload.projectTitle).toBe('Reloadable Project');
+      expect(afterReload.nodePositions['shadcn/ui']).toEqual({ x: 222, y: 333 });
+      expect(afterReload.connections).toEqual(beforeReload.connections);
+      expect(afterReload.productBlueprint).toEqual(beforeReload.productBlueprint);
+      expect(afterReload.swarmSteps).toEqual(beforeReload.swarmSteps);
+      expect(afterReload.htmlVersions.dashboard).toEqual(beforeReload.htmlVersions.dashboard);
+      expect(afterReload.activeHtmlVersionIndex).toEqual(beforeReload.activeHtmlVersionIndex);
+    } finally {
+      vi.stubGlobal('indexedDB', undefined);
+    }
+  });
+
+  it('isolates drafts when switching between two dashboard projects and resolves unknown IDs via GET /v1/projects/:id', async () => {
+    vi.resetModules();
+    memory.clear();
+    const fakeIdb = createInMemoryIdb();
+    vi.stubGlobal('indexedDB', fakeIdb);
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/v1/projects/proj_remote_99' && (!init?.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: {
+              id: 'proj_remote_99',
+              name: 'Remote Stitch Build',
+              slug: 'remote-stitch-build',
+              description: 'Loaded from GET /v1/projects/:id',
+              repoSlugs: ['shadcn/ui', 'excalidraw'],
+              repos: 2,
+              presetId: 'obsidian',
+              status: 'live',
+              hue: 210,
+              createdAt: '2026-12-11T00:00:00.000Z',
+              updatedAt: '2026-12-11T00:00:00.000Z',
+            },
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const { useOrgStore } = await import('../org/orgStore');
+      const projA = useOrgStore.getState().addProject({
+        name: 'Project Alpha',
+        description: 'Alpha workspace',
+        repoSlugs: ['shadcn/ui'],
+        presetId: 'framer',
+      });
+      const projB = useOrgStore.getState().addProject({
+        name: 'Project Beta',
+        description: 'Beta workspace',
+        repoSlugs: ['excalidraw'],
+        presetId: 'webflow',
+      });
+
+      const storeMod = await import('../store/useStitchStore');
+      const store = storeMod.useStitchStore;
+
+      // Open Project A and customize its canvas
+      await store.getState().restoreFromShareHashOrStorage(projA.id);
+      store.getState().setProjectTitle('Project Alpha Edited');
+      store.getState().updateNodePosition('shadcn/ui', { x: 111, y: 111 });
+
+      // Switch to Project B (should flush A before loading B)
+      await store.getState().restoreFromShareHashOrStorage(projB.id);
+      expect(store.getState().activeProjectId).toBe(projB.id);
+      expect(store.getState().projectTitle).toBe('Project Beta');
+      store.getState().updateNodePosition('excalidraw', { x: 444, y: 555 });
+
+      // Switch back to Project A — Alpha's edits must be intact
+      await store.getState().restoreFromShareHashOrStorage(projA.id);
+      expect(store.getState().activeProjectId).toBe(projA.id);
+      expect(store.getState().projectTitle).toBe('Project Alpha Edited');
+      expect(store.getState().nodePositions['shadcn/ui']).toEqual({ x: 111, y: 111 });
+
+      // Switch back to Project B — Beta's edits must be intact
+      await store.getState().restoreFromShareHashOrStorage(projB.id);
+      expect(store.getState().activeProjectId).toBe(projB.id);
+      expect(store.getState().nodePositions['excalidraw']).toEqual({ x: 444, y: 555 });
+
+      // Resolve a project ID not in useOrgStore via GET /api/v1/projects/:id
+      const restoredRemote = await store.getState().restoreFromShareHashOrStorage('proj_remote_99');
+      expect(restoredRemote).toBe(true);
+      expect(store.getState().activeProjectId).toBe('proj_remote_99');
+      expect(store.getState().projectTitle).toBe('Remote Stitch Build');
+      expect(store.getState().designPresetId).toBe('obsidian');
+      expect(store.getState().workspaceRepos.map((r) => r.slug)).toEqual([
+        'shadcn/ui',
+        'excalidraw',
+      ]);
+    } finally {
+      vi.stubGlobal('indexedDB', undefined);
+      vi.stubGlobal('fetch', undefined);
+    }
+  });
+});
+

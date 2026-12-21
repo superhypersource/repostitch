@@ -12,6 +12,7 @@ import {
   createBackendProject,
   deleteBackendProject,
   fetchBackendProjects,
+  updateBackendProject,
 } from '../services/apiClient';
 import type { DesignPresetId } from '../types/repostitch';
 
@@ -562,11 +563,35 @@ export const useOrgStore = create<OrgState>()(
       },
 
       updateProject: (id, updates) => {
+        const cleanSlugs = updates.repoSlugs?.map((s) => s.trim()).filter(Boolean);
+        const nextName =
+          updates.name !== undefined ? updates.name.trim() || 'Untitled project' : undefined;
+        const nextDescription =
+          updates.description !== undefined ? updates.description.trim() : undefined;
+        const normalizedUpdates: Partial<Project> = {
+          ...updates,
+          ...(nextName !== undefined ? { name: nextName, slug: slugify(nextName) } : {}),
+          ...(nextDescription !== undefined ? { description: nextDescription } : {}),
+          ...(cleanSlugs !== undefined ? { repoSlugs: cleanSlugs, repos: cleanSlugs.length } : {}),
+        };
         set((state) => ({
           projects: state.projects.map((p) =>
-            p.id === id ? { ...p, ...updates, updatedAt: nowIso() } : p
+            p.id === id ? { ...p, ...normalizedUpdates, updatedAt: nowIso() } : p
           ),
         }));
+        void updateBackendProject<Project>(id, {
+          ...(nextName !== undefined ? { name: nextName } : {}),
+          ...(nextDescription !== undefined ? { description: nextDescription } : {}),
+          ...(cleanSlugs !== undefined ? { repoSlugs: cleanSlugs } : {}),
+          ...(updates.presetId !== undefined ? { presetId: updates.presetId } : {}),
+          ...(updates.status !== undefined ? { status: updates.status } : {}),
+        }).then((remote) => {
+          if (remote && remote.id) {
+            set((state) => ({
+              projects: state.projects.map((p) => (p.id === id ? { ...p, ...remote } : p)),
+            }));
+          }
+        });
       },
 
       deleteProject: (id) => {

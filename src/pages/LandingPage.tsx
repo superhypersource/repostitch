@@ -299,6 +299,7 @@ export function LandingPage() {
     const finalRepos = resolveFinalRepos();
     if (inputValue.trim()) setInputValue('');
     void launchWorkspaceWithRepos(finalRepos, [], {
+      projectId: null,
       prompt: promptInput.trim() || undefined,
       presetId: selectedPreset,
       autoBuild,
