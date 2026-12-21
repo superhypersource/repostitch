@@ -200,7 +200,7 @@ export function DashboardPage() {
                       style={{ background: `linear-gradient(135deg, hsl(${project.hue} 70% 55% / 0.35), hsl(${(project.hue + 50) % 360} 70% 55% / 0.2))` }}
                       aria-hidden="true"
                     >
-                      <svg className="w-4 h-4 text-on-surface" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                      <svg className="w-4 h-4 text-on-surface" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                         <rect x="3" y="3" width="7" height="7" rx="1.5" />
                         <rect x="14" y="3" width="7" height="7" rx="1.5" />
                         <rect x="3" y="14" width="7" height="7" rx="1.5" />
@@ -239,8 +239,8 @@ export function DashboardPage() {
               onClick={() => setDialogOpen(true)}
               className="rounded-md border border-dashed border-outline hover:border-primary/60 bg-surface/30 hover:bg-surface/60 transition-colors min-h-[180px] flex flex-col items-center justify-center gap-2 text-on-surface-muted hover:text-on-surface"
             >
-              <span className="w-9 h-9 rounded-full border border-outline-strong flex items-center justify-center">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <span className="w-9 h-9 rounded-full border border-outline-strong flex items-center justify-center" aria-hidden="true">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                 </svg>
               </span>

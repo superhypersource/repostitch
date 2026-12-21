@@ -1,5 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
-import { cardFocusRingStyles } from '../../design-system';
+import { Icon, cardFocusRingStyles } from '../../design-system';
 import type { RepoItem } from '../../types/repostitch';
 import { useStitchStore } from '../../store/useStitchStore';
 
@@ -72,9 +72,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
             onClick={() => removeRepoFromCanvas(repo.id)}
             className={`nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
           >
-            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-              close
-            </span>
+            <Icon name="close" className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
@@ -119,9 +117,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
               onClick={openGitHubModal}
               className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-warning/50 font-mono text-mono-sm text-warning hover:bg-surface-elevated transition-colors ${cardFocusRingStyles}`}
             >
-              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                key
-              </span>
+              <Icon name="key" className="w-[13px] h-[13px]" />
               <span>Rate limited — Connect GitHub</span>
             </button>
             <button
@@ -129,9 +125,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
               onClick={() => void retryRepoFetch(repo.id)}
               className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface hover:border-outline-strong transition-colors ${cardFocusRingStyles}`}
             >
-              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                refresh
-              </span>
+              <Icon name="refresh" className="w-[13px] h-[13px]" />
               <span>Retry</span>
             </button>
           </div>
@@ -141,9 +135,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
               title={repo.fetchError || repo.statusNotice || 'GitHub fetch failed'}
               className="inline-flex items-start gap-1 px-2 py-1 rounded-sm bg-error/10 border border-error/40 font-mono text-mono-sm text-error break-words"
             >
-              <span className="material-symbols-outlined text-[13px] shrink-0 mt-0.5" aria-hidden="true">
-                error
-              </span>
+              <Icon name="error" className="w-[13px] h-[13px] shrink-0 mt-0.5" />
               <span className="line-clamp-2">
                 {repo.fetchError || repo.statusNotice || 'GitHub fetch failed'}
               </span>
@@ -154,9 +146,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                 onClick={() => void retryRepoFetch(repo.id)}
                 className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-elevated border border-error/50 font-mono text-mono-sm text-on-surface hover:border-error transition-colors ${cardFocusRingStyles}`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  refresh
-                </span>
+                <Icon name="refresh" className="w-[13px] h-[13px]" />
                 <span>Retry</span>
               </button>
               {!githubToken && (
@@ -165,9 +155,7 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                   onClick={openGitHubModal}
                   className={`nodrag nopan inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-secondary hover:border-secondary/60 transition-colors ${cardFocusRingStyles}`}
                 >
-                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                    key
-                  </span>
+                  <Icon name="key" className="w-[13px] h-[13px]" />
                   <span>Connect GitHub</span>
                 </button>
               )}
@@ -191,9 +179,10 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
                     : 'bg-surface-muted border-outline text-on-surface-muted hover:text-on-surface'
                 }`}
               >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  {comp.selected ? 'check_box' : 'check_box_outline_blank'}
-                </span>
+                <Icon
+                  name={comp.selected ? 'check_box' : 'check_box_outline_blank'}
+                  className="w-[13px] h-[13px] shrink-0"
+                />
                 <span className="truncate max-w-[110px]">{comp.name}</span>
               </button>
             ))}
