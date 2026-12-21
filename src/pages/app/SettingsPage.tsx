@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { AppShell } from '../../components/layout/AppShell';
 import { Icon } from '../../components/ui/Icon';
 import { useAuthStore } from '../../auth/authStore';
+import { SETTINGS_COPY } from '../../content/uiCopy';
 import {
   ALL_SCOPES,
   getPeakReposPerProject,
@@ -144,7 +145,7 @@ function AccountTab() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Session" description="Local-first demo adapter. Swap for OIDC in production.">
+      <SectionCard title="Session" description={SETTINGS_COPY.sessionDescription}>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="soft" tone="secondary" className="capitalize">
             {user.provider} sign-in

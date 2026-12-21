@@ -287,12 +287,12 @@ export function buildFourZoneArchitecture(
       summary:
         agentRepos.length > 0
           ? `Orchestrates ${agentRepos.map((r) => r.slug).join(', ')} for AI streaming, MCP tool calls, and automation.`
-          : 'Backed by RepoStitch Scout -> Architect -> Inventor -> Tom/Jerry Retaker swarm pipeline.',
+          : 'Backed by the RepoStitch Scout -> Architect -> Builder -> Reviewer build pipeline.',
       repos: agentRepos.map((r) => r.slug),
       capabilities: dedupeCap(
         [
           ...agentRepos.flatMap((r) => r.components.filter((c) => c.selected).map((c) => c.name)),
-          'Goal-Retaker Audit',
+          'Quality Review',
         ],
         5
       ),

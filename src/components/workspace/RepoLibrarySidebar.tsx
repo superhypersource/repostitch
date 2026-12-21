@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { SIDEBAR_COPY } from '../../content/uiCopy';
 import { InteractiveCard } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
@@ -184,17 +185,19 @@ export function RepoLibrarySidebar() {
         {repoLibraryTab === 'private' && !githubUser && (
           <div className="p-3 rounded bg-surface border border-outline flex flex-col gap-2">
             <span className="font-label text-label-md text-on-surface">
-              Connect GitHub PAT
+              {SIDEBAR_COPY.privateRepoTitle}
             </span>
             <p className="font-mono text-mono-sm text-on-surface-muted">
-              Add a Personal Access Token (<span className="text-on-surface">repo</span> scope) to browse &amp; stitch private repos like internal <span className="text-secondary">Tom-jerry.ai</span> swarms.
+              {SIDEBAR_COPY.privateRepoHelperPrefix}
+              <span className="text-on-surface">{SIDEBAR_COPY.privateRepoScope}</span>
+              {SIDEBAR_COPY.privateRepoHelperSuffix}
             </p>
             <button
               type="button"
               onClick={openGitHubModal}
               className="px-2.5 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
             >
-              Connect GitHub
+              {SIDEBAR_COPY.privateRepoCta}
             </button>
           </div>
         )}
