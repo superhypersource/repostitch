@@ -211,6 +211,7 @@ interface StitchState {
   webContainerUrl: string | null;
   webContainerError: string | null;
   allowRemix: boolean;
+  isSharedReadOnly: boolean;
   previewRefreshKey: number;
   hmrLatencyMs: number;
 
@@ -227,6 +228,9 @@ interface StitchState {
       prompt?: string;
       presetId?: DesignPresetId;
       autoBuild?: boolean;
+      productBrief?: ProductScreenBrief;
+      allowRemix?: boolean;
+      readOnly?: boolean;
     }
   ) => Promise<void>;
   addRepoToCanvas: (input: string) => Promise<void>;
@@ -669,6 +673,7 @@ function buildWorkspaceSnapshot(state: StitchState): WorkspaceShareSnapshot {
     designPresetId: state.designPresetId,
     surfaceMode: state.surfaceMode,
     productBrief: state.productBrief,
+    allowRemix: state.allowRemix,
   };
 }
 
@@ -742,10 +747,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   webContainerUrl: null,
   webContainerError: null,
   allowRemix: true,
+  isSharedReadOnly: false,
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
 
   setProjectTitle: (title) => {
+    if (get().isSharedReadOnly) return;
     set({ projectTitle: title });
     persistWorkspaceState(get);
   },
@@ -808,13 +815,18 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         openRouterApiKey: state.openRouterApiKey,
         openRouterModel: state.openRouterModel,
       });
-      const nextBrief: ProductScreenBrief = options?.prompt?.trim()
+      const nextBrief: ProductScreenBrief = options?.productBrief
         ? {
             ...baseBrief,
-            productGoalPreset: 'custom',
-            productGoal: options.prompt.trim(),
+            ...options.productBrief,
           }
-        : baseBrief;
+        : options?.prompt?.trim()
+          ? {
+              ...baseBrief,
+              productGoalPreset: 'custom',
+              productGoal: options.prompt.trim(),
+            }
+          : baseBrief;
       nextBriefForInit = nextBrief;
 
       const syncPatch =
@@ -855,6 +867,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         externalContextUrls: webUrls,
         designPresetId: chosenPreset,
         productBrief: nextBrief,
+        allowRemix: options?.allowRemix ?? state.allowRemix,
+        isSharedReadOnly: options?.readOnly ?? false,
         ...syncPatch,
         consoleLogs: [
           {
@@ -965,6 +979,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   addRepoToCanvas: async (input) => {
+    if (get().isSharedReadOnly) return;
     const trimmed = input.trim();
     if (!trimmed) return;
 
@@ -1204,6 +1219,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   removeRepoFromCanvas: (repoId) => {
+    if (get().isSharedReadOnly) return;
     set((state) => {
       const target = state.workspaceRepos.find((r) => r.id === repoId);
       if (!target) return state;
@@ -1232,6 +1248,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   clearCanvasRepos: () => {
+    if (get().isSharedReadOnly) return;
     set((state) => {
       if (state.workspaceRepos.length === 0) return state;
       const count = state.workspaceRepos.length;
@@ -1256,6 +1273,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   removeInvalidCanvasRepos: () => {
+    if (get().isSharedReadOnly) return;
     const isInvalid = (r: RepoItem) =>
       r.fetchStatus === 'error' ||
       (r.fetchStatus === 'live' && r.components.filter((c) => !c.isPlaceholder).length === 0);
@@ -1496,6 +1514,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   connectRepoToMaster: (sourceRepoId) =>
     set((state) => {
+      if (state.isSharedReadOnly) return state;
       if (state.connections.some((c) => c.source === sourceRepoId && c.target === 'stitched-frontend')) {
         return state;
       }
@@ -1518,6 +1537,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   removeConnection: (connectionId) =>
     set((state) => {
+      if (state.isSharedReadOnly) return state;
       const nextConnections = state.connections.filter((c) => c.id !== connectionId);
       return {
         connections: nextConnections,
@@ -1527,6 +1547,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }),
 
   autoLayout: () => {
+    if (get().isSharedReadOnly) return;
     const repos = get().workspaceRepos;
     set({
       nodePositions: computeDefaultPositions(repos),
@@ -2118,6 +2139,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }),
 
   autoStitch: async () => {
+    if (get().isSharedReadOnly) return;
     const repos = get().workspaceRepos;
     set((state) => ({
       connections: repos.map((repo) => ({
@@ -2540,7 +2562,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   setRepoLibraryTab: (repoLibraryTab) => set({ repoLibraryTab }),
   setRepoSearchQuery: (repoSearchQuery) => set({ repoSearchQuery }),
   toggleConsole: () => set((state) => ({ isConsoleOpen: !state.isConsoleOpen })),
-  setAllowRemix: (allowRemix) => set({ allowRemix }),
+  setAllowRemix: (allowRemix) => {
+    set({ allowRemix });
+    persistWorkspaceState(get);
+  },
   refreshPreview: () => set((state) => ({ previewRefreshKey: state.previewRefreshKey + 1 })),
 
   appendLog: (type, message) =>
@@ -2638,18 +2663,30 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     if (typeof window === 'undefined') return false;
     const hash = window.location.hash || '';
     const shared = hash.startsWith('#s=') ? decodeWorkspaceSnapshot(hash) : null;
-    if (shared && shared.repoSlugs.length > 0 && hash !== lastRestoredShareHash) {
+    if (shared && shared.repoSlugs.length > 0) {
+      if (hash === lastRestoredShareHash) {
+        return true;
+      }
       lastRestoredShareHash = hash;
       workspaceRestored = true;
-      set({ projectTitle: shared.projectTitle, surfaceMode: shared.surfaceMode });
+      const resolvedAllowRemix = shared.allowRemix ?? true;
+      const isReadOnly = !resolvedAllowRemix;
+      set({
+        projectTitle: shared.projectTitle,
+        surfaceMode: shared.surfaceMode,
+        allowRemix: resolvedAllowRemix,
+        isSharedReadOnly: isReadOnly,
+        ...(isReadOnly ? { viewMode: 'preview' as const } : {}),
+      });
       await get().launchWorkspaceWithRepos(shared.repoSlugs, shared.externalContextUrls ?? [], {
         projectTitle: shared.projectTitle,
         prompt: shared.productBrief?.productGoal,
         presetId: shared.designPresetId,
+        autoBuild: true,
+        productBrief: shared.productBrief,
+        allowRemix: resolvedAllowRemix,
+        readOnly: isReadOnly,
       });
-      if (shared.productBrief) {
-        set({ productBrief: shared.productBrief });
-      }
       get().appendLog('success', `✓ Restored shared workspace "${shared.projectTitle}" from URL state`);
       return true;
     }
@@ -2660,14 +2697,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     if (hasExplicitLaunch) return false;
     const saved = loadLocalWorkspaceSnapshot();
     if (saved && saved.repoSlugs.length > 0) {
-      set({ projectTitle: saved.projectTitle, surfaceMode: saved.surfaceMode });
+      const resolvedAllowRemix = saved.allowRemix ?? true;
+      set({
+        projectTitle: saved.projectTitle,
+        surfaceMode: saved.surfaceMode,
+        allowRemix: resolvedAllowRemix,
+        isSharedReadOnly: false,
+      });
       await get().launchWorkspaceWithRepos(saved.repoSlugs, saved.externalContextUrls ?? [], {
+        projectTitle: saved.projectTitle,
         prompt: saved.productBrief?.productGoal,
         presetId: saved.designPresetId,
+        productBrief: saved.productBrief,
+        allowRemix: resolvedAllowRemix,
+        readOnly: false,
       });
-      if (saved.productBrief) {
-        set({ productBrief: saved.productBrief });
-      }
       get().appendLog('info', `[storage] Restored browser workspace (${saved.repoSlugs.length} repos)`);
       return true;
     }
