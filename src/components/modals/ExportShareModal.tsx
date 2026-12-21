@@ -24,6 +24,7 @@ import {
   analyzeStitchPossibilities,
   buildContainerBundleFiles,
 } from '../../services/containerBundler';
+import { mergeManualFileEdits } from '../../services/workspaceFiles';
 import { loadWebContainerModule } from '../../services/webcontainerLoader';
 
 const importJSZip = () => import('jszip');
@@ -80,6 +81,7 @@ export function ExportShareModal() {
     githubUser,
     githubToken,
     openGitHubModal,
+    manualFileEdits,
   } = useStitchStore(
     useShallow((s) => ({
       isExportModalOpen: s.isExportModalOpen,
@@ -97,6 +99,7 @@ export function ExportShareModal() {
       githubUser: s.githubUser,
       githubToken: s.githubToken,
       openGitHubModal: s.openGitHubModal,
+      manualFileEdits: s.manualFileEdits,
     }))
   );
 
@@ -391,7 +394,7 @@ export function ExportShareModal() {
       );
     }
 
-    return files;
+    return mergeManualFileEdits(files, manualFileEdits, surfaceMode);
   };
 
   const possibilities = analyzeStitchPossibilities(workspaceRepos);

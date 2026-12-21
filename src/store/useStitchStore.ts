@@ -55,6 +55,10 @@ import {
   saveLocalWorkspaceSnapshot,
   type WorkspaceShareSnapshot,
 } from '../services/shareState';
+import {
+  normalizeWorkspacePath,
+  parseSurfaceFromFilePath,
+} from '../services/workspaceFiles';
 import { escapeHtml, nowTime } from '../lib/format';
 import { loadWebContainerModule } from '../services/webcontainerLoader';
 
@@ -213,6 +217,11 @@ interface StitchState {
   allowRemix: boolean;
   previewRefreshKey: number;
   hmrLatencyMs: number;
+  manualFileEdits: Record<string, string>;
+  generatedFileBaselines: Record<string, string>;
+  seededCodeFiles: Record<string, string>;
+  activeCodeFilePath: string | null;
+  isDirtyStitchConfirmOpen: boolean;
 
   // Actions
   setProjectTitle: (title: string) => void;
@@ -284,6 +293,16 @@ interface StitchState {
   disconnectGitHub: () => void;
   hydrateGitHubSession: () => Promise<void>;
   setViewMode: (mode: ViewMode) => void;
+  setActiveCodeFilePath: (path: string | null) => void;
+  openFileInCode: (path: string, seededContent?: string) => void;
+  saveManualFileEdit: (
+    path: string,
+    content: string,
+    baselineContent?: string
+  ) => Promise<{ writtenToWebContainer: boolean; updatedSurface: SurfaceMode | null }>;
+  resetManualFileEdit: (path: string) => Promise<string | null>;
+  closeDirtyStitchConfirm: () => void;
+  confirmRunStitchOverwrite: () => void;
   setPreviewMode: (mode: PreviewMode) => void;
   setSurfaceMode: (mode: SurfaceMode) => void;
   setPreviewDevice: (device: PreviewDevice) => void;
@@ -744,6 +763,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   allowRemix: true,
   previewRefreshKey: 1,
   hmrLatencyMs: 38,
+  manualFileEdits: {},
+  generatedFileBaselines: {},
+  seededCodeFiles: {},
+  activeCodeFilePath: null,
+  isDirtyStitchConfirmOpen: false,
 
   setProjectTitle: (title) => {
     set({ projectTitle: title });
@@ -1536,6 +1560,15 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   runStitch: () => {
     const state = get();
+    if (Object.keys(state.manualFileEdits).length > 0) {
+      set({ isDirtyStitchConfirmOpen: true });
+      get().appendLog(
+        'warning',
+        `[code] Run Stitch paused — ${Object.keys(state.manualFileEdits).length} manually edited file(s) would be overwritten. Review or reset before continuing.`
+      );
+      return;
+    }
+
     const reposToStitch = getActiveWorkspaceRepos(state);
 
     set({
@@ -1577,6 +1610,17 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         });
         get().appendLog('error', `✗ ${msg}`);
       });
+  },
+
+  closeDirtyStitchConfirm: () => set({ isDirtyStitchConfirmOpen: false }),
+
+  confirmRunStitchOverwrite: () => {
+    set({
+      isDirtyStitchConfirmOpen: false,
+      manualFileEdits: {},
+      generatedFileBaselines: {},
+    });
+    get().runStitch();
   },
 
   inventProduct: async () => {
@@ -2450,6 +2494,178 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   setViewMode: (viewMode) => set({ viewMode }),
+
+  setActiveCodeFilePath: (activeCodeFilePath) => set({ activeCodeFilePath }),
+
+  openFileInCode: (rawPath, seededContent) => {
+    let normalized = rawPath.trim().replace(/^\/+/, '');
+    try {
+      normalized = normalizeWorkspacePath(normalized);
+    } catch {
+      return;
+    }
+
+    set((prev) => ({
+      viewMode: 'code',
+      inspectedRepoId: null,
+      activeCodeFilePath: normalized,
+      seededCodeFiles:
+        seededContent !== undefined
+          ? { ...prev.seededCodeFiles, [normalized]: seededContent }
+          : prev.seededCodeFiles,
+      generatedFileBaselines:
+        seededContent !== undefined && prev.generatedFileBaselines[normalized] === undefined
+          ? { ...prev.generatedFileBaselines, [normalized]: seededContent }
+          : prev.generatedFileBaselines,
+    }));
+  },
+
+  saveManualFileEdit: async (rawPath, content, baselineContent) => {
+    const normalized = normalizeWorkspacePath(rawPath);
+    const surface = parseSurfaceFromFilePath(normalized);
+    const prevState = get();
+
+    let resolvedBaseline = prevState.generatedFileBaselines[normalized];
+    if (resolvedBaseline === undefined) {
+      if (baselineContent !== undefined) {
+        resolvedBaseline = baselineContent;
+      } else if (surface) {
+        const versions = prevState.htmlVersions[surface] ?? [];
+        const activeIdx = Math.min(
+          prevState.activeHtmlVersionIndex[surface] ?? 0,
+          Math.max(0, versions.length - 1)
+        );
+        resolvedBaseline = versions[activeIdx]?.html ?? '';
+      } else if (prevState.seededCodeFiles[normalized] !== undefined) {
+        resolvedBaseline = prevState.seededCodeFiles[normalized];
+      } else {
+        resolvedBaseline = content;
+      }
+    }
+
+    if (surface) {
+      set((prev) => {
+        const list = prev.htmlVersions[surface] ?? [];
+        const activeIdx = Math.min(
+          prev.activeHtmlVersionIndex[surface] ?? 0,
+          Math.max(0, list.length - 1)
+        );
+        const updatedList: StitchHtmlVersion[] =
+          list.length > 0
+            ? list.map((ver, idx) => (idx === activeIdx ? { ...ver, html: content } : ver))
+            : [
+                {
+                  id: `manual-${surface}-${Date.now()}`,
+                  versionLabel: 'v1',
+                  html: content,
+                  prompt: 'Manual HTML edit',
+                  presetId: prev.designPresetId,
+                  source: 'local',
+                  timestamp: nowTime(),
+                },
+              ];
+
+        return {
+          surfaceMode: surface,
+          previewMode: 'stitch',
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [surface]: updatedList,
+          },
+          manualFileEdits: {
+            ...prev.manualFileEdits,
+            [normalized]: content,
+          },
+          generatedFileBaselines: {
+            ...prev.generatedFileBaselines,
+            [normalized]: resolvedBaseline,
+          },
+          previewRefreshKey: prev.previewRefreshKey + 1,
+        };
+      });
+
+      get().appendLog('success', `✓ Saved ${normalized} — refreshed ${surface} preview iframe`);
+      return { writtenToWebContainer: false, updatedSurface: surface };
+    }
+
+    let writtenToWebContainer = false;
+    if (globalThis.__REPOSTITCH_WC_INSTANCE__) {
+      const { writeWorkspaceFile } = await loadWebContainerModule();
+      await writeWorkspaceFile(normalized, content);
+      writtenToWebContainer = true;
+    }
+
+    set((prev) => ({
+      manualFileEdits: {
+        ...prev.manualFileEdits,
+        [normalized]: content,
+      },
+      generatedFileBaselines: {
+        ...prev.generatedFileBaselines,
+        [normalized]: resolvedBaseline,
+      },
+      ...(writtenToWebContainer ? { previewMode: 'webcontainer' as const } : {}),
+    }));
+
+    get().appendLog(
+      'success',
+      writtenToWebContainer
+        ? `✓ Saved ${normalized} to WebContainer (Vite HMR triggered)`
+        : `✓ Saved ${normalized} to workspace edits (included in export)`
+    );
+
+    return { writtenToWebContainer, updatedSurface: null };
+  },
+
+  resetManualFileEdit: async (rawPath) => {
+    const normalized = normalizeWorkspacePath(rawPath);
+    const state = get();
+    const baseline = state.generatedFileBaselines[normalized];
+    if (baseline === undefined) {
+      return null;
+    }
+
+    const surface = parseSurfaceFromFilePath(normalized);
+    if (surface) {
+      set((prev) => {
+        const nextEdits = { ...prev.manualFileEdits };
+        delete nextEdits[normalized];
+        const list = prev.htmlVersions[surface] ?? [];
+        const activeIdx = Math.min(
+          prev.activeHtmlVersionIndex[surface] ?? 0,
+          Math.max(0, list.length - 1)
+        );
+        const updatedList = list.map((ver, idx) =>
+          idx === activeIdx ? { ...ver, html: baseline } : ver
+        );
+        return {
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [surface]: updatedList,
+          },
+          manualFileEdits: nextEdits,
+          previewRefreshKey: prev.previewRefreshKey + 1,
+        };
+      });
+      get().appendLog('info', `[code] Reset ${normalized} to last generated HTML`);
+      return baseline;
+    }
+
+    if (globalThis.__REPOSTITCH_WC_INSTANCE__) {
+      const { writeWorkspaceFile } = await loadWebContainerModule();
+      await writeWorkspaceFile(normalized, baseline);
+    }
+
+    set((prev) => {
+      const nextEdits = { ...prev.manualFileEdits };
+      delete nextEdits[normalized];
+      return { manualFileEdits: nextEdits };
+    });
+
+    get().appendLog('info', `[code] Reset ${normalized} to last generated content`);
+    return baseline;
+  },
+
   setPreviewMode: (previewMode) => set({ previewMode }),
   setSurfaceMode: (surfaceMode) => {
     const state = get();

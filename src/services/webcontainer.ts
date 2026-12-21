@@ -7,6 +7,7 @@ import type {
 } from '../types/repostitch';
 import { fetchRepoComponentSource } from './github';
 import { buildLocalBlueprint } from './productSynthesizer';
+import { normalizeWorkspacePath, shouldSkipWorkspaceEntry } from './workspaceFiles';
 
 export type LogLevel = 'info' | 'success' | 'warning' | 'error';
 export type LogCallback = (level: LogLevel, message: string) => void;
@@ -1855,3 +1856,58 @@ export function stitchAndRunInWebContainer(params: {
 
   return state.stitchChain;
 }
+
+export async function listWorkspaceFiles(dir = ''): Promise<string[]> {
+  const wc = globalThis.__REPOSTITCH_WC_INSTANCE__;
+  if (!wc) {
+    return [];
+  }
+
+  const normalizedRoot = dir.trim() ? normalizeWorkspacePath(dir) : '';
+  const files: string[] = [];
+
+  const walk = async (currentDir: string): Promise<void> => {
+    const entries = await wc.fs.readdir(currentDir || '.', { withFileTypes: true });
+    for (const entry of entries) {
+      const isDir = entry.isDirectory();
+      if (shouldSkipWorkspaceEntry(entry.name, isDir)) {
+        continue;
+      }
+      const relPath = currentDir ? `${currentDir}/${entry.name}` : entry.name;
+      if (isDir) {
+        await walk(relPath);
+      } else {
+        files.push(relPath);
+      }
+    }
+  };
+
+  await walk(normalizedRoot);
+  return files.sort((a, b) => a.localeCompare(b));
+}
+
+export async function readWorkspaceFile(filePath: string): Promise<string> {
+  const normalized = normalizeWorkspacePath(filePath);
+  const wc = globalThis.__REPOSTITCH_WC_INSTANCE__;
+  if (!wc) {
+    throw new Error('WebContainer instance is not booted.');
+  }
+  return wc.fs.readFile(normalized, 'utf-8');
+}
+
+export async function writeWorkspaceFile(filePath: string, contents: string): Promise<void> {
+  const normalized = normalizeWorkspacePath(filePath);
+  const wc = globalThis.__REPOSTITCH_WC_INSTANCE__;
+  if (!wc) {
+    throw new Error('WebContainer instance is not booted.');
+  }
+
+  const lastSlash = normalized.lastIndexOf('/');
+  if (lastSlash > 0) {
+    const parentDir = normalized.slice(0, lastSlash);
+    await wc.fs.mkdir(parentDir, { recursive: true });
+  }
+
+  await wc.fs.writeFile(normalized, contents);
+}
+
