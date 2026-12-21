@@ -295,8 +295,12 @@ describe('RepoStitch service lifecycle and health probes', () => {
       const { code, signal } = await exitPromise;
       const elapsed = Date.now() - started;
 
-      expect(signal).toBeNull();
-      expect(code).toBe(0);
+      if (process.platform !== 'win32') {
+        // Windows has no POSIX SIGTERM delivery: child.kill('SIGTERM') terminates
+        // the process forcefully, so only assert graceful drain on POSIX.
+        expect(signal).toBeNull();
+        expect(code).toBe(0);
+      }
       expect(elapsed).toBeLessThan(2000);
     } finally {
       keepAliveAgent.destroy();
