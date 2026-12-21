@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { DEMO_CREDENTIALS, useAuthStore } from '../../auth/authStore';
-import { Button, Input, Mono } from '../../design-system';
+import {
+  buildAuthSwitchUrl,
+  buildPostAuthRedirect,
+  normalizeAuthIntent,
+  validateReturnTo,
+} from '../../auth/returnTo';
+import { Badge, Button, Input, Mono } from '../../design-system';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
 
 interface LocationState {
@@ -11,12 +17,21 @@ interface LocationState {
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [params] = useSearchParams();
   const { signIn, signInOAuth } = useAuthStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const from = (location.state as LocationState | null)?.from ?? '/dashboard';
+  const queryReturnTo = params.get('returnTo');
+  const stateFrom = (location.state as LocationState | null)?.from;
+  const intent = normalizeAuthIntent(params.get('intent'));
+  const hasValidQueryReturnTo = Boolean(validateReturnTo(queryReturnTo, ''));
+  const redirectTarget =
+    queryReturnTo !== null
+      ? buildPostAuthRedirect(queryReturnTo, intent, '/dashboard')
+      : validateReturnTo(stateFrom, '/dashboard');
+  const signupHref = buildAuthSwitchUrl('/signup', params);
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -25,18 +40,18 @@ export function LoginPage() {
       setError(result.error ?? 'Unable to sign in.');
       return;
     }
-    navigate(from, { replace: true });
+    navigate(redirectTarget, { replace: true });
   };
 
   const useDemo = () => {
     const result = signIn(DEMO_CREDENTIALS);
-    if (result.ok) navigate(from, { replace: true });
+    if (result.ok) navigate(redirectTarget, { replace: true });
     else setError(result.error ?? 'Demo sign-in failed.');
   };
 
   const oauth = (provider: 'github' | 'google') => {
     signInOAuth(provider);
-    navigate(from, { replace: true });
+    navigate(redirectTarget, { replace: true });
   };
 
   return (
@@ -46,12 +61,19 @@ export function LoginPage() {
       footer={
         <span className="text-body-md text-on-surface-muted">
           New to RepoStitch?{' '}
-          <Link to="/signup" className="text-secondary hover:underline">
+          <Link to={signupHref} className="text-secondary hover:underline">
             Create an account
           </Link>
         </span>
       }
     >
+      {intent === 'save' && hasValidQueryReturnTo && (
+        <div className="mb-4">
+          <Badge variant="soft" tone="secondary">
+            Your workspace stitch will be saved automatically
+          </Badge>
+        </div>
+      )}
       <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
         <OAuthButtons onOAuth={oauth} />
         <OrDivider />
