@@ -15,8 +15,8 @@ import { fetchRepoContextForSynthesis } from './github';
 import {
   callLlmCompletion,
   getStoredGeminiKey,
-  getStoredLlmConfig,
   hasActiveLlmKey,
+  resolveEffectiveLlmConfig,
   setStoredGeminiKey,
   type LlmConfig,
   type LlmMessage,
@@ -698,10 +698,7 @@ export async function synthesizeProductBlueprint(params: {
     timeoutMs = DEFAULT_LOOP_TIMEOUT_MS,
   } = params;
 
-  const resolvedConfig: LlmConfig = llmConfig ?? {
-    ...getStoredLlmConfig(),
-    geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
-  };
+  const resolvedConfig: LlmConfig = resolveEffectiveLlmConfig(llmConfig, geminiApiKey);
 
   const swarmLog: SwarmStepEntry[] = [];
   const recordStep = (

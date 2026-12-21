@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+  schedule:
+    - cron: '23 5 * * 1'
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -27,6 +29,15 @@ jobs:
       extra-verify-command: 'npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md'
       upload-dist-artifact: true
       dist-path: 'dist'
+
+  ai-eval:
+    uses: superhypersource/.github/.github/workflows/reusable-ai-eval-v1.yml@main
+    with:
+      node-version: '22'
+      install-command: 'npm ci'
+      cache-npm: true
+      eval-command: 'npm run eval:ai'
+      scorecard-path: 'eval-scorecard.json'
 
   security-hygiene:
     uses: superhypersource/.github/.github/workflows/reusable-security-hygiene-v1.yml@main

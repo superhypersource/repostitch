@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callLlmCompletion } from './llmProvider';
+import {
+  callLlmCompletion,
+  getStoredLlmConfig,
+  hasActiveLlmKey,
+  resolveEffectiveLlmConfig,
+} from './llmProvider';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('llmProvider resilience and error contract preservation', () => {
@@ -181,5 +187,98 @@ describe('llmProvider resilience and error contract preservation', () => {
     });
     expect(res.text).toBe('Second answer');
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes signed-in completions through /api/v1/llm/completions without reading LLM API keys from localStorage', async () => {
+    const accessedKeys: string[] = [];
+    const storageMap = new Map<string, string>([
+      ['repostitch_api_token_v1', 'rs_sess_signed_in_token'],
+      ['repostitch_gemini_api_key', 'should-never-be-read'],
+      ['repostitch_openrouter_api_key', 'should-never-be-read'],
+    ]);
+    const mockStorage = {
+      getItem: vi.fn((key: string) => {
+        accessedKeys.push(key);
+        return storageMap.get(key) ?? null;
+      }),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+      clear: vi.fn(),
+      key: vi.fn(),
+      length: storageMap.size,
+    };
+    vi.stubGlobal('window', { localStorage: mockStorage, location: { origin: 'http://localhost:5173' } });
+    vi.stubGlobal('localStorage', mockStorage);
+
+    const storedConfig = getStoredLlmConfig();
+    expect(storedConfig.useServerProxy).toBe(true);
+    expect(storedConfig.geminiApiKey).toBeNull();
+    expect(storedConfig.openRouterApiKey).toBeNull();
+    expect(hasActiveLlmKey(storedConfig)).toBe(true);
+
+    const effective = resolveEffectiveLlmConfig(undefined, 'ignored-when-signed-in');
+    expect(effective.useServerProxy).toBe(true);
+    expect(effective.geminiApiKey).toBeNull();
+
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe('/api/v1/llm/completions');
+      const headers = init?.headers as Record<string, string>;
+      expect(headers.Authorization).toBe('Bearer rs_sess_signed_in_token');
+      const parsed = JSON.parse(String(init?.body ?? '{}'));
+      expect(parsed.provider).toBe('gemini');
+      expect(parsed.geminiApiKey).toBeUndefined();
+      expect(parsed.openRouterApiKey).toBeUndefined();
+      return new Response(
+        JSON.stringify({
+          text: 'Proxied completion',
+          provider: 'gemini',
+          model: 'gemini-2.5-flash-001',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await callLlmCompletion({
+      prompt: 'Build workspace',
+      config: effective,
+    });
+
+    expect(res).toEqual({
+      text: 'Proxied completion',
+      provider: 'gemini',
+      model: 'gemini-2.5-flash-001',
+    });
+    expect(accessedKeys).not.toContain('repostitch_gemini_api_key');
+    expect(accessedKeys).not.toContain('repostitch_openrouter_api_key');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends Gemini key in x-goog-api-key header rather than URL query string in direct fallback mode', async () => {
+    const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).not.toContain('?key=');
+      expect(url).not.toContain('direct-gemini-key');
+      const headers = init?.headers as Record<string, string>;
+      expect(headers['x-goog-api-key']).toBe('direct-gemini-key');
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Header auth ok' }] } }],
+        }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    const res = await callLlmCompletion({
+      prompt: 'Ping',
+      config: {
+        provider: 'gemini',
+        geminiApiKey: 'direct-gemini-key',
+        openRouterApiKey: null,
+        openRouterModel: '',
+        useServerProxy: false,
+      },
+    });
+    expect(res.text).toBe('Header auth ok');
   });
 });

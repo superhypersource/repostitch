@@ -344,6 +344,129 @@ export default function App() {
 }
 
 const WEBHOOK_FETCH_TIMEOUT_MS = 5000;
+const DEFAULT_LLM_PROXY_TIMEOUT_MS = 45_000;
+const DEFAULT_LLM_RATE_LIMIT_MAX = 60;
+const DEFAULT_LLM_RATE_LIMIT_WINDOW_MS = 60_000;
+
+export const PINNED_LLM_MODELS = {
+  gemini: {
+    default: 'gemini-2.5-flash-001',
+    allowed: ['gemini-2.5-flash-001', 'gemini-2.0-flash-001', 'gemini-1.5-flash-002'],
+    aliases: {
+      'gemini-2.5-flash': 'gemini-2.5-flash-001',
+      'gemini-2.0-flash': 'gemini-2.0-flash-001',
+      'gemini-1.5-flash': 'gemini-1.5-flash-002',
+      'gemini-1.5-flash-latest': 'gemini-1.5-flash-002',
+    },
+  },
+  openrouter: {
+    default: 'nvidia/llama-3.3-nemotron-super-49b-v1',
+    allowed: [
+      'nvidia/llama-3.3-nemotron-super-49b-v1',
+      'nvidia/llama-3.1-nemotron-70b-instruct',
+      'google/gemini-2.5-flash-001',
+      'nvidia/nemotron-3-nano-30b-a3b:free',
+    ],
+    aliases: {
+      'google/gemini-2.5-flash': 'google/gemini-2.5-flash-001',
+    },
+  },
+};
+
+const workspaceLlmRateBuckets = new WeakMap();
+
+function consumeWorkspaceLlmRateLimit(db, env, rateLimitConfig) {
+  const maxRequests = Math.max(
+    1,
+    Math.floor(
+      Number(
+        rateLimitConfig?.maxRequests ??
+          env?.REPOSTITCH_LLM_RATE_LIMIT_MAX ??
+          DEFAULT_LLM_RATE_LIMIT_MAX
+      ) || DEFAULT_LLM_RATE_LIMIT_MAX
+    )
+  );
+  const windowMs = Math.max(
+    1000,
+    Math.floor(
+      Number(
+        rateLimitConfig?.windowMs ??
+          env?.REPOSTITCH_LLM_RATE_LIMIT_WINDOW_MS ??
+          DEFAULT_LLM_RATE_LIMIT_WINDOW_MS
+      ) || DEFAULT_LLM_RATE_LIMIT_WINDOW_MS
+    )
+  );
+  const now = typeof rateLimitConfig?.now === 'function' ? rateLimitConfig.now() : Date.now();
+  const workspaceId = db?.data?.org?.id || 'default';
+
+  let buckets = workspaceLlmRateBuckets.get(db);
+  if (!buckets) {
+    buckets = new Map();
+    workspaceLlmRateBuckets.set(db, buckets);
+  }
+  const existing = buckets.get(workspaceId) || [];
+  const cutoff = now - windowMs;
+  const active = existing.filter((ts) => ts > cutoff);
+  if (active.length >= maxRequests) {
+    buckets.set(workspaceId, active);
+    const oldest = active[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    return { allowed: false, workspaceId, limit: maxRequests, windowMs, retryAfterSec };
+  }
+  active.push(now);
+  buckets.set(workspaceId, active);
+  return {
+    allowed: true,
+    workspaceId,
+    limit: maxRequests,
+    windowMs,
+    remaining: Math.max(0, maxRequests - active.length),
+  };
+}
+
+function resolvePinnedServerModel(provider, requestedModel, env) {
+  const catalog = PINNED_LLM_MODELS[provider];
+  if (!catalog) {
+    return { error: `Unsupported LLM provider '${provider}'. Use 'gemini' or 'openrouter'.` };
+  }
+  const envDefault =
+    provider === 'gemini'
+      ? String(env?.REPOSTITCH_GEMINI_MODEL || '').trim()
+      : String(env?.REPOSTITCH_OPENROUTER_MODEL || '').trim();
+  const raw = String(requestedModel || '').trim() || envDefault || catalog.default;
+  const mapped = catalog.aliases[raw] || raw;
+  const allowedSet = new Set(catalog.allowed);
+  if (envDefault) allowedSet.add(envDefault);
+  if (!allowedSet.has(mapped)) {
+    return {
+      error: `Model '${raw}' is not in the pinned server allowlist for ${provider}. Allowed: ${Array.from(allowedSet).join(', ')}.`,
+    };
+  }
+  return { model: mapped };
+}
+
+function normalizeProxyMessages(jsonBody) {
+  const normalized = [];
+  const validRoles = new Set(['system', 'user', 'assistant']);
+  const rawMessages = Array.isArray(jsonBody.messages) ? jsonBody.messages : [];
+  const hasSystem = rawMessages.some(
+    (m) => m && m.role === 'system' && typeof m.content === 'string' && m.content.trim().length > 0
+  );
+  const systemPrompt = typeof jsonBody.systemPrompt === 'string' ? jsonBody.systemPrompt.trim() : '';
+  if (systemPrompt && !hasSystem) {
+    normalized.push({ role: 'system', content: systemPrompt });
+  }
+  for (const msg of rawMessages) {
+    if (!msg || typeof msg.content !== 'string' || !msg.content.trim()) continue;
+    const role = validRoles.has(msg.role) ? msg.role : 'user';
+    normalized.push({ role, content: msg.content });
+  }
+  const prompt = typeof jsonBody.prompt === 'string' ? jsonBody.prompt.trim() : '';
+  if (prompt) {
+    normalized.push({ role: 'user', content: prompt });
+  }
+  return normalized;
+}
 
 function parseIpv4Octets(ip) {
   const parts = String(ip).split('.');
@@ -1188,6 +1311,301 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
     db.data.webhooks.push(hook);
     db.appendAudit({ actor: auth.actor, action: 'webhook.created', target: targetUrl, severity: 'warning' });
     return apiJson(201, { data: hook });
+  }
+
+  // Server-side LLM completions proxy
+  if (upperMethod === 'POST' && pathname === '/v1/llm/completions') {
+    const denied = requireScope(auth, 'stitch:run');
+    if (denied) return denied;
+
+    const env = context?.env || process.env;
+    const fetchFn = context?.fetchImpl || globalThis.fetch;
+    const provider = String(jsonBody.provider || 'gemini').trim().toLowerCase();
+    if (provider !== 'gemini' && provider !== 'openrouter') {
+      return apiError(
+        422,
+        'validation_error',
+        `Unsupported LLM provider '${provider}'. Supported providers: gemini, openrouter.`
+      );
+    }
+
+    const modelResolution = resolvePinnedServerModel(provider, jsonBody.model, env);
+    if (modelResolution.error) {
+      return apiError(422, 'validation_error', modelResolution.error);
+    }
+    const resolvedModel = modelResolution.model;
+
+    const messages = normalizeProxyMessages(jsonBody);
+    if (messages.length === 0) {
+      return apiError(
+        422,
+        'validation_error',
+        'Provide either a non-empty prompt or non-empty messages array.'
+      );
+    }
+
+    const rate = consumeWorkspaceLlmRateLimit(db, env, context?.llmRateLimit);
+    if (!rate.allowed) {
+      db.appendAudit({
+        actor: auth.actor,
+        action: 'llm.rate_limited',
+        target: `${provider}:${resolvedModel}`,
+        severity: 'warning',
+        metadata: {
+          workspaceId: rate.workspaceId,
+          provider,
+          model: resolvedModel,
+          limit: rate.limit,
+          windowMs: rate.windowMs,
+        },
+      });
+      return {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Retry-After': String(rate.retryAfterSec),
+        },
+        body: JSON.stringify({
+          error: {
+            code: 'rate_limited',
+            message: `Workspace LLM request limit (${rate.limit} per ${Math.round(rate.windowMs / 1000)}s) exceeded.`,
+            request_id: uid('req'),
+          },
+        }),
+      };
+    }
+
+    const apiKey =
+      provider === 'gemini'
+        ? String(env?.GEMINI_API_KEY || '').trim()
+        : String(env?.OPENROUTER_API_KEY || '').trim();
+    if (!apiKey) {
+      const envVarName = provider === 'gemini' ? 'GEMINI_API_KEY' : 'OPENROUTER_API_KEY';
+      db.appendAudit({
+        actor: auth.actor,
+        action: 'llm.provider_unconfigured',
+        target: `${provider}:${resolvedModel}`,
+        severity: 'warning',
+        metadata: { provider, model: resolvedModel, missingEnv: envVarName },
+      });
+      return apiError(
+        503,
+        'provider_not_configured',
+        `Server ${envVarName} is not configured. Set ${envVarName} in the server environment.`
+      );
+    }
+
+    const rawTemp = Number(jsonBody.temperature);
+    const temperature = Number.isFinite(rawTemp) ? Math.min(2, Math.max(0, rawTemp)) : 0.7;
+    const rawMaxTokens = Number(jsonBody.maxTokens);
+    const maxTokens =
+      Number.isFinite(rawMaxTokens) && rawMaxTokens > 0
+        ? Math.min(16384, Math.floor(rawMaxTokens))
+        : undefined;
+    const jsonMode = Boolean(jsonBody.jsonMode);
+    const timeoutMs =
+      Number.isFinite(Number(context?.llmTimeoutMs)) && Number(context.llmTimeoutMs) > 0
+        ? Number(context.llmTimeoutMs)
+        : DEFAULT_LLM_PROXY_TIMEOUT_MS;
+    const promptChars = messages.reduce((sum, msg) => sum + msg.content.length, 0);
+    const started = Date.now();
+
+    try {
+      let text = '';
+      let actualModel = resolvedModel;
+
+      if (provider === 'gemini') {
+        const systemParts = messages
+          .filter((m) => m.role === 'system')
+          .map((m) => m.content.trim())
+          .filter(Boolean);
+        const combinedSystem = systemParts.join('\n\n');
+        const conversation = messages.filter((m) => m.role !== 'system');
+        const contents =
+          conversation.length > 0
+            ? conversation.map((msg) => ({
+                role: msg.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: msg.content }],
+              }))
+            : [{ role: 'user', parts: [{ text: combinedSystem }] }];
+        const generationConfig = {
+          temperature,
+          ...(maxTokens !== undefined ? { maxOutputTokens: maxTokens } : {}),
+          ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+        };
+        const upstreamBody = {
+          contents,
+          generationConfig,
+          ...(combinedSystem ? { systemInstruction: { parts: [{ text: combinedSystem }] } } : {}),
+        };
+
+        const geminiBaseUrl = String(
+          env?.REPOSTITCH_GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com'
+        ).replace(/\/$/, '');
+        const upstreamRes = await fetchFn(
+          `${geminiBaseUrl}/v1beta/models/${encodeURIComponent(resolvedModel)}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            body: JSON.stringify(upstreamBody),
+            signal: AbortSignal.timeout(timeoutMs),
+          }
+        );
+
+        if (!upstreamRes.ok) {
+          const durationMs = Date.now() - started;
+          db.appendAudit({
+            actor: auth.actor,
+            action: 'llm.completion_failed',
+            target: `${provider}:${resolvedModel}`,
+            severity: 'warning',
+            metadata: {
+              provider,
+              model: resolvedModel,
+              upstreamStatus: upstreamRes.status,
+              messageCount: messages.length,
+              promptChars,
+              durationMs,
+            },
+          });
+          return apiError(
+            502,
+            'upstream_error',
+            `Upstream Gemini provider returned HTTP ${upstreamRes.status}.`
+          );
+        }
+
+        const data = await upstreamRes.json();
+        text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      } else {
+        const openRouterBaseUrl = String(
+          env?.REPOSTITCH_OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1'
+        ).replace(/\/$/, '');
+        const buildPayload = (includeResponseFormat) => ({
+          model: resolvedModel,
+          messages,
+          temperature,
+          ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+          ...(includeResponseFormat ? { response_format: { type: 'json_object' } } : {}),
+        });
+        const upstreamHeaders = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'X-Title': 'RepoStitch',
+        };
+
+        let upstreamRes = await fetchFn(`${openRouterBaseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: upstreamHeaders,
+          body: JSON.stringify(buildPayload(jsonMode)),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+
+        if (upstreamRes.status === 400 && jsonMode) {
+          upstreamRes = await fetchFn(`${openRouterBaseUrl}/chat/completions`, {
+            method: 'POST',
+            headers: upstreamHeaders,
+            body: JSON.stringify(buildPayload(false)),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        }
+
+        if (!upstreamRes.ok) {
+          const durationMs = Date.now() - started;
+          db.appendAudit({
+            actor: auth.actor,
+            action: 'llm.completion_failed',
+            target: `${provider}:${resolvedModel}`,
+            severity: 'warning',
+            metadata: {
+              provider,
+              model: resolvedModel,
+              upstreamStatus: upstreamRes.status,
+              messageCount: messages.length,
+              promptChars,
+              durationMs,
+            },
+          });
+          return apiError(
+            502,
+            'upstream_error',
+            `Upstream OpenRouter provider returned HTTP ${upstreamRes.status}.`
+          );
+        }
+
+        const data = await upstreamRes.json();
+        text = String(data?.choices?.[0]?.message?.content || '').trim();
+        if (typeof data?.model === 'string' && data.model.trim()) {
+          actualModel = data.model.trim();
+        }
+      }
+
+      const durationMs = Date.now() - started;
+      if (!text) {
+        db.appendAudit({
+          actor: auth.actor,
+          action: 'llm.completion_failed',
+          target: `${provider}:${resolvedModel}`,
+          severity: 'warning',
+          metadata: {
+            provider,
+            model: actualModel,
+            reason: 'empty_response',
+            messageCount: messages.length,
+            promptChars,
+            durationMs,
+          },
+        });
+        return apiError(502, 'upstream_empty', `Upstream ${provider} provider returned an empty response.`);
+      }
+
+      db.appendAudit({
+        actor: auth.actor,
+        action: 'llm.completion',
+        target: `${provider}:${actualModel}`,
+        severity: 'info',
+        metadata: {
+          provider,
+          model: actualModel,
+          messageCount: messages.length,
+          promptChars,
+          responseChars: text.length,
+          jsonMode,
+          durationMs,
+        },
+      });
+
+      return apiJson(200, {
+        text,
+        provider,
+        model: actualModel,
+        usage: {
+          prompt_chars: promptChars,
+          response_chars: text.length,
+          duration_ms: durationMs,
+        },
+      });
+    } catch (err) {
+      const durationMs = Date.now() - started;
+      db.appendAudit({
+        actor: auth.actor,
+        action: 'llm.completion_failed',
+        target: `${provider}:${resolvedModel}`,
+        severity: 'warning',
+        metadata: {
+          provider,
+          model: resolvedModel,
+          errorName: err instanceof Error ? err.name : 'Error',
+          messageCount: messages.length,
+          promptChars,
+          durationMs,
+        },
+      });
+      return apiError(502, 'upstream_error', 'Failed to complete upstream LLM request.');
+    }
   }
 
   return apiError(404, 'not_found', `Unknown endpoint: ${upperMethod} ${pathname}`);

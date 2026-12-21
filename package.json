@@ -19,6 +19,7 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval:ai": "node scripts/run-ai-evals.mjs",
     "check": "npm run typecheck && npm run test && npm run build",
     "assets": "node scripts/generate-assets.mjs",
     "licenses": "node scripts/licenses.mjs"
