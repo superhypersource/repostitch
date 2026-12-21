@@ -12,6 +12,7 @@ import {
 import { Badge, Button, Container, Mono, SectionHeader } from '../design-system';
 import { Icon } from '../components/ui/Icon';
 import { useAuthStore } from '../auth/authStore';
+import { buildAuthUrl } from '../auth/authIntent';
 import { useOrgStore } from '../org/orgStore';
 import { FAQS, TESTIMONIALS } from '../business/content';
 import {
@@ -42,7 +43,7 @@ export function PricingPage() {
       navigate('/settings?tab=billing');
       return;
     }
-    navigate(`/signup?plan=${plan.id}`);
+    navigate(buildAuthUrl('/signup', { plan: plan.id, cycle }));
   };
 
   const annual = annualSavingsPercent(PLANS.pro);
