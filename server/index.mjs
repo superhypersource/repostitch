@@ -9,7 +9,15 @@ import {
 
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || '0.0.0.0';
-const db = new RepoStitchDb();
+let db;
+try {
+  db = new RepoStitchDb();
+} catch (err) {
+  console.error(
+    `[repostitch] Fatal: Failed to initialize database: ${err instanceof Error ? err.message : String(err)}`
+  );
+  process.exit(1);
+}
 
 let lifecycle = null;
 const listener = createRequestListener({
