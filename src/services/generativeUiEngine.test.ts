@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PRESET_REPOS } from './github';
-import { buildLocalBlueprint } from './productSynthesizer';
 import {
   buildLocalStitchHtml,
   injectGuaranteedBaseStyles,
   injectPreviewRuntimeBridge,
   refineStitchHtml,
 } from './generativeUiEngine';
+import { PRESET_REPOS } from './github';
+import { buildLocalBlueprint } from './productSynthesizer';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,7 +23,7 @@ const sampleBlueprint = buildLocalBlueprint(
     selectedComponents: r.components.map((c) => c.name),
     framework: r.framework,
     architectureLayer: r.architectureLayer,
-  }))
+  })),
 );
 
 describe('generativeUiEngine local synthesis & refinement', () => {
@@ -85,7 +85,10 @@ describe('generativeUiEngine local synthesis & refinement', () => {
   });
 
   it('switches light theme smoothly via injectGuaranteedBaseStyles', () => {
-    const styled = injectGuaranteedBaseStyles('<html><head></head><body><h1>Test</h1></body></html>', 'crisp-saas');
+    const styled = injectGuaranteedBaseStyles(
+      '<html><head></head><body><h1>Test</h1></body></html>',
+      'crisp-saas',
+    );
     expect(styled).toContain('--rs-bg: #F8FAFC');
     expect(styled).toContain('--rs-surface: #FFFFFF');
   });
@@ -129,7 +132,7 @@ describe('generativeUiEngine local synthesis & refinement', () => {
               },
             ],
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
       // Second response (repair pass) fixes the placeholder and preserves the tail marker
@@ -138,7 +141,7 @@ describe('generativeUiEngine local synthesis & refinement', () => {
           model: 'nvidia/nemotron-3-nano-30b-a3b:free',
           choices: [{ message: { content: largeHtml } }],
         }),
-        { status: 200 }
+        { status: 200 },
       );
     });
     vi.stubGlobal('fetch', mockFetch);

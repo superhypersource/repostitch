@@ -168,13 +168,14 @@ export function hasActiveLlmKey(config: LlmConfig): boolean {
 
 export function formatProviderModelBadge(
   provider?: LlmProviderId | 'local',
-  model?: string
+  model?: string,
 ): string {
   if (!provider || provider === 'local') return 'Local Engine';
-  const shortModel = (model || (provider === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : DEFAULT_GEMINI_MODEL))
-    .split('/')
-    .pop()
-    ?.replace(/:free$/i, ' (free)') ?? '';
+  const shortModel =
+    (model || (provider === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : DEFAULT_GEMINI_MODEL))
+      .split('/')
+      .pop()
+      ?.replace(/:free$/i, ' (free)') ?? '';
   return provider === 'openrouter' ? `OpenRouter · ${shortModel}` : `Gemini · ${shortModel}`;
 }
 
@@ -209,9 +210,7 @@ function buildNormalizedMessages(params: {
   return result;
 }
 
-export async function callLlmCompletion(
-  params: LlmCompletionParams
-): Promise<LlmCompletionResult> {
+export async function callLlmCompletion(params: LlmCompletionParams): Promise<LlmCompletionResult> {
   const {
     config,
     prompt,
@@ -282,7 +281,7 @@ export async function callLlmCompletion(
         body: JSON.stringify(bodyPayload),
         signal,
       },
-      { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true }
+      { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true },
     );
 
     // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
@@ -308,7 +307,7 @@ export async function callLlmCompletion(
           body: JSON.stringify(retryPayload),
           signal,
         },
-        { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true }
+        { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true },
       );
     }
 
@@ -394,7 +393,7 @@ export async function callLlmCompletion(
 
     const res = await fetchWithResilience(
       `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent?key=${encodeURIComponent(
-        geminiKey
+        geminiKey,
       )}`,
       {
         method: 'POST',
@@ -402,7 +401,7 @@ export async function callLlmCompletion(
         body: JSON.stringify(requestBody),
         signal,
       },
-      { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true }
+      { timeoutMs: resolvedTimeoutMs, retryNonIdempotent: true },
     );
 
     if (!res.ok) {
@@ -431,6 +430,6 @@ export async function callLlmCompletion(
   }
 
   throw new Error(
-    `Gemini API returned ${lastStatus} across fallback models${lastDetail ? `: ${lastDetail.slice(0, 100)}` : ''}`
+    `Gemini API returned ${lastStatus} across fallback models${lastDetail ? `: ${lastDetail.slice(0, 100)}` : ''}`,
   );
 }

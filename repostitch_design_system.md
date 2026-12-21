@@ -1,4 +1,5 @@
 ---
+
 name: "RepoStitch Obsidian"
 description: "A dark-mode developer tool design system built on deep obsidian surfaces, crisp 1px zinc borders, electric violet and cyan accents, and geometric-plus-monospace typography."
 ---

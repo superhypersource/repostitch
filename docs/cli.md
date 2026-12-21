@@ -28,14 +28,14 @@ repostitch stitch \
   --out ./my-app
 ```
 
-| Flag | Description |
-| --- | --- |
-| `--repo <slug>` | Repeatable. `owner/repo` or a GitHub URL. |
-| `--preset <id>` | `framer`, `webflow`, `obsidian`, `dark-ops`, `tactile`, `crisp-saas`. |
-| `--prompt <text>` | Product description for synthesis. |
-| `--out <dir>` | Output directory (default `./repostitch-out`). |
-| `--name <name>` | Project name. |
-| `--json` | Machine-readable output. |
+| Flag              | Description                                                           |
+| ----------------- | --------------------------------------------------------------------- |
+| `--repo <slug>`   | Repeatable. `owner/repo` or a GitHub URL.                             |
+| `--preset <id>`   | `framer`, `webflow`, `obsidian`, `dark-ops`, `tactile`, `crisp-saas`. |
+| `--prompt <text>` | Product description for synthesis.                                    |
+| `--out <dir>`     | Output directory (default `./repostitch-out`).                        |
+| `--name <name>`   | Project name.                                                         |
+| `--json`          | Machine-readable output.                                              |
 
 ### `repostitch export`
 
@@ -111,14 +111,14 @@ jobs:
 
 ## Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| `0` | Success |
-| `1` | Generic error |
-| `2` | Invalid arguments |
-| `3` | Authentication failure |
-| `4` | Entitlement or scope failure |
-| `5` | Build failed |
+| Code | Meaning                      |
+| ---- | ---------------------------- |
+| `0`  | Success                      |
+| `1`  | Generic error                |
+| `2`  | Invalid arguments            |
+| `3`  | Authentication failure       |
+| `4`  | Entitlement or scope failure |
+| `5`  | Build failed                 |
 
 ## Notes
 

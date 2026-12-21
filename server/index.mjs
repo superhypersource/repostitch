@@ -39,7 +39,7 @@ const server = http.createServer((req, res) => {
 const requestTimeout = resolvePositiveTimeoutMs(process.env.REPOSTITCH_REQUEST_TIMEOUT_MS, 30_000);
 const headersTimeout = Math.min(
   resolvePositiveTimeoutMs(process.env.REPOSTITCH_HEADERS_TIMEOUT_MS, 15_000),
-  requestTimeout
+  requestTimeout,
 );
 server.headersTimeout = headersTimeout;
 server.requestTimeout = requestTimeout;

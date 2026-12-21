@@ -138,7 +138,15 @@ export const TEMPLATE_GALLERY: TemplateGalleryItem[] = [
   },
 ];
 
-export const TEMPLATE_CATEGORIES = ['All', 'AI', 'SaaS', 'Design', 'DevTools', 'Creator', 'Security'] as const;
+export const TEMPLATE_CATEGORIES = [
+  'All',
+  'AI',
+  'SaaS',
+  'Design',
+  'DevTools',
+  'Creator',
+  'Security',
+] as const;
 
 export interface Testimonial {
   quote: string;
@@ -345,35 +353,69 @@ export interface TeamMember {
 }
 
 export const TEAM: TeamMember[] = [
-  { name: 'Ava Sterling', role: 'Co-founder & CEO', bio: 'Previously platform at two developer-tools startups. Believes the best demo is the product.', hue: 258 },
-  { name: 'Marcus Lee', role: 'Co-founder & CTO', bio: 'Compiler and runtime nerd. Built the first WebContainer stitching prototype in a weekend.', hue: 189 },
-  { name: 'Sofia Ramos', role: 'Head of Design', bio: 'Design systems for humans. Author of the Obsidian token set.', hue: 142 },
-  { name: 'Noah Patel', role: 'Head of Platform', bio: 'Ships self-hosted and enterprise infrastructure. Allergic to vendor lock-in.', hue: 32 },
+  {
+    name: 'Ava Sterling',
+    role: 'Co-founder & CEO',
+    bio: 'Previously platform at two developer-tools startups. Believes the best demo is the product.',
+    hue: 258,
+  },
+  {
+    name: 'Marcus Lee',
+    role: 'Co-founder & CTO',
+    bio: 'Compiler and runtime nerd. Built the first WebContainer stitching prototype in a weekend.',
+    hue: 189,
+  },
+  {
+    name: 'Sofia Ramos',
+    role: 'Head of Design',
+    bio: 'Design systems for humans. Author of the Obsidian token set.',
+    hue: 142,
+  },
+  {
+    name: 'Noah Patel',
+    role: 'Head of Platform',
+    bio: 'Ships self-hosted and enterprise infrastructure. Allergic to vendor lock-in.',
+    hue: 32,
+  },
 ];
 
 export const VALUES = [
   {
     title: 'Open by default',
-    description: 'MIT licensed code, public roadmap, and an in-repo design system you can fork — not just read.',
+    description:
+      'MIT licensed code, public roadmap, and an in-repo design system you can fork — not just read.',
   },
   {
     title: 'Local-first',
-    description: 'Your repos and keys stay in your browser. No hidden proxy, no surprise data collection.',
+    description:
+      'Your repos and keys stay in your browser. No hidden proxy, no surprise data collection.',
   },
   {
     title: 'Ship, don’t promise',
-    description: 'Every feature lands with a working demo. We would rather cut scope than ship a screenshot.',
+    description:
+      'Every feature lands with a working demo. We would rather cut scope than ship a screenshot.',
   },
   {
     title: 'Enterprise is not an afterthought',
-    description: 'SSO, SCIM, audit logs, and self-hosting are core, not a paid add-on bolted on later.',
+    description:
+      'SSO, SCIM, audit logs, and self-hosting are core, not a paid add-on bolted on later.',
   },
 ];
 
 export const CAREERS = [
-  { title: 'Senior Frontend Engineer', team: 'Product', location: 'Remote (US/EU)', type: 'Full-time' },
+  {
+    title: 'Senior Frontend Engineer',
+    team: 'Product',
+    location: 'Remote (US/EU)',
+    type: 'Full-time',
+  },
   { title: 'Developer Advocate', team: 'Growth', location: 'Remote', type: 'Full-time' },
-  { title: 'Platform Engineer', team: 'Infrastructure', location: 'Remote (US)', type: 'Full-time' },
+  {
+    title: 'Platform Engineer',
+    team: 'Infrastructure',
+    location: 'Remote (US)',
+    type: 'Full-time',
+  },
   { title: 'Design Systems Engineer', team: 'Design', location: 'Remote', type: 'Contract' },
 ];
 
@@ -396,7 +438,8 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'stitching-repos-in-the-browser',
     title: 'Stitching repos in the browser with WebContainers',
-    excerpt: 'How RepoStitch boots Vite + React + Tailwind without a server, and the COOP/COEP details that make it work.',
+    excerpt:
+      'How RepoStitch boots Vite + React + Tailwind without a server, and the COOP/COEP details that make it work.',
     date: '2026-12-02',
     tag: 'Engineering',
     readMinutes: 6,
@@ -433,7 +476,8 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'from-tokens-to-product',
     title: 'From tokens to product: our open design system',
-    excerpt: 'Why we treat design tokens as the single source of truth and render a living style guide from them.',
+    excerpt:
+      'Why we treat design tokens as the single source of truth and render a living style guide from them.',
     date: '2026-11-21',
     tag: 'Design',
     readMinutes: 5,
@@ -468,7 +512,8 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     slug: 'enterprise-open-core',
     title: 'An open-core enterprise story that respects self-hosting',
-    excerpt: 'SSO, SCIM, audit logs, and air-gapped deployments — without a proprietary fork of the core.',
+    excerpt:
+      'SSO, SCIM, audit logs, and air-gapped deployments — without a proprietary fork of the core.',
     date: '2026-11-09',
     tag: 'Company',
     readMinutes: 5,

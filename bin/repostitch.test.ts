@@ -37,7 +37,7 @@ describe('repostitch CLI security helpers', () => {
 
       expect(fs.readFileSync(path.join(outDir, 'README.md'), 'utf8')).toBe('# Hello RepoStitch\n');
       expect(fs.readFileSync(path.join(outDir, 'src', 'components', 'Button.tsx'), 'utf8')).toBe(
-        'export const Button = () => null;\n'
+        'export const Button = () => null;\n',
       );
     });
 
@@ -101,7 +101,10 @@ describe('repostitch CLI security helpers', () => {
     it('rejects absolute entry paths even when prefixed with outDir', async () => {
       const baseDir = createTempDir('repostitch-zip-abs-inside-');
       const outDir = path.join(baseDir, 'out');
-      const absInsideEntry = path.posix.join(path.resolve(outDir).replace(/\\/g, '/'), 'injected.txt');
+      const absInsideEntry = path.posix.join(
+        path.resolve(outDir).replace(/\\/g, '/'),
+        'injected.txt',
+      );
 
       const zip = new JSZip();
       zip.file(absInsideEntry, 'injected');
@@ -126,7 +129,7 @@ describe('repostitch CLI security helpers', () => {
         unsafeZip.file(unsafeEntry, 'escaped');
         const unsafeBuf = await unsafeZip.generateAsync({ type: 'nodebuffer' });
         await expect(extractZipBuffer(unsafeBuf, outDir)).rejects.toThrow(
-          /escapes output directory/i
+          /escapes output directory/i,
         );
       }
 
@@ -137,7 +140,7 @@ describe('repostitch CLI security helpers', () => {
       const safeBuf = await safeZip.generateAsync({ type: 'nodebuffer' });
       await extractZipBuffer(safeBuf, outDir);
       expect(fs.readFileSync(path.join(outDir, 'sub', 'nested', 'file.txt'), 'utf8')).toBe(
-        'nested-ok\n'
+        'nested-ok\n',
       );
     });
   });
@@ -194,7 +197,9 @@ describe('repostitch CLI security helpers', () => {
       let postAttempts = 0;
       const postFetch = async () => {
         postAttempts += 1;
-        return new Response(JSON.stringify({ error: { message: 'server error' } }), { status: 503 });
+        return new Response(JSON.stringify({ error: { message: 'server error' } }), {
+          status: 503,
+        });
       };
       await expect(
         apiRequest('http://127.0.0.1:8787', 'tok', '/api/v1/projects', {
@@ -202,7 +207,7 @@ describe('repostitch CLI security helpers', () => {
           body: { name: 'demo' },
           fetchImpl: postFetch,
           sleep: async () => {},
-        })
+        }),
       ).rejects.toThrow(/server error/i);
       expect(postAttempts).toBe(1);
 
@@ -215,7 +220,7 @@ describe('repostitch CLI security helpers', () => {
         apiRequest('http://127.0.0.1:8787', 'tok', '/api/v1/projects/missing', {
           fetchImpl: notFoundFetch,
           sleep: async () => {},
-        })
+        }),
       ).rejects.toThrow(/not found/i);
       expect(getAttempts).toBe(1);
     });

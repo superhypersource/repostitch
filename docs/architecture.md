@@ -22,18 +22,18 @@ Preview URL · Export zip · Share link
 
 ## Modules
 
-| Path | Responsibility |
-| --- | --- |
-| `src/services/github.ts` | Parse `owner/repo` and URLs; fetch metadata, branches, trees, component source; optional PAT. |
-| `src/services/webcontainer.ts` | Singleton `WebContainer.boot()`, mount the virtual Vite project, adapt Next.js imports, stream logs, expose the preview URL. |
-| `src/services/productSynthesizer.ts` | Turn repos + prompt into a product blueprint. |
-| `src/services/generativeUiEngine.ts` | Render bespoke HTML surfaces from the blueprint. |
-| `src/services/designPresets.ts` | Aesthetic presets (Framer Kinetic, Webflow Editorial, Obsidian, Dark-Ops, Tactile, Crisp SaaS). |
-| `src/store/useStitchStore.ts` | Single source of truth for the workspace. |
-| `src/org/orgStore.ts` | Org, members, roles, billing plan, SSO/SCIM, API keys, audit log. |
-| `src/auth/authStore.ts` | Local-first auth adapter (email hash + OAuth-shaped demo). |
-| `src/design-system/` | Tokens and accessible primitives. |
-| `src/business/plans.ts` | Plans, entitlements and limit checks. |
+| Path                                 | Responsibility                                                                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `src/services/github.ts`             | Parse `owner/repo` and URLs; fetch metadata, branches, trees, component source; optional PAT.                                |
+| `src/services/webcontainer.ts`       | Singleton `WebContainer.boot()`, mount the virtual Vite project, adapt Next.js imports, stream logs, expose the preview URL. |
+| `src/services/productSynthesizer.ts` | Turn repos + prompt into a product blueprint.                                                                                |
+| `src/services/generativeUiEngine.ts` | Render bespoke HTML surfaces from the blueprint.                                                                             |
+| `src/services/designPresets.ts`      | Aesthetic presets (Framer Kinetic, Webflow Editorial, Obsidian, Dark-Ops, Tactile, Crisp SaaS).                              |
+| `src/store/useStitchStore.ts`        | Single source of truth for the workspace.                                                                                    |
+| `src/org/orgStore.ts`                | Org, members, roles, billing plan, SSO/SCIM, API keys, audit log.                                                            |
+| `src/auth/authStore.ts`              | Local-first auth adapter (email hash + OAuth-shaped demo).                                                                   |
+| `src/design-system/`                 | Tokens and accessible primitives.                                                                                            |
+| `src/business/plans.ts`              | Plans, entitlements and limit checks.                                                                                        |
 
 ## State model
 

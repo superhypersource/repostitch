@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { SiteHeader } from './SiteHeader';
-import { SkipLink } from './SkipLink';
+import { useAuthStore } from '../../auth/authStore';
+import { getLimit, isUnlimited, PLAN_ORDER, PLANS } from '../../business/plans';
+import { Badge, Button, Mono } from '../../design-system';
+import { useOrgStore } from '../../org/orgStore';
 import { ConnectGitHubModal } from '../modals/ConnectGitHubModal';
 import { GeminiKeyModal } from '../modals/GeminiKeyModal';
-import { useAuthStore } from '../../auth/authStore';
-import { useOrgStore } from '../../org/orgStore';
-import { getLimit, PLAN_ORDER, PLANS, isUnlimited } from '../../business/plans';
-import { Badge, Button, Mono } from '../../design-system';
 import { Icon } from '../ui/Icon';
+import { SiteHeader } from './SiteHeader';
+import { SkipLink } from './SkipLink';
 
 type NavKey =
   | 'overview'
@@ -52,7 +52,9 @@ function resolveActive(pathname: string, tab: string | null): NavKey {
 }
 
 function UsageBar({ label, used, limit }: { label: string; used: number; limit: number }) {
-  const pct = isUnlimited(limit) ? Math.min(100, used * 4) : Math.min(100, Math.round((used / limit) * 100));
+  const pct = isUnlimited(limit)
+    ? Math.min(100, used * 4)
+    : Math.min(100, Math.round((used / limit) * 100));
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between text-[11px] font-mono">
@@ -78,6 +80,32 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
+function ShellNavLink({
+  item,
+  active,
+  compact = false,
+}: {
+  item: (typeof WORKSPACE_NAV)[number];
+  active: string;
+  compact?: boolean;
+}) {
+  const isActive = active === item.key;
+  return (
+    <Link
+      to={item.to}
+      aria-current={isActive ? 'page' : undefined}
+      className={`flex items-center gap-2.5 px-3 rounded text-label-md transition-colors ${
+        isActive
+          ? 'bg-surface-elevated text-on-surface border border-outline-strong'
+          : 'text-on-surface-muted hover:text-on-surface hover:bg-surface border border-transparent'
+      } ${compact ? 'py-2 shrink-0' : 'py-1.5'}`}
+    >
+      <Icon name={item.icon} className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+      <span className="whitespace-nowrap">{item.label}</span>
+    </Link>
+  );
+}
+
 export function AppShell({ title, subtitle, actions, children }: AppShellProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -90,24 +118,6 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
   const seatLimit = getLimit(org.plan, 'seats');
   const projectLimit = getLimit(org.plan, 'projects');
   const canUpgrade = PLAN_ORDER.indexOf(org.plan) < PLAN_ORDER.length - 1;
-
-  const NavLink = ({ item, compact = false }: { item: (typeof WORKSPACE_NAV)[number]; compact?: boolean }) => {
-    const isActive = active === item.key;
-    return (
-      <Link
-        to={item.to}
-        aria-current={isActive ? 'page' : undefined}
-        className={`flex items-center gap-2.5 px-3 rounded text-label-md transition-colors ${
-          isActive
-            ? 'bg-surface-elevated text-on-surface border border-outline-strong'
-            : 'text-on-surface-muted hover:text-on-surface hover:bg-surface border border-transparent'
-        } ${compact ? 'py-2 shrink-0' : 'py-1.5'}`}
-      >
-        <Icon name={item.icon} className="w-4 h-4 shrink-0" strokeWidth={1.6} />
-        <span className="whitespace-nowrap">{item.label}</span>
-      </Link>
-    );
-  };
 
   return (
     <div className="min-h-screen bg-background text-on-background">
@@ -122,7 +132,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
                 Workspace
               </span>
               {WORKSPACE_NAV.map((item) => (
-                <NavLink key={item.key} item={item} />
+                <ShellNavLink key={item.key} item={item} active={active} />
               ))}
             </nav>
 
@@ -131,7 +141,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
                 Organization
               </span>
               {ORG_NAV.map((item) => (
-                <NavLink key={item.key} item={item} />
+                <ShellNavLink key={item.key} item={item} active={active} />
               ))}
             </nav>
 
@@ -176,7 +186,9 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
                 {user?.name?.slice(0, 1).toUpperCase() ?? 'U'}
               </span>
               <div className="min-w-0">
-                <div className="font-label text-label-md text-on-surface truncate">{user?.name}</div>
+                <div className="font-label text-label-md text-on-surface truncate">
+                  {user?.name}
+                </div>
                 <Mono className="text-[10px] truncate block">{user?.email}</Mono>
               </div>
             </div>
@@ -184,11 +196,15 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
         </aside>
 
         {/* Main */}
-        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 py-6 pb-16 focus:outline-none">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 min-w-0 py-6 pb-16 focus:outline-none"
+        >
           {/* Mobile nav */}
           <div className="lg:hidden flex gap-1.5 overflow-x-auto pb-3 mb-4 border-b border-outline">
             {[...WORKSPACE_NAV, ...ORG_NAV].map((item) => (
-              <NavLink key={item.key} item={item} compact />
+              <ShellNavLink key={item.key} item={item} active={active} compact />
             ))}
           </div>
 

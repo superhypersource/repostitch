@@ -37,24 +37,24 @@ design-tokens.json
 ```
 
 > Keep `design-tokens.json`, `tokens.ts`, and `tailwind.config.js` in sync when adding a token.
-> The three files intentionally mirror each other so consumers can import tokens at runtime *and*
+> The three files intentionally mirror each other so consumers can import tokens at runtime _and_
 > use Tailwind utilities at build time.
 
 ## Foundations
 
 ### Color
 
-| Token | Value | Role |
-| --- | --- | --- |
-| `background` | `#09090B` | Deep obsidian ground |
-| `surface` | `#18181B` | Dark slate cards |
-| `surface-elevated` | `#202026` | Interactive/elevated slate |
-| `surface-muted` | `#121215` | Inputs & muted areas |
-| `primary` | `#8B5CF6` | Electric violet — primary actions |
-| `secondary` | `#06B6D4` | Cyan — live state & secondary actions |
-| `outline` | `#27272A` | Hairline borders |
-| `outline-strong` | `#3F3F46` | Interactive borders |
-| `success` / `warning` / `error` | `#22C55E` / `#F59E0B` / `#EF4444` | Status |
+| Token                           | Value                             | Role                                  |
+| ------------------------------- | --------------------------------- | ------------------------------------- |
+| `background`                    | `#09090B`                         | Deep obsidian ground                  |
+| `surface`                       | `#18181B`                         | Dark slate cards                      |
+| `surface-elevated`              | `#202026`                         | Interactive/elevated slate            |
+| `surface-muted`                 | `#121215`                         | Inputs & muted areas                  |
+| `primary`                       | `#8B5CF6`                         | Electric violet — primary actions     |
+| `secondary`                     | `#06B6D4`                         | Cyan — live state & secondary actions |
+| `outline`                       | `#27272A`                         | Hairline borders                      |
+| `outline-strong`                | `#3F3F46`                         | Interactive borders                   |
+| `success` / `warning` / `error` | `#22C55E` / `#F59E0B` / `#EF4444` | Status                                |
 
 ### Typography
 
@@ -77,16 +77,16 @@ design-tokens.json
 
 ## Components
 
-| Component | File | Variants |
-| --- | --- | --- |
-| `Button` / `IconButton` | `components/Button.tsx` | primary, secondary, outline, ghost, danger · sm/md/lg |
-| `Card` + slots | `components/Card.tsx` | elevated, interactive, action, preview, minimal |
-| `Badge` / `StatusDot` | `components/Badge.tsx` | numeric, dot, soft, outline |
-| `Chip` | `components/Chip.tsx` | repo, filter, action (removable, keyboard-operable) |
-| `Input` / `InputBar` / `BareInput` | `components/Input.tsx` | labeled, hint, error, icons |
-| `Dialog` / `DialogSection` | `components/Dialog.tsx` | focus trap, Escape, scroll lock |
-| `Container` / `Section` / `SectionHeader` | `components/Layout.tsx` | layout rhythm |
-| `Display` / `Headline` / `Title` / `Body` / `Mono` | `components/Layout.tsx` | semantic typography |
+| Component                                          | File                    | Variants                                              |
+| -------------------------------------------------- | ----------------------- | ----------------------------------------------------- |
+| `Button` / `IconButton`                            | `components/Button.tsx` | primary, secondary, outline, ghost, danger · sm/md/lg |
+| `Card` + slots                                     | `components/Card.tsx`   | elevated, interactive, action, preview, minimal       |
+| `Badge` / `StatusDot`                              | `components/Badge.tsx`  | numeric, dot, soft, outline                           |
+| `Chip`                                             | `components/Chip.tsx`   | repo, filter, action (removable, keyboard-operable)   |
+| `Input` / `InputBar` / `BareInput`                 | `components/Input.tsx`  | labeled, hint, error, icons                           |
+| `Dialog` / `DialogSection`                         | `components/Dialog.tsx` | focus trap, Escape, scroll lock                       |
+| `Container` / `Section` / `SectionHeader`          | `components/Layout.tsx` | layout rhythm                                         |
+| `Display` / `Headline` / `Title` / `Body` / `Mono` | `components/Layout.tsx` | semantic typography                                   |
 
 ### Example
 
@@ -98,13 +98,17 @@ import { Button, Card, CardHeader, CardTitle, Badge } from '../design-system';
   header={
     <CardHeader>
       <CardTitle>AI Chat + Docs</CardTitle>
-      <Badge variant="soft" tone="secondary">2 repos</Badge>
+      <Badge variant="soft" tone="secondary">
+        2 repos
+      </Badge>
     </CardHeader>
   }
 >
   <p className="text-body-md text-on-surface-muted">Streaming chat with MDX docs.</p>
-  <Button variant="primary" size="sm">Remix</Button>
-</Card>
+  <Button variant="primary" size="sm">
+    Remix
+  </Button>
+</Card>;
 ```
 
 ## Accessibility checklist

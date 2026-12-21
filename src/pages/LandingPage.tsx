@@ -1,21 +1,13 @@
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { useShallow } from 'zustand/react/shallow';
 import { GitHubIcon } from '../components/Logo';
-import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
-import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
-import { ImportSheetModal } from '../components/modals/ImportSheetModal';
 import { SiteFooter } from '../components/layout/SiteFooter';
 import { SiteHeader } from '../components/layout/SiteHeader';
 import { SkipLink } from '../components/layout/SkipLink';
-import { DESIGN_PRESETS } from '../services/designPresets';
-import {
-  createPlaceholderRepo,
-  parseGitHubRepoUrl,
-  PRESET_REPOS,
-} from '../services/github';
-import { useShallow } from 'zustand/react/shallow';
-import { useStitchStore } from '../store/useStitchStore';
-import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
+import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
+import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
+import { ImportSheetModal } from '../components/modals/ImportSheetModal';
 import {
   Badge,
   BareInput,
@@ -37,6 +29,10 @@ import {
   StatusDot,
   Title,
 } from '../design-system';
+import { DESIGN_PRESETS } from '../services/designPresets';
+import { createPlaceholderRepo, PRESET_REPOS, parseGitHubRepoUrl } from '../services/github';
+import { useStitchStore } from '../store/useStitchStore';
+import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
 
 /* ---------------------------------- Icons --------------------------------- */
 type IconProps = { className?: string };
@@ -44,16 +40,36 @@ const iconBase = 'w-4 h-4';
 
 function SparklesIcon({ className = iconBase }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
-      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" strokeLinejoin="round" />
-      <path d="M19 15l.9 2.4L22 18l-2.1.6L19 21l-.9-2.4L16 18l2.1-.6L19 15z" strokeLinejoin="round" />
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      aria-hidden="true"
+    >
+      <path
+        d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M19 15l.9 2.4L22 18l-2.1.6L19 21l-.9-2.4L16 18l2.1-.6L19 15z"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
 
 function TableIcon({ className = 'w-4 h-4 text-secondary' }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      aria-hidden="true"
+    >
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M3 10h18M9 4v16" />
     </svg>
@@ -62,7 +78,14 @@ function TableIcon({ className = 'w-4 h-4 text-secondary' }: IconProps) {
 
 function ArrowRightIcon({ className = iconBase }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      aria-hidden="true"
+    >
       <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -70,16 +93,35 @@ function ArrowRightIcon({ className = iconBase }: IconProps) {
 
 function LayersIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      aria-hidden="true"
+    >
       <path d="M12 3l9 5-9 5-9-5 9-5z" strokeLinejoin="round" />
-      <path d="M3 13l9 5 9-5M3 18l9 5 9-5" strokeLinejoin="round" strokeLinecap="round" opacity="0.6" />
+      <path
+        d="M3 13l9 5 9-5M3 18l9 5 9-5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        opacity="0.6"
+      />
     </svg>
   );
 }
 
 function PlayIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      aria-hidden="true"
+    >
       <circle cx="12" cy="12" r="9" />
       <path d="M10 8.5l6 3.5-6 3.5v-7z" strokeLinejoin="round" />
     </svg>
@@ -88,7 +130,14 @@ function PlayIcon({ className = 'w-5 h-5' }: IconProps) {
 
 function ShieldIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      aria-hidden="true"
+    >
       <path d="M12 3l7 3v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6l7-3z" strokeLinejoin="round" />
       <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
@@ -97,8 +146,19 @@ function ShieldIcon({ className = 'w-5 h-5' }: IconProps) {
 
 function CodeIcon({ className = 'w-5 h-5' }: IconProps) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
-      <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13 5l-2 14" strokeLinecap="round" strokeLinejoin="round" />
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      aria-hidden="true"
+    >
+      <path
+        d="M8 7l-5 5 5 5M16 7l5 5-5 5M13 5l-2 14"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
@@ -130,7 +190,8 @@ const TEMPLATES: TemplateItem[] = [
     title: 'SaaS Dashboard + Auth',
     subtitle: 'shadcn/ui + better-auth',
     subtitleAccent: 'primary',
-    description: 'Structured 12-col analytics layout paired with client-side session and role switcher mocks.',
+    description:
+      'Structured 12-col analytics layout paired with client-side session and role switcher mocks.',
     meta: '2 repos · Webflow Editorial',
     repos: ['shadcn/ui', 'better-auth'],
     presetId: 'webflow',
@@ -191,22 +252,26 @@ const PRINCIPLES: Array<{ icon: ReactNode; title: string; description: string }>
   {
     icon: <LayersIcon />,
     title: 'Compose, don’t rebuild',
-    description: 'Wire any combination of open-source repos onto one canvas and preview them as a single app.',
+    description:
+      'Wire any combination of open-source repos onto one canvas and preview them as a single app.',
   },
   {
     icon: <PlayIcon />,
     title: 'Runs in the browser',
-    description: 'WebContainers boot Vite + React + Tailwind client-side. No servers, no installs, no cold starts.',
+    description:
+      'WebContainers boot Vite + React + Tailwind client-side. No servers, no installs, no cold starts.',
   },
   {
     icon: <ShieldIcon />,
     title: 'Your keys stay local',
-    description: 'GitHub tokens and AI keys live in localStorage and never touch a RepoStitch backend.',
+    description:
+      'GitHub tokens and AI keys live in localStorage and never touch a RepoStitch backend.',
   },
   {
     icon: <CodeIcon />,
     title: 'Open source, open design',
-    description: 'MIT licensed, with an in-repo living style guide. Fork the tokens, not just the code.',
+    description:
+      'MIT licensed, with an in-repo living style guide. Fork the tokens, not just the code.',
   },
 ];
 
@@ -219,12 +284,14 @@ const STEPS = [
   {
     step: '02',
     title: 'Pick an aesthetic',
-    description: 'Choose from Framer Kinetic, Webflow Editorial, Obsidian DevTool, or Dark-Ops Telemetry.',
+    description:
+      'Choose from Framer Kinetic, Webflow Editorial, Obsidian DevTool, or Dark-Ops Telemetry.',
   },
   {
     step: '03',
     title: 'Preview & export',
-    description: 'Run the stitched frontend live in the browser, then share a link or export a standalone zip.',
+    description:
+      'Run the stitched frontend live in the browser, then share a link or export a standalone zip.',
   },
 ];
 
@@ -254,7 +321,7 @@ export function LandingPage() {
       openImportSheetModal: s.openImportSheetModal,
       hydrateGitHubSession: s.hydrateGitHubSession,
       restoreFromShareHashOrStorage: s.restoreFromShareHashOrStorage,
-    }))
+    })),
   );
 
   const [inputValue, setInputValue] = useState('');
@@ -277,7 +344,10 @@ export function LandingPage() {
       const parsed = parseGitHubRepoUrl(inputValue);
       const slug = parsed
         ? parsed.displaySlug
-        : inputValue.trim().replace(/^https?:\/\/(www\.)?github\.com\//i, '').replace(/\/+$/, '');
+        : inputValue
+            .trim()
+            .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+            .replace(/\/+$/, '');
       if (slug && !finalRepos.includes(slug)) {
         finalRepos = [...finalRepos, slug];
       }
@@ -354,7 +424,7 @@ export function LandingPage() {
               preferredModel: '',
               additionalNotes: '',
             }
-          : undefined
+          : undefined,
       );
       setLiveLandingPreviewHtml(
         buildLocalStitchHtml({
@@ -362,7 +432,7 @@ export function LandingPage() {
           repos: previewRepos,
           surface: previewSurface,
           presetId: selectedPreset,
-        })
+        }),
       );
     });
     return () => {
@@ -413,7 +483,10 @@ export function LandingPage() {
                 aria-hidden="true"
               />
               <div className="relative rounded-xl studio-glass border border-outline-strong p-4 md:p-5 flex flex-col gap-3.5 shadow-[0_24px_72px_rgba(0,0,0,0.6)]">
-                <div className="pointer-events-none absolute inset-x-8 top-0 h-px studio-top-highlight" aria-hidden="true" />
+                <div
+                  className="pointer-events-none absolute inset-x-8 top-0 h-px studio-top-highlight"
+                  aria-hidden="true"
+                />
                 {/* Row 1: prompt */}
                 <div className="flex flex-col gap-2 px-3 py-2.5 rounded-lg bg-background/70 border border-outline focus-within:border-primary/70 transition-colors">
                   <div className="flex items-center gap-2">
@@ -495,7 +568,11 @@ export function LandingPage() {
                     >
                       Import sheet
                     </Button>
-                    <Button variant="outline" size="md" onClick={() => handleLaunchWorkspace(false)}>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      onClick={() => handleLaunchWorkspace(false)}
+                    >
                       Open canvas
                     </Button>
                     <Button
@@ -513,7 +590,9 @@ export function LandingPage() {
 
                 {/* Row 3: aesthetic picker */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline/60">
-                  <span className="font-mono text-[11px] text-on-surface-muted">Visual aesthetic</span>
+                  <span className="font-mono text-[11px] text-on-surface-muted">
+                    Visual aesthetic
+                  </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {FEATURED_AESTHETICS.map((aes) => {
                       const preset = DESIGN_PRESETS[aes.id];
@@ -526,7 +605,10 @@ export function LandingPage() {
                           onClick={() => setSelectedPreset(aes.id)}
                           aria-pressed={selectedPreset === aes.id}
                         >
-                          <span className="inline-flex items-center gap-0.5 mr-1.5" aria-hidden="true">
+                          <span
+                            className="inline-flex items-center gap-0.5 mr-1.5"
+                            aria-hidden="true"
+                          >
                             <span
                               className="w-2 h-2 rounded-full border border-white/20"
                               style={{ backgroundColor: preset.swatchColors[1] }}
@@ -567,7 +649,11 @@ export function LandingPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
                     Vite HMR · Live
                   </span>
-                  <div className="flex items-center p-0.5 rounded bg-surface border border-outline" role="tablist" aria-label="Preview surface">
+                  <div
+                    className="flex items-center p-0.5 rounded bg-surface border border-outline"
+                    role="tablist"
+                    aria-label="Preview surface"
+                  >
                     {(
                       [
                         { key: 'landing', label: 'Landing' },
@@ -625,9 +711,13 @@ export function LandingPage() {
                               className={`w-2 h-2 rounded-full shrink-0 ${idx % 2 === 0 ? 'bg-primary' : 'bg-secondary'}`}
                               aria-hidden="true"
                             />
-                            <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
+                            <h3 className="font-mono text-mono-md text-on-surface truncate">
+                              {repo.slug}
+                            </h3>
                           </div>
-                          <span className="font-mono text-[10px] text-secondary shrink-0">{repo.framework}</span>
+                          <span className="font-mono text-[10px] text-secondary shrink-0">
+                            {repo.framework}
+                          </span>
                         </CardHeader>
                         <CardDescription lines={2} className="mt-1.5">
                           {repo.description}
@@ -660,7 +750,9 @@ export function LandingPage() {
                     <span className="text-on-surface-muted">
                       <span className="text-secondary">~/repostitch</span> $ npm run dev
                     </span>
-                    <span className="text-success">[vite] hmr ready · {previewRepos.length} modules stitched</span>
+                    <span className="text-success">
+                      [vite] hmr ready · {previewRepos.length} modules stitched
+                    </span>
                   </div>
                 </div>
               </div>
@@ -678,7 +770,12 @@ export function LandingPage() {
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md p-5 rounded-xl bg-surface/75 border border-outline">
               {PRINCIPLES.map((p) => (
-                <Card key={p.title} variant="minimal" padding="md" className="flex flex-col gap-3 framer-card-hover hover:border-outline-strong">
+                <Card
+                  key={p.title}
+                  variant="minimal"
+                  padding="md"
+                  className="flex flex-col gap-3 framer-card-hover hover:border-outline-strong"
+                >
                   <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-surface-elevated border border-outline-strong text-primary">
                     {p.icon}
                   </span>
@@ -758,13 +855,24 @@ export function LandingPage() {
                 Ship your next idea from other people’s code.
               </Headline>
               <Body className="relative text-body-lg max-w-xl">
-                MIT licensed and local-first. Paste a repo or describe a product — RepoStitch does the rest.
+                MIT licensed and local-first. Paste a repo or describe a product — RepoStitch does
+                the rest.
               </Body>
               <div className="relative flex flex-wrap items-center justify-center gap-2">
-                <Button variant="primary" size="lg" onClick={() => handleLaunchWorkspace(true)} endIcon={<ArrowRightIcon />}>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  onClick={() => handleLaunchWorkspace(true)}
+                  endIcon={<ArrowRightIcon />}
+                >
                   Launch canvas
                 </Button>
-                <Button variant="outline" size="lg" onClick={openGitHubModal} startIcon={<GitHubIcon className="w-4 h-4" />}>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  onClick={openGitHubModal}
+                  startIcon={<GitHubIcon className="w-4 h-4" />}
+                >
                   Connect GitHub
                 </Button>
               </div>

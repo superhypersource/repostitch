@@ -1,23 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { AppShell } from '../../components/layout/AppShell';
 import { useAuthStore } from '../../auth/authStore';
-import { useOrgStore, type Project } from '../../org/orgStore';
-import { useStitchStore } from '../../store/useStitchStore';
-import { checkBackendHealth } from '../../services/apiClient';
 import { getLimit, isUnlimited, PLANS } from '../../business/plans';
-import type { DesignPresetId } from '../../types/repostitch';
-import {
-  Badge,
-  Button,
-  Card,
-  Dialog,
-  Input,
-  Mono,
-  StatusDot,
-  Title,
-} from '../../design-system';
+import { AppShell } from '../../components/layout/AppShell';
+import { Badge, Button, Card, Dialog, Input, Mono, StatusDot, Title } from '../../design-system';
 import { relativeTime } from '../../lib/format';
+import { type Project, useOrgStore } from '../../org/orgStore';
+import { checkBackendHealth } from '../../services/apiClient';
+import { useStitchStore } from '../../store/useStitchStore';
+import type { DesignPresetId } from '../../types/repostitch';
 
 function statusTone(status: Project['status']): 'success' | 'warning' | 'neutral' {
   if (status === 'live') return 'success';
@@ -25,7 +16,17 @@ function statusTone(status: Project['status']): 'success' | 'warning' | 'neutral
   return 'neutral';
 }
 
-function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; value: string; hint: string; tone?: 'primary' | 'secondary' | 'success' | 'warning' }) {
+function StatCard({
+  label,
+  value,
+  hint,
+  tone = 'secondary',
+}: {
+  label: string;
+  value: string;
+  hint: string;
+  tone?: 'primary' | 'secondary' | 'success' | 'warning';
+}) {
   return (
     <Card variant="minimal" padding="md" className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
@@ -41,7 +42,16 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, aiCreditsUsed, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
+  const {
+    org,
+    projects,
+    members,
+    audit,
+    aiCreditsUsed,
+    addProject,
+    deleteProject,
+    hydrateProjectsFromServer,
+  } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -126,8 +136,18 @@ export function DashboardPage() {
           hint={`${isUnlimited(projectLimit) ? 'Unlimited' : projectLimit} allowed on ${plan.name}`}
           tone="primary"
         />
-        <StatCard label="Repos stitched" value={String(reposTotal)} hint="Across all projects" tone="secondary" />
-        <StatCard label="Team members" value={String(members.length)} hint={`${members.filter((m) => m.status === 'active').length} active`} tone="success" />
+        <StatCard
+          label="Repos stitched"
+          value={String(reposTotal)}
+          hint="Across all projects"
+          tone="secondary"
+        />
+        <StatCard
+          label="Team members"
+          value={String(members.length)}
+          hint={`${members.filter((m) => m.status === 'active').length} active`}
+          tone="success"
+        />
         <StatCard
           label="AI credits"
           value={isUnlimited(aiLimit) ? '∞' : `${aiUsed}/${aiLimit}`}
@@ -141,7 +161,10 @@ export function DashboardPage() {
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <Title className="text-title-md text-on-surface">Your projects</Title>
-            <Link to="/templates" className="font-label text-label-md text-secondary hover:underline">
+            <Link
+              to="/templates"
+              className="font-label text-label-md text-secondary hover:underline"
+            >
               Browse templates
             </Link>
           </div>
@@ -197,10 +220,19 @@ export function DashboardPage() {
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
                       className="w-8 h-8 rounded flex items-center justify-center shrink-0"
-                      style={{ background: `linear-gradient(135deg, hsl(${project.hue} 70% 55% / 0.35), hsl(${(project.hue + 50) % 360} 70% 55% / 0.2))` }}
+                      style={{
+                        background: `linear-gradient(135deg, hsl(${project.hue} 70% 55% / 0.35), hsl(${(project.hue + 50) % 360} 70% 55% / 0.2))`,
+                      }}
                       aria-hidden="true"
                     >
-                      <svg className="w-4 h-4 text-on-surface" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                      <svg
+                        className="w-4 h-4 text-on-surface"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        aria-hidden="true"
+                      >
                         <rect x="3" y="3" width="7" height="7" rx="1.5" />
                         <rect x="14" y="3" width="7" height="7" rx="1.5" />
                         <rect x="3" y="14" width="7" height="7" rx="1.5" />
@@ -208,15 +240,23 @@ export function DashboardPage() {
                       </svg>
                     </span>
                     <div className="min-w-0">
-                      <Title className="text-title-md text-on-surface truncate">{project.name}</Title>
+                      <Title className="text-title-md text-on-surface truncate">
+                        {project.name}
+                      </Title>
                       <Mono className="text-[11px] truncate block">{project.slug}</Mono>
                     </div>
                   </div>
-                  <Badge variant="soft" tone={statusTone(project.status)} className="shrink-0 capitalize">
+                  <Badge
+                    variant="soft"
+                    tone={statusTone(project.status)}
+                    className="shrink-0 capitalize"
+                  >
                     {project.status}
                   </Badge>
                 </div>
-                <p className="text-body-md text-on-surface-muted line-clamp-2">{project.description}</p>
+                <p className="text-body-md text-on-surface-muted line-clamp-2">
+                  {project.description}
+                </p>
                 {project.repoSlugs && project.repoSlugs.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {project.repoSlugs.slice(0, 3).map((slug) => (
@@ -240,7 +280,14 @@ export function DashboardPage() {
               className="rounded-md border border-dashed border-outline hover:border-primary/60 bg-surface/30 hover:bg-surface/60 transition-colors min-h-[180px] flex flex-col items-center justify-center gap-2 text-on-surface-muted hover:text-on-surface"
             >
               <span className="w-9 h-9 rounded-full border border-outline-strong flex items-center justify-center">
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg
+                  className="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
                   <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                 </svg>
               </span>
@@ -255,7 +302,13 @@ export function DashboardPage() {
             {audit.slice(0, 7).map((entry) => (
               <div key={entry.id} className="flex items-start gap-2.5 p-3">
                 <StatusDot
-                  tone={entry.severity === 'critical' ? 'error' : entry.severity === 'warning' ? 'warning' : 'secondary'}
+                  tone={
+                    entry.severity === 'critical'
+                      ? 'error'
+                      : entry.severity === 'warning'
+                        ? 'warning'
+                        : 'secondary'
+                  }
                   className="mt-1.5 shrink-0"
                 />
                 <div className="min-w-0">
@@ -263,12 +316,19 @@ export function DashboardPage() {
                     {entry.action}
                   </div>
                   <div className="text-body-md text-on-surface-muted truncate">{entry.target}</div>
-                  <Mono className="text-[10px]">{entry.actor} · {relativeTime(entry.at)}</Mono>
+                  <Mono className="text-[10px]">
+                    {entry.actor} · {relativeTime(entry.at)}
+                  </Mono>
                 </div>
               </div>
             ))}
           </Card>
-          <Button variant="outline" size="sm" fullWidth onClick={() => navigate('/settings?tab=audit')}>
+          <Button
+            variant="outline"
+            size="sm"
+            fullWidth
+            onClick={() => navigate('/settings?tab=audit')}
+          >
             View audit log
           </Button>
         </div>
@@ -281,7 +341,9 @@ export function DashboardPage() {
         description="Name your project. You can wire repositories on the canvas next."
         footer={
           <>
-            <Button variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setDialogOpen(false)}>
+              Cancel
+            </Button>
             <Button variant="primary" onClick={createProject} disabled={!name.trim()}>
               Create &amp; open canvas
             </Button>
@@ -289,7 +351,13 @@ export function DashboardPage() {
         }
       >
         <div className="flex flex-col gap-3">
-          <Input label="Project name" placeholder="AI Agent Studio" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <Input
+            label="Project name"
+            placeholder="AI Agent Studio"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+          />
           <Input
             label="What are you building?"
             placeholder="Describe the product so RepoStitch can suggest repos…"
@@ -329,7 +397,9 @@ export function DashboardPage() {
             </div>
           </div>
           <Mono className="text-[11px]">
-            {isUnlimited(projectLimit) ? 'Unlimited projects on your plan.' : `${projects.length}/${projectLimit} projects used.`}
+            {isUnlimited(projectLimit)
+              ? 'Unlimited projects on your plan.'
+              : `${projects.length}/${projectLimit} projects used.`}
           </Mono>
         </div>
       </Dialog>

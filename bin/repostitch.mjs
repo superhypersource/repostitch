@@ -196,7 +196,7 @@ export async function apiRequest(apiUrl, token, reqPath, options = {}) {
       fetchImpl: options.fetchImpl,
       sleep: options.sleep,
       random: options.random,
-    }
+    },
   );
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
@@ -345,9 +345,14 @@ async function main() {
         return;
       }
       if (sub === 'delete' && arg3) {
-        const res = await apiRequest(apiUrl, token, `/api/v1/projects/${encodeURIComponent(arg3)}`, {
-          method: 'DELETE',
-        });
+        const res = await apiRequest(
+          apiUrl,
+          token,
+          `/api/v1/projects/${encodeURIComponent(arg3)}`,
+          {
+            method: 'DELETE',
+          },
+        );
         if (asJson) console.log(JSON.stringify(res, null, 2));
         else console.log(`Deleted ${arg3}`);
         return;
@@ -376,14 +381,14 @@ async function main() {
             repos: created.data.repoSlugs,
             preset: created.data.presetId,
           },
-        }
+        },
       );
       const outDir = flags.out || flags.output || config.output_dir || './repostitch-out';
       const zipBuf = await apiRequest(
         apiUrl,
         token,
         `/api/v1/builds/${encodeURIComponent(build.id)}/export`,
-        { binary: true }
+        { binary: true },
       );
       await extractZipBuffer(zipBuf, outDir);
       if (asJson) {
@@ -401,7 +406,7 @@ async function main() {
           apiUrl,
           token,
           `/api/v1/projects/${encodeURIComponent(flags.project)}/stitch`,
-          { method: 'POST', body: {} }
+          { method: 'POST', body: {} },
         );
         buildId = build.id;
       }
@@ -414,7 +419,7 @@ async function main() {
         apiUrl,
         token,
         `/api/v1/builds/${encodeURIComponent(buildId)}/export`,
-        { binary: true }
+        { binary: true },
       );
       await extractZipBuffer(zipBuf, outDir);
       if (asJson) console.log(JSON.stringify({ buildId, outDir }));

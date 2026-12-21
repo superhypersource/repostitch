@@ -20,5 +20,5 @@ jobs:
   triage:
     uses: superhypersource/.github/.github/workflows/reusable-conflict-triage.yml@main
     with:
-      base-branch: 'main'
-      test-command: 'npm run check'
+      base-branch: "main"
+      test-command: "npm run check"

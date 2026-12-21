@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildReceiptFilename, buildReceiptPdfBytes, buildReceiptPdfString } from './receiptPdf';
 import type { Invoice } from '../org/orgStore';
+import { buildReceiptFilename, buildReceiptPdfBytes, buildReceiptPdfString } from './receiptPdf';
 
 describe('receiptPdf', () => {
   const sampleInvoice: Invoice = {
@@ -36,7 +36,7 @@ describe('receiptPdf', () => {
   it('escapes parentheses and backslashes in organization names', () => {
     const pdf = buildReceiptPdfString(
       { ...sampleInvoice, plan: 'pro', billingCycle: 'monthly', amount: '$19.00' },
-      { name: 'Acme (US\\West)', slug: 'acme-us' }
+      { name: 'Acme (US\\West)', slug: 'acme-us' },
     );
 
     expect(pdf).toContain('Organization: Acme \\(US\\\\West\\) \\(acme-us\\)');

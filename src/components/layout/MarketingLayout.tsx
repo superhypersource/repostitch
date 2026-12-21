@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { SiteHeader } from './SiteHeader';
-import { SiteFooter } from './SiteFooter';
-import { SkipLink } from './SkipLink';
 import { ConnectGitHubModal } from '../modals/ConnectGitHubModal';
 import { GeminiKeyModal } from '../modals/GeminiKeyModal';
+import { SiteFooter } from './SiteFooter';
+import { SiteHeader } from './SiteHeader';
+import { SkipLink } from './SkipLink';
 
 export interface MarketingLayoutProps {
   children: ReactNode;

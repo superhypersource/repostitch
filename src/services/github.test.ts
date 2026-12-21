@@ -63,7 +63,7 @@ describe('fetchGitHubRepo', () => {
             topics: ['nextjs'],
             license: { spdx_id: 'MIT' },
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
       if (url.includes('/branches?')) {
@@ -85,7 +85,7 @@ describe('fetchGitHubRepo', () => {
               { path: 'src/components/Hero.tsx', type: 'blob', size: 2048 },
             ],
           }),
-          { status: 200 }
+          { status: 200 },
         );
       }
       if (url.includes('/contents/')) {
@@ -93,7 +93,10 @@ describe('fetchGitHubRepo', () => {
         const filePath = pathMatch ? decodeURIComponent(pathMatch[1]) : '';
         requestedContents.push(filePath);
         if (filePath === 'package.json') {
-          return new Response(JSON.stringify({ dependencies: { next: '15.0.0', react: '18.3.1' } }), { status: 200 });
+          return new Response(
+            JSON.stringify({ dependencies: { next: '15.0.0', react: '18.3.1' } }),
+            { status: 200 },
+          );
         }
         if (filePath === 'README.txt') {
           return new Response('Primary readme text from README.txt', { status: 200 });
@@ -151,9 +154,9 @@ describe('fetchUserRepos', () => {
               html_url: 'https://github.com/acme/web-app',
             },
           ]),
-          { status: 200 }
+          { status: 200 },
         );
-      })
+      }),
     );
 
     const repos = await fetchUserRepos('ghp_test_token');
@@ -225,7 +228,7 @@ describe('pushProjectAsPullRequest', () => {
             number: 42,
             html_url: 'https://github.com/acme/app/pull/42',
           }),
-          { status: 201 }
+          { status: 201 },
         );
       }
       return new Response('', { status: 404 });
@@ -266,7 +269,7 @@ describe('pushProjectAsPullRequest', () => {
         branchName: 'main',
         title: 'Direct commit attempt',
         files: [{ path: 'README.md', content: '# hi' }],
-      })
+      }),
     ).rejects.toThrow(/cannot match base branch/i);
   });
 
@@ -294,7 +297,7 @@ describe('pushProjectAsPullRequest', () => {
           });
         }
         return new Response('', { status: 404 });
-      })
+      }),
     );
 
     await expect(
@@ -306,7 +309,7 @@ describe('pushProjectAsPullRequest', () => {
         branchName: 'repostitch/existing',
         title: 'feat: test',
         files: [{ path: 'README.md', content: 'hi' }],
-      })
+      }),
     ).rejects.toThrow(/already exists/i);
 
     // 2. Missing PAT scope (403)
@@ -314,10 +317,13 @@ describe('pushProjectAsPullRequest', () => {
       'fetch',
       vi.fn(
         async () =>
-          new Response(JSON.stringify({ message: 'Resource not accessible by personal access token' }), {
-            status: 403,
-          })
-      )
+          new Response(
+            JSON.stringify({ message: 'Resource not accessible by personal access token' }),
+            {
+              status: 403,
+            },
+          ),
+      ),
     );
 
     await expect(
@@ -329,7 +335,7 @@ describe('pushProjectAsPullRequest', () => {
         branchName: 'repostitch/new',
         title: 'feat: test',
         files: [{ path: 'README.md', content: 'hi' }],
-      })
+      }),
     ).rejects.toThrow(/lacks permission.*"repo" scope/i);
 
     // 3. Rate limit (403 with X-RateLimit-Remaining: 0)
@@ -340,8 +346,8 @@ describe('pushProjectAsPullRequest', () => {
           new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
             status: 403,
             headers: { 'X-RateLimit-Remaining': '0' },
-          })
-      )
+          }),
+      ),
     );
 
     await expect(
@@ -353,8 +359,7 @@ describe('pushProjectAsPullRequest', () => {
         branchName: 'repostitch/new',
         title: 'feat: test',
         files: [{ path: 'README.md', content: 'hi' }],
-      })
+      }),
     ).rejects.toThrow(/rate limit exceeded/i);
   });
 });
-

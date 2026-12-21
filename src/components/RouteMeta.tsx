@@ -10,19 +10,23 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
   },
   '/templates': {
     title: 'Templates — RepoStitch',
-    description: 'Start from a running product. Search and remix multi-repo templates stitched from open source.',
+    description:
+      'Start from a running product. Search and remix multi-repo templates stitched from open source.',
   },
   '/pricing': {
     title: 'Pricing — RepoStitch',
-    description: 'Free, Pro, Team and Enterprise. Transparent limits, annual savings, and an MIT-licensed core.',
+    description:
+      'Free, Pro, Team and Enterprise. Transparent limits, annual savings, and an MIT-licensed core.',
   },
   '/enterprise': {
     title: 'Enterprise — RepoStitch',
-    description: 'SSO, SCIM, audit logs, self-hosting and a 99.95% SLA. Open-core infrastructure your security team can approve.',
+    description:
+      'SSO, SCIM, audit logs, self-hosting and a 99.95% SLA. Open-core infrastructure your security team can approve.',
   },
   '/docs': {
     title: 'Documentation — RepoStitch',
-    description: 'Guides for stitching repos, self-hosting, the HTTP API, CLI and enterprise identity.',
+    description:
+      'Guides for stitching repos, self-hosting, the HTTP API, CLI and enterprise identity.',
   },
   '/changelog': {
     title: 'Changelog — RepoStitch',
@@ -114,7 +118,8 @@ interface PageMeta {
 
 const NOT_FOUND_META: PageMeta = {
   title: 'Page not found — RepoStitch',
-  description: 'This route did not resolve. Browse the documentation, templates or pricing instead.',
+  description:
+    'This route did not resolve. Browse the documentation, templates or pricing instead.',
 };
 
 function applyMeta(meta: PageMeta, pathname: string) {
@@ -154,22 +159,31 @@ export function RouteMeta() {
     if (pathname.startsWith('/docs/')) {
       const doc = getDoc(pathname.replace('/docs/', ''));
       if (doc) {
-        applyMeta({ title: `${doc.title} — RepoStitch Docs`, description: doc.description }, pathname);
+        applyMeta(
+          { title: `${doc.title} — RepoStitch Docs`, description: doc.description },
+          pathname,
+        );
         return;
       }
     }
 
     if (pathname.startsWith('/blog/')) {
       applyMeta(
-        { title: 'Blog — RepoStitch', description: 'Engineering, design and the business of open core.' },
-        pathname
+        {
+          title: 'Blog — RepoStitch',
+          description: 'Engineering, design and the business of open core.',
+        },
+        pathname,
       );
       const slug = pathname.replace('/blog/', '');
       void import('../business/content').then(({ getBlogPost }) => {
         if (cancelled) return;
         const post = getBlogPost(slug);
         if (post) {
-          applyMeta({ title: `${post.title} — RepoStitch Blog`, description: post.excerpt }, pathname);
+          applyMeta(
+            { title: `${post.title} — RepoStitch Blog`, description: post.excerpt },
+            pathname,
+          );
         }
       });
       return () => {

@@ -1,20 +1,53 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { CHANGELOG } from '../../business/content';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { CtaSection, PageHero, StatGrid } from '../../components/marketing/Marketing';
-import { Badge, Body, Card, Container, Mono, SectionHeader, StatusDot, Title } from '../../design-system';
 import { Icon } from '../../components/ui/Icon';
-import { CHANGELOG } from '../../business/content';
-import { checkBackendHealth, type BackendHealth } from '../../services/apiClient';
+import {
+  Badge,
+  Body,
+  Card,
+  Container,
+  Mono,
+  SectionHeader,
+  StatusDot,
+  Title,
+} from '../../design-system';
+import { type BackendHealth, checkBackendHealth } from '../../services/apiClient';
 
 /* -------------------------------- Security -------------------------------- */
 const CONTROLS = [
-  { icon: 'lock', title: 'Local secret storage', body: 'GitHub tokens and AI keys live in localStorage and are sent only to the relevant provider. No RepoStitch proxy.' },
-  { icon: 'shield', title: 'Cross-origin isolation', body: 'COOP/COEP headers are set by the dev server, nginx and every hosted config so SharedArrayBuffer stays scoped.' },
-  { icon: 'code', title: 'Supply chain', body: 'Dependabot, dependency review and CodeQL run on every PR. Releases are built in CI from a pinned lockfile.' },
-  { icon: 'list', title: 'Auditability', body: 'Team and Enterprise orgs get an immutable audit log covering membership, billing, keys and security changes.' },
-  { icon: 'server', title: 'Self-hosting', body: 'The same open-core build can run in your VPC or air-gapped environment. No telemetry is required.' },
-  { icon: 'users', title: 'Least privilege', body: 'Four roles and scoped API keys. Owner actions are separated from day-to-day project work.' },
+  {
+    icon: 'lock',
+    title: 'Local secret storage',
+    body: 'GitHub tokens and AI keys live in localStorage and are sent only to the relevant provider. No RepoStitch proxy.',
+  },
+  {
+    icon: 'shield',
+    title: 'Cross-origin isolation',
+    body: 'COOP/COEP headers are set by the dev server, nginx and every hosted config so SharedArrayBuffer stays scoped.',
+  },
+  {
+    icon: 'code',
+    title: 'Supply chain',
+    body: 'Dependabot, dependency review and CodeQL run on every PR. Releases are built in CI from a pinned lockfile.',
+  },
+  {
+    icon: 'list',
+    title: 'Auditability',
+    body: 'Team and Enterprise orgs get an immutable audit log covering membership, billing, keys and security changes.',
+  },
+  {
+    icon: 'server',
+    title: 'Self-hosting',
+    body: 'The same open-core build can run in your VPC or air-gapped environment. No telemetry is required.',
+  },
+  {
+    icon: 'users',
+    title: 'Least privilege',
+    body: 'Four roles and scoped API keys. Owner actions are separated from day-to-day project work.',
+  },
 ];
 
 export function SecurityPage() {
@@ -35,12 +68,14 @@ export function SecurityPage() {
       />
 
       <Container className="pb-12">
-        <StatGrid stats={[
-          { value: '0', label: 'server-side repo stores' },
-          { value: 'COOP', label: 'cross-origin isolation' },
-          { value: '90d', label: 'audit retention (Team)' },
-          { value: '99.95%', label: 'Enterprise SLA' },
-        ]} />
+        <StatGrid
+          stats={[
+            { value: '0', label: 'server-side repo stores' },
+            { value: 'COOP', label: 'cross-origin isolation' },
+            { value: '90d', label: 'audit retention (Team)' },
+            { value: '99.95%', label: 'Enterprise SLA' },
+          ]}
+        />
       </Container>
 
       <Container className="pb-16">
@@ -62,9 +97,10 @@ export function SecurityPage() {
         <SectionHeader eyebrow="Disclosure" title="Responsible disclosure policy." />
         <Card variant="minimal" padding="lg" className="flex flex-col gap-3">
           <Body>
-            Email <span className="text-on-surface font-mono text-[13px]">security@repostitch.dev</span> with a
-            description, reproduction steps, and impact. We acknowledge within 48 hours and aim to ship a fix
-            within 7 days for critical issues.
+            Email{' '}
+            <span className="text-on-surface font-mono text-[13px]">security@repostitch.dev</span>{' '}
+            with a description, reproduction steps, and impact. We acknowledge within 48 hours and
+            aim to ship a fix within 7 days for critical issues.
           </Body>
           <ul className="flex flex-col gap-1.5">
             {[
@@ -79,25 +115,57 @@ export function SecurityPage() {
             ))}
           </ul>
           <div className="flex flex-wrap gap-2">
-            <Badge variant="soft" tone="success"><StatusDot tone="success" className="mr-1" /> In scope</Badge>
-            <Badge variant="soft" tone="warning">Safe harbor</Badge>
-            <Badge variant="outline" tone="neutral">security.txt</Badge>
+            <Badge variant="soft" tone="success">
+              <StatusDot tone="success" className="mr-1" /> In scope
+            </Badge>
+            <Badge variant="soft" tone="warning">
+              Safe harbor
+            </Badge>
+            <Badge variant="outline" tone="neutral">
+              security.txt
+            </Badge>
           </div>
         </Card>
       </Container>
 
       <Container className="pb-16">
-        <SectionHeader eyebrow="Compliance" title="Posture, not marketing badges." description="We only claim what we can evidence in a review." />
+        <SectionHeader
+          eyebrow="Compliance"
+          title="Posture, not marketing badges."
+          description="We only claim what we can evidence in a review."
+        />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
           {[
-            { label: 'SOC 2 Type II', value: 'In progress', tone: 'warning' as const, note: 'Report available under NDA.' },
-            { label: 'GDPR', value: 'Compliant', tone: 'success' as const, note: 'DPA on request.' },
-            { label: 'CCPA', value: 'Compliant', tone: 'success' as const, note: 'No sale of personal data.' },
-            { label: 'ISO 27001', value: 'In progress', tone: 'warning' as const, note: 'Target: next audit cycle.' },
+            {
+              label: 'SOC 2 Type II',
+              value: 'In progress',
+              tone: 'warning' as const,
+              note: 'Report available under NDA.',
+            },
+            {
+              label: 'GDPR',
+              value: 'Compliant',
+              tone: 'success' as const,
+              note: 'DPA on request.',
+            },
+            {
+              label: 'CCPA',
+              value: 'Compliant',
+              tone: 'success' as const,
+              note: 'No sale of personal data.',
+            },
+            {
+              label: 'ISO 27001',
+              value: 'In progress',
+              tone: 'warning' as const,
+              note: 'Target: next audit cycle.',
+            },
           ].map((c) => (
             <Card key={c.label} variant="minimal" padding="lg" className="flex flex-col gap-2">
               <Mono className="text-[11px] uppercase tracking-wider">{c.label}</Mono>
-              <Badge variant="soft" tone={c.tone}>{c.value}</Badge>
+              <Badge variant="soft" tone={c.tone}>
+                {c.value}
+              </Badge>
               <Body className="text-body-md">{c.note}</Body>
             </Card>
           ))}
@@ -179,7 +247,11 @@ export function StatusPage() {
               </div>
               <div className="flex items-center gap-3 shrink-0">
                 <Mono className="text-[11px]">{s.uptime} 90d</Mono>
-                <Badge variant="soft" tone={s.status === 'operational' ? 'success' : 'warning'} className="capitalize">
+                <Badge
+                  variant="soft"
+                  tone={s.status === 'operational' ? 'success' : 'warning'}
+                  className="capitalize"
+                >
                   {s.status}
                 </Badge>
               </div>
@@ -191,9 +263,21 @@ export function StatusPage() {
           <SectionHeader eyebrow="Incidents" title="Recent history" />
           <div className="flex flex-col gap-2">
             {INCIDENTS.map((inc) => (
-              <Card key={inc.title} variant="minimal" padding="lg" className="flex flex-col gap-1.5">
+              <Card
+                key={inc.title}
+                variant="minimal"
+                padding="lg"
+                className="flex flex-col gap-1.5"
+              >
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="soft" tone={inc.status === 'Resolved' || inc.status === 'Completed' ? 'success' : 'warning'}>
+                  <Badge
+                    variant="soft"
+                    tone={
+                      inc.status === 'Resolved' || inc.status === 'Completed'
+                        ? 'success'
+                        : 'warning'
+                    }
+                  >
                     {inc.status}
                   </Badge>
                   <Mono className="text-[11px]">{inc.date}</Mono>
@@ -222,20 +306,48 @@ const ROADMAP = [
     lane: 'Now',
     tone: 'primary' as const,
     items: [
-      { title: 'Design system v1', body: 'Tokens, primitives and living style guide at /design.', done: true },
-      { title: 'Team, billing & audit', body: 'Seats, roles, plan gating and an immutable event log.', done: true },
-      { title: 'Self-hosted container', body: 'Docker Compose + nginx with COOP/COEP and SPA fallback.', done: true },
-      { title: 'Open governance', body: 'CONTRIBUTING, SECURITY, CODE_OF_CONDUCT and CI.', done: true },
+      {
+        title: 'Design system v1',
+        body: 'Tokens, primitives and living style guide at /design.',
+        done: true,
+      },
+      {
+        title: 'Team, billing & audit',
+        body: 'Seats, roles, plan gating and an immutable event log.',
+        done: true,
+      },
+      {
+        title: 'Self-hosted container',
+        body: 'Docker Compose + nginx with COOP/COEP and SPA fallback.',
+        done: true,
+      },
+      {
+        title: 'Open governance',
+        body: 'CONTRIBUTING, SECURITY, CODE_OF_CONDUCT and CI.',
+        done: true,
+      },
     ],
   },
   {
     lane: 'Next',
     tone: 'secondary' as const,
     items: [
-      { title: 'Realtime collaboration', body: 'Presence, cursors and shared canvas editing.', done: false },
+      {
+        title: 'Realtime collaboration',
+        body: 'Presence, cursors and shared canvas editing.',
+        done: false,
+      },
       { title: 'CLI 1.0', body: 'Stitch and export deterministically in CI.', done: false },
-      { title: 'Kubernetes manifests', body: 'Helm chart and hardened production defaults.', done: false },
-      { title: 'Template marketplace', body: 'Community templates with review and versioning.', done: false },
+      {
+        title: 'Kubernetes manifests',
+        body: 'Helm chart and hardened production defaults.',
+        done: false,
+      },
+      {
+        title: 'Template marketplace',
+        body: 'Community templates with review and versioning.',
+        done: false,
+      },
     ],
   },
   {
@@ -243,8 +355,16 @@ const ROADMAP = [
     tone: 'neutral' as const,
     items: [
       { title: 'Visual diff & merge', body: 'Compare stitches across branches.', done: false },
-      { title: 'On-prem AI gateway', body: 'Pluggable local models for air-gapped orgs.', done: false },
-      { title: 'SOC 2 Type II report', body: 'Complete the audit and publish availability.', done: false },
+      {
+        title: 'On-prem AI gateway',
+        body: 'Pluggable local models for air-gapped orgs.',
+        done: false,
+      },
+      {
+        title: 'SOC 2 Type II report',
+        body: 'Complete the audit and publish availability.',
+        done: false,
+      },
       { title: 'Mobile stitcher', body: 'Preview and approve stitches on the go.', done: false },
     ],
   },
@@ -258,7 +378,10 @@ export function RoadmapPage() {
         title="Built in the open, prioritized in public."
         description="This is the same roadmap engineers use. Dates are intentionally absent — outcomes are not."
         actions={
-          <Link to="/contributing" className="font-label text-label-md text-secondary hover:underline">
+          <Link
+            to="/contributing"
+            className="font-label text-label-md text-secondary hover:underline"
+          >
             How to contribute →
           </Link>
         }
@@ -269,17 +392,28 @@ export function RoadmapPage() {
           {ROADMAP.map((lane) => (
             <div key={lane.lane} className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <Badge variant="soft" tone={lane.tone}>{lane.lane}</Badge>
+                <Badge variant="soft" tone={lane.tone}>
+                  {lane.lane}
+                </Badge>
                 <Mono className="text-[11px]">{lane.items.length} items</Mono>
               </div>
               {lane.items.map((item) => (
-                <Card key={item.title} variant="minimal" padding="lg" className="flex flex-col gap-1.5">
+                <Card
+                  key={item.title}
+                  variant="minimal"
+                  padding="lg"
+                  className="flex flex-col gap-1.5"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <Title className="text-title-md text-on-surface">{item.title}</Title>
                     {item.done ? (
-                      <Badge variant="soft" tone="success">Shipped</Badge>
+                      <Badge variant="soft" tone="success">
+                        Shipped
+                      </Badge>
                     ) : (
-                      <Badge variant="outline" tone="neutral">Planned</Badge>
+                      <Badge variant="outline" tone="neutral">
+                        Planned
+                      </Badge>
                     )}
                   </div>
                   <Body className="text-body-md">{item.body}</Body>
@@ -295,7 +429,10 @@ export function RoadmapPage() {
               <Title className="text-title-md text-on-surface">Recently shipped</Title>
               <Mono className="text-[11px]">See the changelog for evidence.</Mono>
             </div>
-            <Link to="/changelog" className="font-label text-label-md text-secondary hover:underline">
+            <Link
+              to="/changelog"
+              className="font-label text-label-md text-secondary hover:underline"
+            >
               View changelog →
             </Link>
           </div>

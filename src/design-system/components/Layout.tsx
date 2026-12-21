@@ -4,7 +4,7 @@
  * Open Design Principle: Fixed max-width grid, responsive by default.
  */
 
-import { forwardRef, type ElementType, type HTMLAttributes, type ReactNode } from 'react';
+import { type ElementType, forwardRef, type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from '../../lib/cn';
 
 /**
@@ -36,7 +36,7 @@ export const Container = forwardRef<HTMLDivElement, ContainerProps>(
     >
       {children}
     </div>
-  )
+  ),
 );
 
 Container.displayName = 'Container';
@@ -56,7 +56,7 @@ export const Section = forwardRef<HTMLElement, SectionProps>(
     <section ref={ref} className={cn('py-gutter-xl lg:py-section', className)} {...props}>
       {children}
     </section>
-  )
+  ),
 );
 
 Section.displayName = 'Section';
@@ -72,7 +72,13 @@ export interface SectionHeaderProps {
   className?: string;
 }
 
-export function SectionHeader({ eyebrow, title, description, action, className = '' }: SectionHeaderProps) {
+export function SectionHeader({
+  eyebrow,
+  title,
+  description,
+  action,
+  className = '',
+}: SectionHeaderProps) {
   return (
     <div className={cn('flex flex-col gap-3 mb-gutter-lg', className)}>
       <div className="flex items-end justify-between gap-gutter-md flex-wrap">
@@ -107,7 +113,10 @@ export interface TypographyProps extends HTMLAttributes<HTMLElement> {
 export function Display({ children, className = '', as: Tag = 'h1', ...props }: TypographyProps) {
   return (
     <Tag
-      className={cn('font-display text-display-lg-mobile md:text-display-lg text-on-background text-balance', className)}
+      className={cn(
+        'font-display text-display-lg-mobile md:text-display-lg text-on-background text-balance',
+        className,
+      )}
       {...props}
     >
       {children}
@@ -118,7 +127,10 @@ export function Display({ children, className = '', as: Tag = 'h1', ...props }: 
 export function Headline({ children, className = '', as: Tag = 'h2', ...props }: TypographyProps) {
   return (
     <Tag
-      className={cn('font-headline text-headline-lg-mobile md:text-headline-lg text-on-background', className)}
+      className={cn(
+        'font-headline text-headline-lg-mobile md:text-headline-lg text-on-background',
+        className,
+      )}
       {...props}
     >
       {children}
@@ -128,10 +140,7 @@ export function Headline({ children, className = '', as: Tag = 'h2', ...props }:
 
 export function Title({ children, className = '', as: Tag = 'h3', ...props }: TypographyProps) {
   return (
-    <Tag
-      className={cn('font-headline text-title-md text-on-surface', className)}
-      {...props}
-    >
+    <Tag className={cn('font-headline text-title-md text-on-surface', className)} {...props}>
       {children}
     </Tag>
   );

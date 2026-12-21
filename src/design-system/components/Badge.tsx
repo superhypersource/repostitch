@@ -25,12 +25,32 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 }
 
 const toneStyles: Record<BadgeTone, { soft: string; dot: string; text: string }> = {
-  primary: { soft: 'bg-primary-soft text-on-primary-soft border-primary/40', dot: 'bg-primary', text: 'text-primary' },
-  secondary: { soft: 'bg-secondary-soft text-on-secondary-soft border-secondary/40', dot: 'bg-secondary', text: 'text-secondary' },
-  success: { soft: 'bg-success/10 text-success border-success/40', dot: 'bg-success', text: 'text-success' },
-  warning: { soft: 'bg-warning/10 text-warning border-warning/40', dot: 'bg-warning', text: 'text-warning' },
+  primary: {
+    soft: 'bg-primary-soft text-on-primary-soft border-primary/40',
+    dot: 'bg-primary',
+    text: 'text-primary',
+  },
+  secondary: {
+    soft: 'bg-secondary-soft text-on-secondary-soft border-secondary/40',
+    dot: 'bg-secondary',
+    text: 'text-secondary',
+  },
+  success: {
+    soft: 'bg-success/10 text-success border-success/40',
+    dot: 'bg-success',
+    text: 'text-success',
+  },
+  warning: {
+    soft: 'bg-warning/10 text-warning border-warning/40',
+    dot: 'bg-warning',
+    text: 'text-warning',
+  },
   error: { soft: 'bg-error/10 text-error border-error/40', dot: 'bg-error', text: 'text-error' },
-  neutral: { soft: 'bg-surface text-on-surface border-outline', dot: 'bg-on-surface-muted', text: 'text-on-surface-muted' },
+  neutral: {
+    soft: 'bg-surface text-on-surface border-outline',
+    dot: 'bg-on-surface-muted',
+    text: 'text-on-surface-muted',
+  },
 };
 
 export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
@@ -44,7 +64,7 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
       className = '',
       ...props
     },
-    ref
+    ref,
   ) => {
     const tones = toneStyles[tone];
 
@@ -59,7 +79,7 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
             tones.dot,
             tone === 'secondary' && 'shadow-[0_0_8px_rgba(6,182,212,0.8)]',
             pulse && 'animate-pulse',
-            className
+            className,
           )}
           {...props}
         >
@@ -76,15 +96,19 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
           variant === 'soft' && tones.soft,
           variant === 'numeric' && 'bg-surface border-outline text-on-surface',
           variant === 'outline' && cn('bg-transparent border-outline-strong', tones.text),
-          className
+          className,
         )}
         {...props}
       >
-        {icon && <span className="shrink-0" aria-hidden="true">{icon}</span>}
+        {icon && (
+          <span className="shrink-0" aria-hidden="true">
+            {icon}
+          </span>
+        )}
         {children}
       </span>
     );
-  }
+  },
 );
 
 Badge.displayName = 'Badge';
@@ -99,7 +123,12 @@ export interface StatusDotProps {
   className?: string;
 }
 
-export function StatusDot({ tone = 'secondary', pulse = false, label, className = '' }: StatusDotProps) {
+export function StatusDot({
+  tone = 'secondary',
+  pulse = false,
+  label,
+  className = '',
+}: StatusDotProps) {
   return (
     <span
       role="status"
@@ -109,7 +138,7 @@ export function StatusDot({ tone = 'secondary', pulse = false, label, className 
         toneStyles[tone].dot,
         tone === 'secondary' && 'shadow-[0_0_8px_rgba(6,182,212,0.8)]',
         pulse && 'animate-pulse',
-        className
+        className,
       )}
     />
   );

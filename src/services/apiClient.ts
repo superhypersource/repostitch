@@ -71,7 +71,7 @@ export async function loginWithBackend(input: { email: string; password: string 
     {
       method: 'POST',
       body: JSON.stringify(input),
-    }
+    },
   );
   if (res?.token) setApiSessionToken(res.token);
   return res;
@@ -88,7 +88,7 @@ export async function signupWithBackend(input: {
     {
       method: 'POST',
       body: JSON.stringify(input),
-    }
+    },
   );
   if (res?.token) setApiSessionToken(res.token);
   return res;

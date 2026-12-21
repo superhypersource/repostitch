@@ -16,15 +16,15 @@ import {
   validateWebhookTarget,
 } from './app.mjs';
 import {
-  RepoStitchDb,
   hashPasswordScrypt,
+  RepoStitchDb,
   signWebhookPayload,
   verifyPasswordScrypt,
 } from './db.mjs';
 
 async function withHttpServer(
   listener: http.RequestListener,
-  fn: (baseUrl: string) => Promise<void>
+  fn: (baseUrl: string) => Promise<void>,
 ) {
   const server = http.createServer(listener);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -33,7 +33,7 @@ async function withHttpServer(
     await fn(`http://127.0.0.1:${port}`);
   } finally {
     await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve()))
+      server.close((err) => (err ? reject(err) : resolve())),
     );
   }
 }
@@ -62,7 +62,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           message: 'Interested in self-hosted enterprise.',
         }),
       },
-      db
+      db,
     );
     expect(contact.status).toBe(201);
     expect(JSON.parse(contact.body as string).reference).toMatch(/^RS-/);
@@ -85,7 +85,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           plan: 'pro',
         }),
       },
-      db
+      db,
     );
     expect(uninvited.status).toBe(403);
     expect(JSON.parse(uninvited.body as string).error.code).toBe('invite_required');
@@ -98,7 +98,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     expect(ownerLogin.status).toBe(200);
     const ownerToken = JSON.parse(ownerLogin.body as string).token;
@@ -110,7 +110,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: { Authorization: `Bearer ${ownerToken}` },
         body: JSON.stringify({ name: 'Grace Hopper', email: 'grace@navy.mil', role: 'member' }),
       },
-      db
+      db,
     );
     expect(invite.status).toBe(201);
 
@@ -126,7 +126,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           plan: 'pro',
         }),
       },
-      db
+      db,
     );
     expect(signup.status).toBe(201);
     const { token, user } = JSON.parse(signup.body as string);
@@ -139,7 +139,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/me',
         headers: { Authorization: `Bearer ${token}` },
       },
-      db
+      db,
     );
     expect(me.status).toBe(200);
     expect(JSON.parse(me.body as string).user.email).toBe('grace@navy.mil');
@@ -151,7 +151,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'grace@navy.mil', password: 'wrong' }),
       },
-      db
+      db,
     );
     expect(badLogin.status).toBe(401);
   });
@@ -164,7 +164,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const { token } = JSON.parse(login.body as string);
     const authHeaders = { Authorization: `Bearer ${token}` };
@@ -181,7 +181,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           dryRun: true,
         }),
       },
-      db
+      db,
     );
     expect(whRes.status).toBe(201);
     const webhookSecret = JSON.parse(whRes.body as string).data.secret;
@@ -198,7 +198,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           preset: 'obsidian',
         }),
       },
-      db
+      db,
     );
     expect(created.status).toBe(201);
     const projectId = JSON.parse(created.body as string).data.id;
@@ -210,7 +210,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: authHeaders,
         body: JSON.stringify({}),
       },
-      db
+      db,
     );
     expect(stitch.status).toBe(201);
     const build = JSON.parse(stitch.body as string);
@@ -225,7 +225,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: `/api/v1/builds/${build.id}/export`,
         headers: authHeaders,
       },
-      db
+      db,
     );
     expect(exported.status).toBe(200);
     const zip = await JSZip.loadAsync(exported.body as Buffer);
@@ -240,7 +240,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: authHeaders,
         body: JSON.stringify({ name: 'ReadOnly', scopes: ['projects:read'] }),
       },
-      db
+      db,
     );
     expect(keyRes.status).toBe(201);
     const apiKeyToken = JSON.parse(keyRes.body as string).token;
@@ -251,7 +251,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/audit',
         headers: { Authorization: `Bearer ${apiKeyToken}` },
       },
-      db
+      db,
     );
     expect(deniedAudit.status).toBe(403);
     expect(JSON.parse(deniedAudit.body as string).error.code).toBe('insufficient_scope');
@@ -272,7 +272,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      prodDb
+      prodDb,
     );
     expect(demoLogin.status).toBe(401);
 
@@ -282,7 +282,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/projects',
         headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
       },
-      prodDb
+      prodDb,
     );
     expect(demoKeyProjects.status).toBe(401);
 
@@ -291,7 +291,9 @@ describe('RepoStitch full-stack HTTP API', () => {
       inMemory: true,
       env: { NODE_ENV: 'production', REPOSTITCH_DEMO_MODE: 'true' },
     });
-    expect(demoOverrideDb.data.users.some((u: { email: string }) => u.email === 'demo@repostitch.dev')).toBe(true);
+    expect(
+      demoOverrideDb.data.users.some((u: { email: string }) => u.email === 'demo@repostitch.dev'),
+    ).toBe(true);
     expect(demoOverrideDb.data.apiKeys).toHaveLength(1);
   });
 
@@ -315,7 +317,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'owner@acme.dev', password: 'super-secret-password' }),
       },
-      envBootDb
+      envBootDb,
     );
     expect(envOwnerLogin.status).toBe(200);
 
@@ -330,7 +332,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           password: 'password123',
         }),
       },
-      envBootDb
+      envBootDb,
     );
     expect(blockedAfterEnv.status).toBe(403);
 
@@ -350,7 +352,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           plan: 'pro',
         }),
       },
-      emptyProdDb
+      emptyProdDb,
     );
     expect(firstSignup.status).toBe(201);
     expect(emptyProdDb.data.members[0].role).toBe('owner');
@@ -363,7 +365,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/audit',
         headers: { Authorization: `Bearer ${ownerToken}` },
       },
-      emptyProdDb
+      emptyProdDb,
     );
     expect(ownerAudit.status).toBe(200);
 
@@ -378,7 +380,7 @@ describe('RepoStitch full-stack HTTP API', () => {
           password: 'password123',
         }),
       },
-      emptyProdDb
+      emptyProdDb,
     );
     expect(secondSignup.status).toBe(403);
   });
@@ -392,7 +394,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const ownerHeaders = { Authorization: `Bearer ${JSON.parse(ownerLogin.body as string).token}` };
 
@@ -404,7 +406,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: ownerHeaders,
         body: JSON.stringify({ name: 'Vic Viewer', email: 'viewer@acme.dev', role: 'viewer' }),
       },
-      db
+      db,
     );
     expect(inviteViewer.status).toBe(201);
     const viewerMemberId = JSON.parse(inviteViewer.body as string).data.id;
@@ -416,7 +418,7 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: ownerHeaders,
         body: JSON.stringify({ name: 'Dev Member', email: 'dev@acme.dev', role: 'member' }),
       },
-      db
+      db,
     );
     expect(inviteMember.status).toBe(201);
 
@@ -431,10 +433,12 @@ describe('RepoStitch full-stack HTTP API', () => {
           password: 'viewer-password-1',
         }),
       },
-      db
+      db,
     );
     expect(viewerSignup.status).toBe(201);
-    const viewerHeaders = { Authorization: `Bearer ${JSON.parse(viewerSignup.body as string).token}` };
+    const viewerHeaders = {
+      Authorization: `Bearer ${JSON.parse(viewerSignup.body as string).token}`,
+    };
 
     const memberSignup = await dispatchApiRequest(
       {
@@ -446,70 +450,128 @@ describe('RepoStitch full-stack HTTP API', () => {
           password: 'member-password-1',
         }),
       },
-      db
+      db,
     );
     expect(memberSignup.status).toBe(201);
-    const memberHeaders = { Authorization: `Bearer ${JSON.parse(memberSignup.body as string).token}` };
+    const memberHeaders = {
+      Authorization: `Bearer ${JSON.parse(memberSignup.body as string).token}`,
+    };
 
     // Viewer can read projects but cannot write projects or access admin endpoints
-    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: viewerHeaders }, db)).status).toBe(200);
     expect(
       (
         await dispatchApiRequest(
-          { method: 'POST', url: '/api/v1/projects', headers: viewerHeaders, body: JSON.stringify({ name: 'Blocked' }) },
-          db
+          { method: 'GET', url: '/api/v1/projects', headers: viewerHeaders },
+          db,
         )
-      ).status
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await dispatchApiRequest(
+          {
+            method: 'POST',
+            url: '/api/v1/projects',
+            headers: viewerHeaders,
+            body: JSON.stringify({ name: 'Blocked' }),
+          },
+          db,
+        )
+      ).status,
     ).toBe(403);
-    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/audit', headers: viewerHeaders }, db)).status).toBe(403);
     expect(
       (
         await dispatchApiRequest(
-          { method: 'POST', url: '/api/v1/api-keys', headers: viewerHeaders, body: JSON.stringify({ name: 'Nope' }) },
-          db
+          { method: 'GET', url: '/api/v1/audit', headers: viewerHeaders },
+          db,
         )
-      ).status
+      ).status,
     ).toBe(403);
     expect(
       (
         await dispatchApiRequest(
-          { method: 'PATCH', url: '/api/v1/org', headers: viewerHeaders, body: JSON.stringify({ name: 'Hacked' }) },
-          db
+          {
+            method: 'POST',
+            url: '/api/v1/api-keys',
+            headers: viewerHeaders,
+            body: JSON.stringify({ name: 'Nope' }),
+          },
+          db,
         )
-      ).status
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await dispatchApiRequest(
+          {
+            method: 'PATCH',
+            url: '/api/v1/org',
+            headers: viewerHeaders,
+            body: JSON.stringify({ name: 'Hacked' }),
+          },
+          db,
+        )
+      ).status,
     ).toBe(403);
 
     // Member can create projects and run stitches, but gets 403 on admin endpoints
     const memberProject = await dispatchApiRequest(
-      { method: 'POST', url: '/api/v1/projects', headers: memberHeaders, body: JSON.stringify({ name: 'Member App' }) },
-      db
+      {
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: memberHeaders,
+        body: JSON.stringify({ name: 'Member App' }),
+      },
+      db,
     );
     expect(memberProject.status).toBe(201);
     const memberProjectId = JSON.parse(memberProject.body as string).data.id;
     expect(
       (
         await dispatchApiRequest(
-          { method: 'POST', url: `/api/v1/projects/${memberProjectId}/stitch`, headers: memberHeaders, body: JSON.stringify({}) },
-          db
+          {
+            method: 'POST',
+            url: `/api/v1/projects/${memberProjectId}/stitch`,
+            headers: memberHeaders,
+            body: JSON.stringify({}),
+          },
+          db,
         )
-      ).status
+      ).status,
     ).toBe(201);
-    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/audit', headers: memberHeaders }, db)).status).toBe(403);
     expect(
       (
         await dispatchApiRequest(
-          { method: 'POST', url: '/api/v1/api-keys', headers: memberHeaders, body: JSON.stringify({ name: 'Nope' }) },
-          db
+          { method: 'GET', url: '/api/v1/audit', headers: memberHeaders },
+          db,
         )
-      ).status
+      ).status,
     ).toBe(403);
     expect(
       (
         await dispatchApiRequest(
-          { method: 'PATCH', url: '/api/v1/org', headers: memberHeaders, body: JSON.stringify({ name: 'Hacked' }) },
-          db
+          {
+            method: 'POST',
+            url: '/api/v1/api-keys',
+            headers: memberHeaders,
+            body: JSON.stringify({ name: 'Nope' }),
+          },
+          db,
         )
-      ).status
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await dispatchApiRequest(
+          {
+            method: 'PATCH',
+            url: '/api/v1/org',
+            headers: memberHeaders,
+            body: JSON.stringify({ name: 'Hacked' }),
+          },
+          db,
+        )
+      ).status,
     ).toBe(403);
 
     // Suspending the viewer immediately invalidates their session and blocks login
@@ -520,10 +582,17 @@ describe('RepoStitch full-stack HTTP API', () => {
         headers: ownerHeaders,
         body: JSON.stringify({ status: 'suspended' }),
       },
-      db
+      db,
     );
     expect(suspend.status).toBe(200);
-    expect((await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers: viewerHeaders }, db)).status).toBe(401);
+    expect(
+      (
+        await dispatchApiRequest(
+          { method: 'GET', url: '/api/v1/projects', headers: viewerHeaders },
+          db,
+        )
+      ).status,
+    ).toBe(401);
     expect(
       (
         await dispatchApiRequest(
@@ -532,9 +601,9 @@ describe('RepoStitch full-stack HTTP API', () => {
             url: '/api/v1/auth/login',
             body: JSON.stringify({ email: 'viewer@acme.dev', password: 'viewer-password-1' }),
           },
-          db
+          db,
         )
-      ).status
+      ).status,
     ).toBe(403);
   });
 
@@ -567,7 +636,7 @@ describe('RepoStitch full-stack HTTP API', () => {
       });
       expect(allowedRes.status).toBe(200);
       expect(allowedRes.headers.get('access-control-allow-origin')).toBe(
-        'https://studio.repostitch.dev'
+        'https://studio.repostitch.dev',
       );
       expect(allowedRes.headers.get('vary')).toContain('Origin');
     });
@@ -607,7 +676,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     expect(demoLogin.status).toBe(200);
     const { token: ownerToken } = JSON.parse(demoLogin.body as string);
@@ -624,7 +693,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
           role: 'member',
         }),
       },
-      db
+      db,
     );
     expect(invite.status).toBe(201);
 
@@ -639,7 +708,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
           password: 'guidance-computer',
         }),
       },
-      db
+      db,
     );
     expect(signup.status).toBe(201);
 
@@ -652,7 +721,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
           password: 'guidance-computer',
         }),
       },
-      db
+      db,
     );
     expect(login.status).toBe(200);
     expect(scryptSyncSpy).not.toHaveBeenCalled();
@@ -670,7 +739,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const { token } = JSON.parse(login.body as string);
     const authHeaders = { Authorization: `Bearer ${token}` };
@@ -686,7 +755,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
           dryRun: true,
         }),
       },
-      db
+      db,
     );
     await db.flush();
 
@@ -701,7 +770,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         headers: { Authorization: 'Bearer rsk_live_demo_ci_token' },
         body: JSON.stringify({}),
       },
-      db
+      db,
     );
     expect(stitch.status).toBe(201);
 
@@ -741,7 +810,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
           url: '/api/v1/projects',
           headers: apiKeyHeaders,
         },
-        db
+        db,
       );
       expect(res.status).toBe(200);
       expect(db.data.apiKeys[0].lastUsedAt).toBeTruthy();
@@ -764,7 +833,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
           url: '/api/v1/projects',
           headers: apiKeyHeaders,
         },
-        db
+        db,
       );
       expect(res.status).toBe(200);
     }
@@ -855,7 +924,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const { token } = JSON.parse(login.body as string);
     const authHeaders = { Authorization: `Bearer ${token}` };
@@ -867,7 +936,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         headers: authHeaders,
         body: JSON.stringify({ name: 'Scrypt Key', scopes: ['projects:read'] }),
       },
-      db
+      db,
     );
     expect(keyRes.status).toBe(201);
     const { data: createdKey, token: rawApiKey } = JSON.parse(keyRes.body as string);
@@ -881,7 +950,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         url: '/api/v1/projects',
         headers: { Authorization: `Bearer ${rawApiKey}` },
       },
-      db
+      db,
     );
     expect(first.status).toBe(200);
 
@@ -891,7 +960,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         url: '/api/v1/projects',
         headers: { Authorization: `Bearer ${rawApiKey}` },
       },
-      db
+      db,
     );
     expect(second.status).toBe(200);
 
@@ -902,7 +971,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         url: `/api/v1/api-keys/${createdKey.id}`,
         headers: authHeaders,
       },
-      db
+      db,
     );
     expect(revoke.status).toBe(200);
 
@@ -912,7 +981,7 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
         url: '/api/v1/projects',
         headers: { Authorization: `Bearer ${rawApiKey}` },
       },
-      db
+      db,
     );
     expect(afterRevoke.status).toBe(401);
     expect(scryptSyncSpy).not.toHaveBeenCalled();
@@ -932,7 +1001,7 @@ function sendRawHttpRequest(
     path: string;
     headers?: Record<string, string | number>;
     body?: string | Buffer;
-  }
+  },
 ): Promise<HttpResponse> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -953,11 +1022,14 @@ function sendRawHttpRequest(
             body: Buffer.concat(chunks).toString('utf8'),
           });
         });
-      }
+      },
     );
     req.on('error', (err) => {
       // Ignore write EPIPE/ECONNRESET if the server already responded with 413 and closed the socket.
-      if ((err as NodeJS.ErrnoException).code === 'EPIPE' || (err as NodeJS.ErrnoException).code === 'ECONNRESET') {
+      if (
+        (err as NodeJS.ErrnoException).code === 'EPIPE' ||
+        (err as NodeJS.ErrnoException).code === 'ECONNRESET'
+      ) {
         return;
       }
       reject(err);
@@ -1141,7 +1213,9 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
         },
         (res) => {
           const chunks: Buffer[] = [];
-          res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          res.on('data', (chunk) =>
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)),
+          );
           res.on('end', () => {
             resolve({
               status: res.statusCode || 0,
@@ -1149,10 +1223,13 @@ describe('createRequestListener HTTP error boundaries and body limits', () => {
               body: Buffer.concat(chunks).toString('utf8'),
             });
           });
-        }
+        },
       );
       req.on('error', (err) => {
-        if ((err as NodeJS.ErrnoException).code === 'EPIPE' || (err as NodeJS.ErrnoException).code === 'ECONNRESET') {
+        if (
+          (err as NodeJS.ErrnoException).code === 'EPIPE' ||
+          (err as NodeJS.ErrnoException).code === 'ECONNRESET'
+        ) {
           return;
         }
         reject(err);
@@ -1240,7 +1317,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const { token } = JSON.parse(login.body as string);
     return { Authorization: `Bearer ${token}` };
@@ -1283,7 +1360,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
           headers: authHeaders,
           body: JSON.stringify({ url: targetUrl, events: ['build.ready'] }),
         },
-        db
+        db,
       );
       expect(res.status, `expected 422 for ${targetUrl}`).toBe(422);
       expect(JSON.parse(res.body as string).error.code).toBe('validation_error');
@@ -1368,7 +1445,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       {
         lookup: async () => [{ address: '127.0.0.1', family: 4 }],
         fetchImpl: fetchSpy,
-      }
+      },
     );
 
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -1379,8 +1456,8 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
         (entry: { action: string; severity: string; target: string }) =>
           entry.action === 'webhook.delivery_blocked' &&
           entry.severity === 'warning' &&
-          entry.target === 'https://rebind.example.test/hook'
-      )
+          entry.target === 'https://rebind.example.test/hook',
+      ),
     ).toBe(true);
   });
 
@@ -1444,7 +1521,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
             const pathName = new URL(url).pathname;
             return fetch(`${baseUrl}${pathName}`, init);
           },
-        }
+        },
       );
 
       expect(redirectResults[0].status).toBe('failed');
@@ -1452,8 +1529,8 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(
         dbRedirect.data.audit.some(
           (e: { action: string; severity: string }) =>
-            e.action === 'webhook.delivery_failed' && e.severity === 'warning'
-        )
+            e.action === 'webhook.delivery_failed' && e.severity === 'warning',
+        ),
       ).toBe(true);
 
       // 2. Slow endpoint must be aborted by AbortSignal.timeout
@@ -1482,7 +1559,7 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
             const pathName = new URL(url).pathname;
             return fetch(`${baseUrl}${pathName}`, init);
           },
-        }
+        },
       );
 
       expect(timeoutResults[0].status).toBe('failed');
@@ -1490,8 +1567,8 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       expect(
         dbTimeout.data.audit.some(
           (e: { action: string; severity: string }) =>
-            e.action === 'webhook.delivery_failed' && e.severity === 'warning'
-        )
+            e.action === 'webhook.delivery_failed' && e.severity === 'warning',
+        ),
       ).toBe(true);
     } finally {
       if (openResponse) {
@@ -1510,7 +1587,7 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
         url: '/api/v1/auth/login',
         body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
       },
-      db
+      db,
     );
     const { token } = JSON.parse(login.body as string);
     return { Authorization: `Bearer ${token}` };
@@ -1534,7 +1611,7 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
           preset: 'framer',
         }),
       },
-      db
+      db,
     );
     expect(created.status).toBe(201);
     const projectId = JSON.parse(created.body as string).data.id;
@@ -1549,7 +1626,7 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
           repos: ['shadcn/ui'],
         }),
       },
-      db
+      db,
     );
     expect(stitch.status).toBe(201);
     const build = JSON.parse(stitch.body as string);
@@ -1560,7 +1637,7 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
         url: `/api/v1/builds/${build.id}/export`,
         headers: authHeaders,
       },
-      db
+      db,
     );
     expect(exported.status).toBe(200);
 
@@ -1571,14 +1648,14 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
     // index.html must escape HTML tag breakout characters
     expect(indexHtml).not.toContain('</title><meta name="canary" content="injected">');
     expect(indexHtml).toContain(
-      '<title>Demo&lt;/title&gt;&lt;meta name=&quot;canary&quot; content=&quot;injected&quot;&gt;</title>'
+      '<title>Demo&lt;/title&gt;&lt;meta name=&quot;canary&quot; content=&quot;injected&quot;&gt;</title>',
     );
 
     // src/App.tsx must serialize values into JS constants and render via JSX identifiers
     expect(appTsx).not.toContain("Preset: framer {'JSX_MARKER'}");
     expect(appTsx).not.toContain('</title><meta');
     expect(appTsx).toContain(
-      'const title = "Demo\\u003c/title\\u003e\\u003cmeta name=\\"canary\\" content=\\"injected\\"\\u003e";'
+      'const title = "Demo\\u003c/title\\u003e\\u003cmeta name=\\"canary\\" content=\\"injected\\"\\u003e";',
     );
     expect(appTsx).toContain(`const preset = ${JSON.stringify(maliciousPreset)};`);
     expect(appTsx).toContain(`const buildId = ${JSON.stringify(build.id)};`);
@@ -1595,7 +1672,7 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
     // Null/undefined/non-string coercion fallback
     const fallbackFiles = generateStitchZipFiles(
       { id: 'proj_null', name: null, presetId: undefined, repoSlugs: null },
-      { id: 42, preset: null, repos: [] }
+      { id: 42, preset: null, repos: [] },
     );
     const fallbackHtml = fallbackFiles.find((f) => f.path === 'index.html')!.content;
     const fallbackApp = fallbackFiles.find((f) => f.path === 'src/App.tsx')!.content;
@@ -1608,7 +1685,7 @@ describe('Export ZIP HTML escaping and JSX serialization', () => {
     const unicodeName = `Café & "Studio" '26 — 🚀`;
     const unicodeFiles = generateStitchZipFiles(
       { id: 'proj_uni', name: unicodeName, presetId: 'obsidian', repoSlugs: ['shadcn/ui'] },
-      { id: 'bld_uni', preset: 'obsidian', repos: ['shadcn/ui'] }
+      { id: 'bld_uni', preset: 'obsidian', repos: ['shadcn/ui'] },
     );
     const unicodeHtml = unicodeFiles.find((f) => f.path === 'index.html')!.content;
     const unicodeApp = unicodeFiles.find((f) => f.path === 'src/App.tsx')!.content;
@@ -1674,9 +1751,14 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     // In-memory lastUsedAt is updated and visible via GET /api/v1/api-keys
     const updatedLastUsedAt = db.data.apiKeys[0].lastUsedAt;
     expect(updatedLastUsedAt).not.toBe(initialLastUsedAt);
-    const keysRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/api-keys', headers }, db);
+    const keysRes = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/api-keys', headers },
+      db,
+    );
     expect(keysRes.status).toBe(200);
-    expect(JSON.parse(keysRes.body as string).data[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
+    expect(JSON.parse(keysRes.body as string).data[0].lastUsedAt).toBe(
+      db.data.apiKeys[0].lastUsedAt,
+    );
     expect(saveSpy).not.toHaveBeenCalled();
 
     // Disk file still holds the initial timestamp until flushed
@@ -1702,7 +1784,10 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
     const saveSpy = vi.spyOn(db, 'save');
     const headers = { Authorization: 'Bearer rsk_live_demo_ci_token' };
 
-    const readRes = await dispatchApiRequest({ method: 'GET', url: '/api/v1/projects', headers }, db);
+    const readRes = await dispatchApiRequest(
+      { method: 'GET', url: '/api/v1/projects', headers },
+      db,
+    );
     expect(readRes.status).toBe(200);
     expect(saveSpy).not.toHaveBeenCalled();
     expect(db.dirty).toBe(true);
@@ -1716,7 +1801,7 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
         headers,
         body: JSON.stringify({ name: 'Deferred Flush Project', repos: ['shadcn/ui'] }),
       },
-      db
+      db,
     );
     expect(createRes.status).toBe(201);
     expect(saveSpy).toHaveBeenCalledTimes(1);
@@ -1727,7 +1812,9 @@ describe('Deferred API key lastUsedAt disk persistence', () => {
 
     const persisted = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     expect(persisted.apiKeys[0].lastUsedAt).toBe(db.data.apiKeys[0].lastUsedAt);
-    expect(persisted.projects.some((p: { name: string }) => p.name === 'Deferred Flush Project')).toBe(true);
+    expect(
+      persisted.projects.some((p: { name: string }) => p.name === 'Deferred Flush Project'),
+    ).toBe(true);
   });
 
   it('coalesces repeated rsk_* reads and flushes once when the interval timer expires', async () => {

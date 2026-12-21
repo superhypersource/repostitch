@@ -29,29 +29,31 @@ describe('webcontainer timeout and cleanup guards', () => {
         readyListener = listener;
         return vi.fn();
       }),
-      spawn: vi.fn(async (cmd: string, args: string[] = []): Promise<SpawnedWebContainerProcess> => {
-        if (cmd === 'npm' && args[0] === 'install') {
-          installCalls += 1;
-          if (installCalls === 1) {
+      spawn: vi.fn(
+        async (cmd: string, args: string[] = []): Promise<SpawnedWebContainerProcess> => {
+          if (cmd === 'npm' && args[0] === 'install') {
+            installCalls += 1;
+            if (installCalls === 1) {
+              return {
+                output: createEmptyStream(),
+                exit: new Promise<number>(() => {}),
+                kill: killInstall,
+              };
+            }
             return {
               output: createEmptyStream(),
-              exit: new Promise<number>(() => {}),
-              kill: killInstall,
+              exit: Promise.resolve(0),
+              kill: vi.fn(),
             };
           }
+          queueMicrotask(() => readyListener?.(5173, 'https://preview.local'));
           return {
             output: createEmptyStream(),
-            exit: Promise.resolve(0),
+            exit: new Promise<number>(() => {}),
             kill: vi.fn(),
           };
-        }
-        queueMicrotask(() => readyListener?.(5173, 'https://preview.local'));
-        return {
-          output: createEmptyStream(),
-          exit: new Promise<number>(() => {}),
-          kill: vi.fn(),
-        };
-      }),
+        },
+      ),
     };
 
     const onLog = vi.fn();
@@ -62,7 +64,7 @@ describe('webcontainer timeout and cleanup guards', () => {
       ensureBaseAndServerWithInstance(fakeWc, onLog, onPhase, onServerReady, {
         installTimeoutMs: 40,
         devServerTimeoutMs: 200,
-      })
+      }),
     ).rejects.toThrow(/npm install timed out/i);
 
     expect(killInstall).toHaveBeenCalledTimes(1);
@@ -88,29 +90,31 @@ describe('webcontainer timeout and cleanup guards', () => {
         readyListener = listener;
         return devCalls === 0 ? unsubscribeFirst : vi.fn();
       }),
-      spawn: vi.fn(async (cmd: string, args: string[] = []): Promise<SpawnedWebContainerProcess> => {
-        if (cmd === 'npm' && args[0] === 'install') {
-          return {
-            output: createEmptyStream(),
-            exit: Promise.resolve(0),
-            kill: vi.fn(),
-          };
-        }
-        devCalls += 1;
-        if (devCalls === 1) {
+      spawn: vi.fn(
+        async (cmd: string, args: string[] = []): Promise<SpawnedWebContainerProcess> => {
+          if (cmd === 'npm' && args[0] === 'install') {
+            return {
+              output: createEmptyStream(),
+              exit: Promise.resolve(0),
+              kill: vi.fn(),
+            };
+          }
+          devCalls += 1;
+          if (devCalls === 1) {
+            return {
+              output: createEmptyStream(),
+              exit: new Promise<number>(() => {}),
+              kill: killDev,
+            };
+          }
+          queueMicrotask(() => readyListener?.(5173, 'https://recovered.local'));
           return {
             output: createEmptyStream(),
             exit: new Promise<number>(() => {}),
-            kill: killDev,
+            kill: vi.fn(),
           };
-        }
-        queueMicrotask(() => readyListener?.(5173, 'https://recovered.local'));
-        return {
-          output: createEmptyStream(),
-          exit: new Promise<number>(() => {}),
-          kill: vi.fn(),
-        };
-      }),
+        },
+      ),
     };
 
     const onLog = vi.fn();
@@ -121,7 +125,7 @@ describe('webcontainer timeout and cleanup guards', () => {
       ensureBaseAndServerWithInstance(fakeWc, onLog, onPhase, onServerReady, {
         installTimeoutMs: 500,
         devServerTimeoutMs: 40,
-      })
+      }),
     ).rejects.toThrow(/Vite dev server timed out/i);
 
     expect(killDev).toHaveBeenCalledTimes(1);

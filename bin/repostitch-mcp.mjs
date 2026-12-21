@@ -52,7 +52,8 @@ export const REPOSTITCH_MCP_TOOLS = [
   },
   {
     name: 'repostitch_projects_create',
-    description: 'Create a new RepoStitch project from one or more repository slugs and a design preset.',
+    description:
+      'Create a new RepoStitch project from one or more repository slugs and a design preset.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -72,7 +73,8 @@ export const REPOSTITCH_MCP_TOOLS = [
   },
   {
     name: 'repostitch_stitch',
-    description: 'Create a project, trigger a stitch build, and optionally export the resulting archive to disk.',
+    description:
+      'Create a project, trigger a stitch build, and optionally export the resulting archive to disk.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -84,7 +86,10 @@ export const REPOSTITCH_MCP_TOOLS = [
         },
         preset: { type: 'string', description: 'Design preset identifier (defaults to "framer").' },
         description: { type: 'string', description: 'Optional project brief or prompt.' },
-        outDir: { type: 'string', description: 'Optional local output directory for extracted stitch archive.' },
+        outDir: {
+          type: 'string',
+          description: 'Optional local output directory for extracted stitch archive.',
+        },
         apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
         token: { type: 'string', description: 'Optional Bearer token override.' },
       },
@@ -93,13 +98,20 @@ export const REPOSTITCH_MCP_TOOLS = [
   },
   {
     name: 'repostitch_export',
-    description: 'Export a RepoStitch build (or trigger a build for a project) and extract its archive to disk.',
+    description:
+      'Export a RepoStitch build (or trigger a build for a project) and extract its archive to disk.',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string', description: 'Project ID to build and export when buildId is omitted.' },
+        projectId: {
+          type: 'string',
+          description: 'Project ID to build and export when buildId is omitted.',
+        },
         buildId: { type: 'string', description: 'Existing build ID to export.' },
-        outDir: { type: 'string', description: 'Target output directory (defaults to "./repostitch-out").' },
+        outDir: {
+          type: 'string',
+          description: 'Target output directory (defaults to "./repostitch-out").',
+        },
         apiUrl: { type: 'string', description: 'Optional RepoStitch API base URL override.' },
         token: { type: 'string', description: 'Optional Bearer token override.' },
       },
@@ -159,7 +171,7 @@ function validateToolArguments(tool, args) {
   const required = schema.required ?? [];
 
   for (const field of required) {
-    if (!Object.prototype.hasOwnProperty.call(args, field) || args[field] === undefined) {
+    if (!Object.hasOwn(args, field) || args[field] === undefined) {
       return `Missing required argument "${field}"`;
     }
   }
@@ -213,7 +225,13 @@ function resolveConnection(args, defaults = {}) {
 }
 
 async function executeRepostitchTool(name, args, hooks = {}) {
-  const { signal, emitProgress, requestFn = apiRequest, extractZipFn = extractZipBuffer, defaults = {} } = hooks;
+  const {
+    signal,
+    emitProgress,
+    requestFn = apiRequest,
+    extractZipFn = extractZipBuffer,
+    defaults = {},
+  } = hooks;
   const { apiUrl, token, config } = resolveConnection(args, defaults);
 
   throwIfAborted(signal);
@@ -256,7 +274,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
             preset: args.preset || config.default_preset || 'framer',
             description: args.description || '',
           },
-        })
+        }),
       );
       throwIfAborted(signal);
       emitProgress?.(1, 1, 'Created RepoStitch project');
@@ -274,11 +292,14 @@ async function executeRepostitchTool(name, args, hooks = {}) {
           method: 'POST',
           body: {
             name: args.name || 'MCP Stitch',
-            repos: Array.isArray(args.repos) && args.repos.length > 0 ? args.repos : ['shadcn/ui', 'open-webui'],
+            repos:
+              Array.isArray(args.repos) && args.repos.length > 0
+                ? args.repos
+                : ['shadcn/ui', 'open-webui'],
             preset: args.preset || config.default_preset || 'framer',
             description: args.description || '',
           },
-        })
+        }),
       );
       throwIfAborted(signal);
 
@@ -293,7 +314,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
             repos: created.data.repoSlugs,
             preset: created.data.presetId,
           },
-        })
+        }),
       );
       throwIfAborted(signal);
 
@@ -304,7 +325,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
           apiUrl,
           token,
           `/api/v1/builds/${encodeURIComponent(build.id)}/export`,
-          reqOpts({ binary: true })
+          reqOpts({ binary: true }),
         );
         throwIfAborted(signal);
         await extractZipFn(zipBuf, args.outDir);
@@ -327,7 +348,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
           apiUrl,
           token,
           `/api/v1/projects/${encodeURIComponent(args.projectId)}/stitch`,
-          reqOpts({ method: 'POST', body: {} })
+          reqOpts({ method: 'POST', body: {} }),
         );
         throwIfAborted(signal);
         buildId = build.id;
@@ -339,7 +360,7 @@ async function executeRepostitchTool(name, args, hooks = {}) {
         apiUrl,
         token,
         `/api/v1/builds/${encodeURIComponent(buildId)}/export`,
-        reqOpts({ binary: true })
+        reqOpts({ binary: true }),
       );
       throwIfAborted(signal);
       await extractZipFn(zipBuf, outDir);
@@ -360,7 +381,7 @@ export async function handleMcpMessage(raw, options = {}) {
     return err(null, -32600, 'Invalid Request');
   }
 
-  const hasId = Object.prototype.hasOwnProperty.call(raw, 'id');
+  const hasId = Object.hasOwn(raw, 'id');
   if (raw.jsonrpc !== '2.0' || typeof raw.method !== 'string') {
     const id = hasId && isValidRequestId(raw.id) ? raw.id : null;
     return err(id, -32600, 'Invalid JSON-RPC 2.0 request');
@@ -532,7 +553,7 @@ export function startMcpStdioServer(options = {}) {
       parsed !== null &&
       !Array.isArray(parsed) &&
       parsed.jsonrpc === '2.0' &&
-      !Object.prototype.hasOwnProperty.call(parsed, 'id') &&
+      !Object.hasOwn(parsed, 'id') &&
       parsed.method === 'notifications/cancelled'
     ) {
       const cancelParams =
@@ -545,7 +566,7 @@ export function startMcpStdioServer(options = {}) {
       typeof parsed === 'object' &&
       parsed !== null &&
       !Array.isArray(parsed) &&
-      Object.prototype.hasOwnProperty.call(parsed, 'id') &&
+      Object.hasOwn(parsed, 'id') &&
       isValidRequestId(parsed.id);
 
     const key = hasId ? requestKey(parsed.id) : null;

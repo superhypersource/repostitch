@@ -15,7 +15,10 @@ export function resolvePositiveTimeoutMs(value, fallbackMs) {
   return fallbackMs;
 }
 
-export function formatServerBindError(err, { host = '0.0.0.0', port, serviceName = 'repostitch' } = {}) {
+export function formatServerBindError(
+  err,
+  { host = '0.0.0.0', port, serviceName = 'repostitch' } = {},
+) {
   const target = port !== undefined ? `http://${host}:${port}` : host;
   if (err && typeof err === 'object') {
     if (err.code === 'EADDRINUSE') {
@@ -40,7 +43,7 @@ export function formatServerBindError(err, { host = '0.0.0.0', port, serviceName
  */
 export function attachServerErrorHandler(
   server,
-  { host = '0.0.0.0', port, serviceName = 'repostitch', stderr = process.stderr, onError } = {}
+  { host = '0.0.0.0', port, serviceName = 'repostitch', stderr = process.stderr, onError } = {},
 ) {
   const handleError = (err) => {
     const message = formatServerBindError(err, { host, port, serviceName });
@@ -67,7 +70,7 @@ export function createHttpLifecycle(server, options = {}) {
   const serviceName = options.serviceName || 'repostitch';
   const shutdownTimeoutMs = resolvePositiveTimeoutMs(
     options.shutdownTimeoutMs ?? process.env.REPOSTITCH_SHUTDOWN_TIMEOUT_MS,
-    DEFAULT_SHUTDOWN_TIMEOUT_MS
+    DEFAULT_SHUTDOWN_TIMEOUT_MS,
   );
   const signals = options.signals || ['SIGINT', 'SIGTERM'];
   const processRef = options.processRef || process;
@@ -96,7 +99,9 @@ export function createHttpLifecycle(server, options = {}) {
 
     draining = true;
     detachSignals();
-    stderr.write(`[${serviceName}] Received ${reason}; draining connections (timeout: ${shutdownTimeoutMs}ms)...\n`);
+    stderr.write(
+      `[${serviceName}] Received ${reason}; draining connections (timeout: ${shutdownTimeoutMs}ms)...\n`,
+    );
 
     shutdownPromise = new Promise((resolve) => {
       let settled = false;
@@ -107,7 +112,9 @@ export function createHttpLifecycle(server, options = {}) {
         settled = true;
         clearTimeout(timer);
         if (err && err.code !== 'ERR_SERVER_NOT_RUNNING') {
-          stderr.write(`[${serviceName}] Error during server close: ${err.message || String(err)}\n`);
+          stderr.write(
+            `[${serviceName}] Error during server close: ${err.message || String(err)}\n`,
+          );
         }
         const result = { reason, forced, error: err || null };
         if (typeof onShutdownComplete === 'function') {
@@ -119,7 +126,7 @@ export function createHttpLifecycle(server, options = {}) {
       const timer = setTimeout(() => {
         forced = true;
         stderr.write(
-          `[${serviceName}] Shutdown deadline (${shutdownTimeoutMs}ms) reached; forcing remaining connections closed.\n`
+          `[${serviceName}] Shutdown deadline (${shutdownTimeoutMs}ms) reached; forcing remaining connections closed.\n`,
         );
         if (typeof server.closeAllConnections === 'function') {
           server.closeAllConnections();

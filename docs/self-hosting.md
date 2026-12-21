@@ -149,10 +149,10 @@ a backend adapter, back up its database and object storage separately.
 
 ## Troubleshooting
 
-| Symptom | Likely cause |
-| --- | --- |
-| Preview stays blank | COOP/COEP headers missing |
-| `SharedArrayBuffer is not defined` | Not cross-origin isolated |
-| 404 on refresh | SPA fallback missing |
-| Fonts blocked | CSP `style-src`/`font-src` too strict |
-| WebContainer fetch fails | CSP `connect-src`/`frame-src` missing host |
+| Symptom                            | Likely cause                               |
+| ---------------------------------- | ------------------------------------------ |
+| Preview stays blank                | COOP/COEP headers missing                  |
+| `SharedArrayBuffer is not defined` | Not cross-origin isolated                  |
+| 404 on refresh                     | SPA fallback missing                       |
+| Fonts blocked                      | CSP `style-src`/`font-src` too strict      |
+| WebContainer fetch fails           | CSP `connect-src`/`frame-src` missing host |

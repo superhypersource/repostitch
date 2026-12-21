@@ -1,8 +1,11 @@
 import { Link } from 'react-router';
-import { RepoStitchLogo, GitHubIcon } from '../Logo';
-import { Container, Badge, StatusDot } from '../../design-system';
+import { Badge, Container, StatusDot } from '../../design-system';
+import { GitHubIcon, RepoStitchLogo } from '../Logo';
 
-const COLUMNS: Array<{ title: string; links: Array<{ label: string; to: string; external?: boolean }> }> = [
+const COLUMNS: Array<{
+  title: string;
+  links: Array<{ label: string; to: string; external?: boolean }>;
+}> = [
   {
     title: 'Product',
     links: [
@@ -57,10 +60,13 @@ export function SiteFooter() {
               <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]">
                 <RepoStitchLogo size={18} />
               </span>
-              <span className="font-headline text-title-md text-on-background tracking-tight">RepoStitch</span>
+              <span className="font-headline text-title-md text-on-background tracking-tight">
+                RepoStitch
+              </span>
             </Link>
             <p className="text-body-md text-on-surface-muted">
-              Stitch open-source repos into one live, playable frontend — in the browser, in the open.
+              Stitch open-source repos into one live, playable frontend — in the browser, in the
+              open.
             </p>
             <div className="flex items-center gap-2">
               <Badge variant="soft" tone="success" className="whitespace-nowrap">
@@ -104,7 +110,7 @@ export function SiteFooter() {
                   >
                     {link.label}
                   </Link>
-                )
+                ),
               )}
             </nav>
           ))}

@@ -10,8 +10,8 @@ import {
   getLimit,
   getPlan,
   isUnlimited,
-  PLANS,
   PLAN_ORDER,
+  PLANS,
   planHasFeature,
 } from './plans';
 
@@ -29,7 +29,9 @@ describe('plan catalogue', () => {
   it('increases entitlements monotonically across paid tiers', () => {
     expect(getLimit('free', 'projects')).toBeLessThan(getLimit('team', 'projects'));
     expect(getLimit('free', 'reposPerProject')).toBeLessThan(getLimit('pro', 'reposPerProject'));
-    expect(getLimit('pro', 'reposPerProject')).toBeLessThanOrEqual(getLimit('team', 'reposPerProject'));
+    expect(getLimit('pro', 'reposPerProject')).toBeLessThanOrEqual(
+      getLimit('team', 'reposPerProject'),
+    );
     expect(getLimit('team', 'seats')).toBeLessThan(getLimit('enterprise', 'seats'));
     expect(isUnlimited(getLimit('enterprise', 'seats'))).toBe(true);
   });

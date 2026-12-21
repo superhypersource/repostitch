@@ -5,16 +5,16 @@ open core. It does not remove rights from the MIT-licensed code.
 
 ## Capabilities
 
-| Capability | Team | Enterprise |
-| --- | --- | --- |
-| Seats | 25 | Unlimited |
-| Repos per stitch | 25 | 50 |
-| Audit retention | 90 days | Unlimited |
-| SAML / OIDC SSO | — | ✅ |
-| SCIM 2.0 | — | ✅ |
-| Self-hosted | — | ✅ |
-| SLA | 99.9% | 99.95% |
-| Support | Priority | Priority + named CSM |
+| Capability       | Team     | Enterprise           |
+| ---------------- | -------- | -------------------- |
+| Seats            | 25       | Unlimited            |
+| Repos per stitch | 25       | 50                   |
+| Audit retention  | 90 days  | Unlimited            |
+| SAML / OIDC SSO  | —        | ✅                   |
+| SCIM 2.0         | —        | ✅                   |
+| Self-hosted      | —        | ✅                   |
+| SLA              | 99.9%    | 99.95%               |
+| Support          | Priority | Priority + named CSM |
 
 Entitlements are defined in `src/business/plans.ts` and enforced in the settings
 UI and org store. A production backend must enforce the same checks
@@ -53,12 +53,12 @@ and map `active` to member status.
 
 ## Roles
 
-| Role | Members | Projects | Billing | Security | Audit |
-| --- | --- | --- | --- | --- | --- |
-| Owner | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Admin | ✅ | ✅ | — | ✅ | ✅ |
-| Member | — | ✅ | — | — | — |
-| Viewer | — | Read-only | — | — | — |
+| Role   | Members | Projects  | Billing | Security | Audit |
+| ------ | ------- | --------- | ------- | -------- | ----- |
+| Owner  | ✅      | ✅        | ✅      | ✅       | ✅    |
+| Admin  | ✅      | ✅        | —       | ✅       | ✅    |
+| Member | —       | ✅        | —       | —        | —     |
+| Viewer | —       | Read-only | —       | —        | —     |
 
 Owner is intentionally scarce. Billing and destructive actions require owner.
 

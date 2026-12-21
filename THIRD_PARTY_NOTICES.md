@@ -8,6 +8,17 @@ own licenses. This file is informational; each package ships its full text.
 | Package | Version | License |
 | --- | --- | --- |
 | @alloc/quick-lru | 5.3.0 | MIT |
+| @biomejs/biome | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-android-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-android-x64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-darwin-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-darwin-x64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-arm64-musl | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-x64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-linux-x64-musl | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-win32-arm64 | 2.6.10 | MIT OR Apache-2.0 |
+| @biomejs/cli-win32-x64 | 2.6.10 | MIT OR Apache-2.0 |
 | @jridgewell/gen-mapping | 0.3.13 | MIT |
 | @jridgewell/resolve-uri | 3.1.3 | MIT |
 | @jridgewell/sourcemap-codec | 1.6.0 | MIT |

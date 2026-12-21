@@ -41,7 +41,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       'aria-describedby': ariaDescribedBy,
       ...props
     },
-    ref
+    ref,
   ) => {
     const generatedId = useId();
     const inputId = id ?? generatedId;
@@ -64,12 +64,18 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         <div
           className={cn(
             'flex items-center gap-2 rounded bg-background/70 border transition-colors focus-within:ring-2 focus-within:ring-offset-0',
-            error ? 'border-error focus-within:ring-error/40' : 'border-outline focus-within:border-outline-strong focus-within:ring-primary/30',
+            error
+              ? 'border-error focus-within:ring-error/40'
+              : 'border-outline focus-within:border-outline-strong focus-within:ring-primary/30',
             sizeStyles[controlSize],
-            className
+            className,
           )}
         >
-          {startIcon && <span className="shrink-0 text-primary" aria-hidden="true">{startIcon}</span>}
+          {startIcon && (
+            <span className="shrink-0 text-primary" aria-hidden="true">
+              {startIcon}
+            </span>
+          )}
           <input
             ref={ref}
             id={inputId}
@@ -77,20 +83,28 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             aria-describedby={describedBy}
             className={cn(
               'flex-1 min-w-0 bg-transparent border-none focus:ring-0 focus:outline-none text-on-surface placeholder-on-surface-muted',
-              props.type === 'text' || !props.type ? 'font-body' : ''
+              props.type === 'text' || !props.type ? 'font-body' : '',
             )}
             {...props}
           />
-          {endIcon && <span className="shrink-0 text-on-surface-muted" aria-hidden="true">{endIcon}</span>}
+          {endIcon && (
+            <span className="shrink-0 text-on-surface-muted" aria-hidden="true">
+              {endIcon}
+            </span>
+          )}
         </div>
         {error ? (
-          <p id={errorId} className="font-label text-label-md text-error">{error}</p>
+          <p id={errorId} className="font-label text-label-md text-error">
+            {error}
+          </p>
         ) : hint ? (
-          <p id={hintId} className="font-label text-label-md text-on-surface-muted">{hint}</p>
+          <p id={hintId} className="font-label text-label-md text-on-surface-muted">
+            {hint}
+          </p>
         ) : null}
       </div>
     );
-  }
+  },
 );
 
 Input.displayName = 'Input';
@@ -108,7 +122,7 @@ export function InputBar({ children, className = '' }: InputBarProps) {
     <div
       className={cn(
         'flex flex-wrap items-center gap-2 px-2 py-1 rounded bg-background/50 border border-outline/70',
-        className
+        className,
       )}
     >
       {children}
@@ -129,11 +143,11 @@ export const BareInput = forwardRef<HTMLInputElement, BareInputProps>(
       ref={ref}
       className={cn(
         'flex-1 min-w-[180px] bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-md focus:ring-0 focus:outline-none px-1 py-1',
-        className
+        className,
       )}
       {...props}
     />
-  )
+  ),
 );
 
 BareInput.displayName = 'BareInput';

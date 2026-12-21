@@ -1,7 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
-import { GitHubIcon } from '../Logo';
 import { useShallow } from 'zustand/react/shallow';
-import { useStitchStore } from '../../store/useStitchStore';
+import {
+  analyzeStitchPossibilities,
+  buildContainerBundleFiles,
+} from '../../services/containerBundler';
+import {
+  buildGitDeployHandoffUrl,
+  clearStoredDeployToken,
+  type DeployProvider,
+  type DeployResult,
+  deployToNetlify,
+  deployToVercel,
+  getStoredDeployToken,
+  normalizeExternalUrl,
+  setStoredDeployToken,
+} from '../../services/deployProvider';
 import {
   fetchUserRepos,
   parseGitHubRepoUrl,
@@ -9,22 +22,9 @@ import {
   pushProjectToNewGitHubRepo,
   type UserGitHubRepoOption,
 } from '../../services/github';
-import {
-  buildGitDeployHandoffUrl,
-  clearStoredDeployToken,
-  deployToNetlify,
-  deployToVercel,
-  getStoredDeployToken,
-  normalizeExternalUrl,
-  setStoredDeployToken,
-  type DeployProvider,
-  type DeployResult,
-} from '../../services/deployProvider';
-import {
-  analyzeStitchPossibilities,
-  buildContainerBundleFiles,
-} from '../../services/containerBundler';
 import { loadWebContainerModule } from '../../services/webcontainerLoader';
+import { useStitchStore } from '../../store/useStitchStore';
+import { GitHubIcon } from '../Logo';
 
 const importJSZip = () => import('jszip');
 let jsZipModulePromise: ReturnType<typeof importJSZip> | null = null;
@@ -38,8 +38,9 @@ function loadJSZip() {
   return jsZipModulePromise;
 }
 
-let productSynthesizerModulePromise: Promise<typeof import('../../services/productSynthesizer')> | null =
-  null;
+let productSynthesizerModulePromise: Promise<
+  typeof import('../../services/productSynthesizer')
+> | null = null;
 function loadProductSynthesizerModule() {
   if (!productSynthesizerModulePromise) {
     productSynthesizerModulePromise = import('../../services/productSynthesizer').catch((err) => {
@@ -97,7 +98,7 @@ export function ExportShareModal() {
       githubUser: s.githubUser,
       githubToken: s.githubToken,
       openGitHubModal: s.openGitHubModal,
-    }))
+    })),
   );
 
   const [copiedLink, setCopiedLink] = useState(false);
@@ -149,7 +150,10 @@ export function ExportShareModal() {
       .replace(/^-|-$/g, '') || 'ai-canvas-mix';
 
   const prRepoCandidates = useMemo(() => {
-    const map = new Map<string, { fullName: string; defaultBranch: string; source: 'workspace' | 'account' }>();
+    const map = new Map<
+      string,
+      { fullName: string; defaultBranch: string; source: 'workspace' | 'account' }
+    >();
     for (const r of workspaceRepos) {
       const fullName = `${r.owner}/${r.repo}`;
       if (r.owner && r.repo && !map.has(fullName)) {
@@ -178,7 +182,9 @@ export function ExportShareModal() {
       setGeneratedShareUrl(initialShareUrl);
       setRepoNameInput(slugifiedTitle);
       setPrBranchNameInput(`repostitch/${slugifiedTitle}`);
-      setPrTitleInput(`feat: stitch ${productBlueprint.productName || projectTitle} via RepoStitch`);
+      setPrTitleInput(
+        `feat: stitch ${productBlueprint.productName || projectTitle} via RepoStitch`,
+      );
       if (workspaceRepos.length > 0) {
         const first = workspaceRepos[0];
         setPrTargetRepoInput(`${first.owner}/${first.repo}`);
@@ -192,7 +198,14 @@ export function ExportShareModal() {
       setDeployStatusMessage(null);
       setFeedbackMessage(null);
     }
-  }, [isExportModalOpen, slugifiedTitle, buildShareableUrl, productBlueprint.productName, projectTitle, workspaceRepos]);
+  }, [
+    isExportModalOpen,
+    slugifiedTitle,
+    buildShareableUrl,
+    productBlueprint.productName,
+    projectTitle,
+    workspaceRepos,
+  ]);
 
   useEffect(() => {
     if (!isExportModalOpen) return;
@@ -203,7 +216,12 @@ export function ExportShareModal() {
   }, [isExportModalOpen, deployProvider]);
 
   useEffect(() => {
-    if (!isExportModalOpen || activeExportPanel !== 'github' || githubMode !== 'pull-request' || !githubToken) {
+    if (
+      !isExportModalOpen ||
+      activeExportPanel !== 'github' ||
+      githubMode !== 'pull-request' ||
+      !githubToken
+    ) {
       return;
     }
     let cancelled = false;
@@ -262,7 +280,9 @@ export function ExportShareModal() {
         repos: workspaceRepos.map((r) => ({
           slug: r.slug,
           branch: r.selectedBranch,
-          components: r.components.filter((c) => c.selected && !c.isPlaceholder).map((c) => c.filePath),
+          components: r.components
+            .filter((c) => c.selected && !c.isPlaceholder)
+            .map((c) => c.filePath),
         })),
       },
     };
@@ -273,7 +293,7 @@ export function ExportShareModal() {
     const appSource = generateStandaloneThreeSurfaceAppTsx(
       projectTitle,
       workspaceRepos,
-      productBlueprint
+      productBlueprint,
     );
 
     const liveArch =
@@ -291,12 +311,12 @@ export function ExportShareModal() {
       '## Repo-to-Role Wiring, DDD & Git Reuse Strategy',
       ...liveArch.wiringFlows.map(
         (w) =>
-          `- **${w.sourceRepo}** → \`${w.dddLayer || w.targetLayer}\` (${w.reuseMethod || 'Subtree'}): ${w.ownership} — Flow: ${w.dataFlow}${w.cliCommand ? ` | CLI: \`${w.cliCommand}\`` : ''}${w.licenseNote ? ` | Rule: ${w.licenseNote}` : ''}`
+          `- **${w.sourceRepo}** → \`${w.dddLayer || w.targetLayer}\` (${w.reuseMethod || 'Subtree'}): ${w.ownership} — Flow: ${w.dataFlow}${w.cliCommand ? ` | CLI: \`${w.cliCommand}\`` : ''}${w.licenseNote ? ` | Rule: ${w.licenseNote}` : ''}`,
       ),
       '',
       '## Environment Variables',
       ...liveArch.envChecklist.map(
-        (e) => `- \`${e.key}\` (${e.required ? 'required' : 'optional'}) — ${e.description}`
+        (e) => `- \`${e.key}\` (${e.required ? 'required' : 'optional'}) — ${e.description}`,
       ),
       '',
       '## Shipping Steps',
@@ -337,7 +357,10 @@ export function ExportShareModal() {
         path: 'index.html',
         content: buildExportIndexHtml(productBlueprint.productName),
       },
-      { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
+      {
+        path: 'src/index.css',
+        content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n',
+      },
       {
         path: 'src/main.tsx',
         content:
@@ -348,7 +371,8 @@ export function ExportShareModal() {
       { path: 'ARCHITECTURE.md', content: archMarkdown },
       {
         path: '.env.example',
-        content: liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n',
+        content:
+          liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n',
       },
       {
         path: 'repostitch.architecture.json',
@@ -360,7 +384,7 @@ export function ExportShareModal() {
             fourZoneArchitecture: productBlueprint.fourZoneArchitecture ?? null,
           },
           null,
-          2
+          2,
         ),
       },
     ];
@@ -387,7 +411,7 @@ export function ExportShareModal() {
           projectName: productBlueprint.productName || projectTitle,
           slugifiedTitle,
           repos: workspaceRepos,
-        })
+        }),
       );
     }
 
@@ -410,13 +434,13 @@ export function ExportShareModal() {
     setFeedbackMessage(
       liveDeployUrl
         ? `Live deployment URL (${liveDeployUrl}) copied to clipboard`
-        : 'Shareable workspace URL (#s=...) copied to clipboard'
+        : 'Shareable workspace URL (#s=...) copied to clipboard',
     );
     appendLog(
       'success',
       liveDeployUrl
         ? `✓ Copied live deployment URL: ${liveDeployUrl}`
-        : '✓ Generated shareable browser-state URL (#s=...)'
+        : '✓ Generated shareable browser-state URL (#s=...)',
     );
     setTimeout(() => setCopiedLink(false), 1800);
   };
@@ -437,9 +461,7 @@ export function ExportShareModal() {
     a.click();
     URL.revokeObjectURL(url);
 
-    setFeedbackMessage(
-      `Downloaded ${slugifiedTitle}.zip (Landing + Dashboard + Mobile prototype)`
-    );
+    setFeedbackMessage(`Downloaded ${slugifiedTitle}.zip (Landing + Dashboard + Mobile prototype)`);
     appendLog('success', `✓ Exported 3-surface archive ${slugifiedTitle}.zip`);
   };
 
@@ -542,7 +564,7 @@ export function ExportShareModal() {
         fullName: result.fullName,
       });
       setFeedbackMessage(
-        `Opened PR #${result.prNumber} on ${result.fullName} (${result.branchName})`
+        `Opened PR #${result.prNumber} on ${result.fullName} (${result.branchName})`,
       );
       appendLog('success', `✓ Opened GitHub PR #${result.prNumber}: ${result.prUrl}`);
     } catch (err) {
@@ -558,7 +580,7 @@ export function ExportShareModal() {
     const trimmedToken = deployTokenInput.trim();
     if (!trimmedToken) {
       setDeployError(
-        `Enter a ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} API token for direct browser upload, or use the zero-token Git handoff below.`
+        `Enter a ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} API token for direct browser upload, or use the zero-token Git handoff below.`,
       );
       return;
     }
@@ -593,12 +615,12 @@ export function ExportShareModal() {
       setDeployResult(result);
       setLiveDeployUrl(result.url);
       setDeployStatusMessage(
-        `Deployed to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} (${result.readyState})`
+        `Deployed to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} (${result.readyState})`,
       );
       setFeedbackMessage(`Live at ${result.url} — share bar and Post to X updated`);
       appendLog(
         'success',
-        `✓ Deployed stitched app to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}: ${result.url}`
+        `✓ Deployed stitched app to ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}: ${result.url}`,
       );
     } catch (err) {
       const msg =
@@ -619,7 +641,7 @@ export function ExportShareModal() {
     setHasSavedDeployToken(false);
     setDeployError(null);
     setFeedbackMessage(
-      `Disconnected ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} token from local storage`
+      `Disconnected ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} token from local storage`,
     );
   };
 
@@ -627,7 +649,7 @@ export function ExportShareModal() {
     const repoUrl = (handoffRepoUrlInput || pushedRepoUrl || '').trim();
     if (!repoUrl) {
       setDeployError(
-        'Push to a GitHub repository first (or paste an existing GitHub repository URL) to launch a zero-token deploy.'
+        'Push to a GitHub repository first (or paste an existing GitHub repository URL) to launch a zero-token deploy.',
       );
       return;
     }
@@ -636,11 +658,11 @@ export function ExportShareModal() {
       setDeployError(null);
       window.open(handoffUrl, '_blank', 'noopener,noreferrer');
       setFeedbackMessage(
-        `Opened ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git deploy handoff`
+        `Opened ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git deploy handoff`,
       );
       appendLog(
         'info',
-        `↗ Launched ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git handoff for ${repoUrl}`
+        `↗ Launched ${deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} Git handoff for ${repoUrl}`,
       );
     } catch (err) {
       setDeployError(err instanceof Error ? err.message : 'Invalid GitHub repository URL.');
@@ -651,23 +673,25 @@ export function ExportShareModal() {
     const rawTarget = liveDeployUrl || generatedShareUrl || buildShareableUrl();
     const normalizedTarget = normalizeExternalUrl(rawTarget);
     const text = encodeURIComponent(
-      `Just stitched ${workspaceRepos.map((r) => r.slug).join(' + ')} into one live frontend with @RepoStitch: ${normalizedTarget}`
+      `Just stitched ${workspaceRepos.map((r) => r.slug).join(' + ')} into one live frontend with @RepoStitch: ${normalizedTarget}`,
     );
     window.open(`https://twitter.com/intent/tweet?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 
   return (
-    <div
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeExportModal();
-      }}
-    >
+    <div className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg">
+      <button
+        type="button"
+        aria-label="Close export modal"
+        tabIndex={-1}
+        onClick={closeExportModal}
+        className="absolute inset-0 w-full h-full cursor-default"
+      />
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-modal-title"
-        className="w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.12)] flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-[760px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(6,182,212,0.12)] flex flex-col overflow-hidden"
       >
         {/* Header */}
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
@@ -717,7 +741,10 @@ export function ExportShareModal() {
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <div className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 rounded bg-surface border border-outline-strong min-w-0">
-                <span className="material-symbols-outlined text-[16px] text-secondary shrink-0" aria-hidden="true">
+                <span
+                  className="material-symbols-outlined text-[16px] text-secondary shrink-0"
+                  aria-hidden="true"
+                >
                   {liveDeployUrl ? 'public' : 'link'}
                 </span>
                 <span className="font-mono text-mono-md text-on-surface truncate">{shareUrl}</span>
@@ -731,7 +758,9 @@ export function ExportShareModal() {
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   content_copy
                 </span>
-                <span>{copiedLink ? 'Copied!' : liveDeployUrl ? 'Copy Live URL' : 'Copy Shareable Link'}</span>
+                <span>
+                  {copiedLink ? 'Copied!' : liveDeployUrl ? 'Copy Live URL' : 'Copy Shareable Link'}
+                </span>
               </button>
             </div>
 
@@ -769,7 +798,12 @@ export function ExportShareModal() {
                 onClick={handlePostToX}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-outline-strong hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <svg className="w-3.5 h-3.5 text-on-surface shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <svg
+                  className="w-3.5 h-3.5 text-on-surface shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
                   <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
                 </svg>
                 <span>Post to X</span>
@@ -795,8 +829,16 @@ export function ExportShareModal() {
                 ))}
               </div>
 
-              <div className="hidden sm:flex sm:col-span-2 items-center justify-center" aria-hidden="true">
-                <svg className="w-full h-24 overflow-visible" viewBox="0 0 80 96" fill="none">
+              <div
+                className="hidden sm:flex sm:col-span-2 items-center justify-center"
+                aria-hidden="true"
+              >
+                <svg
+                  className="w-full h-24 overflow-visible"
+                  viewBox="0 0 80 96"
+                  fill="none"
+                  aria-hidden="true"
+                >
                   <path d="M 0 12 C 40 12, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
                   <path d="M 0 36 C 40 36, 40 48, 80 48" stroke="#06B6D4" strokeWidth="1.75" />
                   <path d="M 0 60 C 40 60, 40 48, 80 48" stroke="#8B5CF6" strokeWidth="1.75" />
@@ -892,9 +934,7 @@ export function ExportShareModal() {
                   </span>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <h3 className="font-label text-label-lg text-on-surface">
-                    Push to GitHub
-                  </h3>
+                  <h3 className="font-label text-label-lg text-on-surface">Push to GitHub</h3>
                   <p className="text-body-md text-on-surface-muted">
                     Create a new repository or open a Pull Request on an existing repo.
                   </p>
@@ -974,11 +1014,14 @@ export function ExportShareModal() {
                 <div className="flex flex-col gap-2.5 p-3 rounded bg-background/70 border border-outline">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-label text-label-md text-on-surface">
-                      Direct Browser Upload ({deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} API Token)
+                      Direct Browser Upload ({deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}{' '}
+                      API Token)
                     </span>
                     {hasSavedDeployToken && (
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-mono-sm text-success">Token saved locally</span>
+                        <span className="font-mono text-mono-sm text-success">
+                          Token saved locally
+                        </span>
                         <button
                           type="button"
                           onClick={handleDisconnectDeployProvider}
@@ -1028,10 +1071,13 @@ export function ExportShareModal() {
                   </div>
 
                   <p className="text-body-sm text-on-surface-muted">
-                    Stored only in browser <code className="font-mono text-secondary">localStorage</code> and sent exclusively to{' '}
+                    Stored only in browser{' '}
+                    <code className="font-mono text-secondary">localStorage</code> and sent
+                    exclusively to{' '}
                     <code className="font-mono text-on-surface">
                       {deployProvider === 'vercel' ? 'api.vercel.com' : 'api.netlify.com'}
-                    </code>.
+                    </code>
+                    .
                   </p>
 
                   {deployStatusMessage && (
@@ -1102,7 +1148,8 @@ export function ExportShareModal() {
                     </button>
                   </div>
                   <p className="text-body-sm text-on-surface-muted">
-                    No API token needed — opens {deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} prefilled with your pushed GitHub repository.
+                    No API token needed — opens {deployProvider === 'vercel' ? 'Vercel' : 'Netlify'}{' '}
+                    prefilled with your pushed GitHub repository.
                   </p>
                 </div>
 
@@ -1155,9 +1202,7 @@ export function ExportShareModal() {
                       @{githubUser.login}
                     </span>
                   ) : (
-                    <span className="font-mono text-mono-sm text-warning">
-                      GitHub PAT required
-                    </span>
+                    <span className="font-mono text-mono-sm text-warning">GitHub PAT required</span>
                   )}
                 </div>
 
@@ -1321,7 +1366,10 @@ export function ExportShareModal() {
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <span className="text-body-sm text-on-surface-muted">
                           Creates a new branch with one atomic commit — never writes directly to{' '}
-                          <code className="font-mono text-on-surface">{prBaseBranchInput || 'main'}</code>.
+                          <code className="font-mono text-on-surface">
+                            {prBaseBranchInput || 'main'}
+                          </code>
+                          .
                         </span>
                         <button
                           type="button"
@@ -1360,7 +1408,8 @@ export function ExportShareModal() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-body-md text-on-surface-muted">
                       Connect a GitHub Personal Access Token with{' '}
-                      <code className="font-mono text-on-surface">repo</code> scope to publish repositories or open pull requests.
+                      <code className="font-mono text-on-surface">repo</code> scope to publish
+                      repositories or open pull requests.
                     </span>
                     <button
                       type="button"

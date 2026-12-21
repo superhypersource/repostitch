@@ -194,7 +194,8 @@ describe('analyzeRepoStack', () => {
   it('handles a 20,000-blob synthetic monorepo tree efficiently within bounded caps', () => {
     const blobs = Array.from({ length: 20_000 }, (_, i) => {
       const pkg = i % 40;
-      if (i % 500 === 0) return { path: `packages/pkg-${pkg}/src/components/Widget${i}.tsx`, size: 4096 };
+      if (i % 500 === 0)
+        return { path: `packages/pkg-${pkg}/src/components/Widget${i}.tsx`, size: 4096 };
       if (i % 700 === 0) return { path: `packages/pkg-${pkg}/routes/endpoint${i}.ts`, size: 2048 };
       if (i % 1100 === 0) return { path: `packages/pkg-${pkg}/agents/planner${i}.py`, size: 2500 };
       if (i % 1300 === 0) return { path: `packages/pkg-${pkg}/tools/tool${i}.ts`, size: 2200 };

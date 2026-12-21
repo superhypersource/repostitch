@@ -29,13 +29,13 @@ npm run dev        # http://localhost:5173
 
 Useful scripts:
 
-| Command | Purpose |
-| --- | --- |
-| `npm run dev` | Start Vite with COOP/COEP headers |
-| `npm run build` | Typecheck (`tsc -b`) + production build |
-| `npm run preview` | Serve the production build |
-| `npm run test` | Run the unit tests |
-| `npm run typecheck` | Typecheck only |
+| Command             | Purpose                                 |
+| ------------------- | --------------------------------------- |
+| `npm run dev`       | Start Vite with COOP/COEP headers       |
+| `npm run build`     | Typecheck (`tsc -b`) + production build |
+| `npm run preview`   | Serve the production build              |
+| `npm run test`      | Run the unit tests                      |
+| `npm run typecheck` | Typecheck only                          |
 
 WebContainers require cross-origin isolation. The dev and preview servers set
 `Cross-Origin-Opener-Policy: same-origin` and

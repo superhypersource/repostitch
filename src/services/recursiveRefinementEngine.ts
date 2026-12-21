@@ -43,7 +43,7 @@ export interface RecursiveLoopOptions<T> {
   } | null>;
   deterministicPatch?: (
     candidate: T,
-    report: EvaluationReport
+    report: EvaluationReport,
   ) => { candidate: T; notes: string[] };
   initialMessages?: LlmMessage[];
   onSwarmStep?: (entry: SwarmStepEntry) => void;
@@ -169,7 +169,7 @@ export function stripHtmlTagBlocks(
     predicate?: (openTag: string) => boolean;
     replacement?: string;
     trimTrailingWhitespace?: boolean;
-  }
+  },
 ): string {
   const predicate = options?.predicate;
   const replacement = options?.replacement ?? '';
@@ -178,7 +178,7 @@ export function stripHtmlTagBlocks(
   let current = html;
   for (let pass = 0; pass < 8; pass += 1) {
     const ranges = findHtmlTagRanges(current, tagName).filter((range) =>
-      predicate ? predicate(range.openTag) : true
+      predicate ? predicate(range.openTag) : true,
     );
     if (ranges.length === 0) break;
 
@@ -206,7 +206,7 @@ export function stripHtmlTagBlocks(
 export function stripScriptElementsById(
   html: string,
   elementId: string,
-  trimTrailingWhitespace = false
+  trimTrailingWhitespace = false,
 ): string {
   const escapedId = elementId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const idAttrRegex = new RegExp(`\\bid\\s*=\\s*(?:"${escapedId}"|'${escapedId}')`, 'i');
@@ -284,7 +284,7 @@ export interface BlueprintEvalContext {
  */
 export function evaluateBlueprintRubric(
   blueprint: ProductBlueprint,
-  contexts: BlueprintEvalContext[]
+  contexts: BlueprintEvalContext[],
 ): EvaluationReport {
   const findings: RubricFinding[] = [];
 
@@ -338,14 +338,12 @@ export function evaluateBlueprintRubric(
 
   // Repository coverage across landing features, dashboard modules, and repoRoleMap
   const featureRepos = new Set(
-    (blueprint.landing?.features ?? []).map((f) => f.sourceRepo.toLowerCase())
+    (blueprint.landing?.features ?? []).map((f) => f.sourceRepo.toLowerCase()),
   );
   const moduleRepos = new Set(
-    (blueprint.dashboard?.modules ?? []).map((m) => m.repoSlug.toLowerCase())
+    (blueprint.dashboard?.modules ?? []).map((m) => m.repoSlug.toLowerCase()),
   );
-  const roleRepos = new Set(
-    (blueprint.repoRoleMap ?? []).map((r) => r.slug.toLowerCase())
-  );
+  const roleRepos = new Set((blueprint.repoRoleMap ?? []).map((r) => r.slug.toLowerCase()));
 
   const missingFeatureSlugs: string[] = [];
   const missingModuleSlugs: string[] = [];
@@ -546,10 +544,12 @@ export function evaluateHtmlRubric(params: {
       } else {
         // Clone body text without script/style contents
         const bodyClone = doc.body.cloneNode(true) as HTMLElement;
-        bodyClone.querySelectorAll('script, style').forEach((el) => el.remove());
+        for (const el of bodyClone.querySelectorAll('script, style')) {
+          el.remove();
+        }
         visibleText = (bodyClone.textContent || '').trim();
         interactiveControlCount = doc.body.querySelectorAll(
-          'button, input, select, textarea, form, a[href], [role="button"], [role="tab"]'
+          'button, input, select, textarea, form, a[href], [role="button"], [role="tab"]',
         ).length;
       }
 
@@ -564,7 +564,7 @@ export function evaluateHtmlRubric(params: {
         });
       }
       const externalLink = doc.querySelector(
-        'link[rel*="stylesheet"][href^="http://"], link[rel*="stylesheet"][href^="https://"]'
+        'link[rel*="stylesheet"][href^="http://"], link[rel*="stylesheet"][href^="https://"]',
       );
       if (externalLink) {
         findings.push({
@@ -601,7 +601,7 @@ export function evaluateHtmlRubric(params: {
   // 3. Zero external CDN URLs
   for (const hostLabel of findForbiddenCdnHosts(trimmed)) {
     const alreadyReported = findings.some(
-      (f) => f.category === 'external-cdn' && f.message.includes(hostLabel)
+      (f) => f.category === 'external-cdn' && f.message.includes(hostLabel),
     );
     if (!alreadyReported) {
       findings.push({
@@ -615,7 +615,7 @@ export function evaluateHtmlRubric(params: {
   for (const pattern of EXTERNAL_CDN_PATTERNS) {
     if (pattern.regex.test(trimmed)) {
       const alreadyReported = findings.some(
-        (f) => f.category === 'external-cdn' && f.message.includes(pattern.label)
+        (f) => f.category === 'external-cdn' && f.message.includes(pattern.label),
       );
       if (!alreadyReported) {
         findings.push({
@@ -646,14 +646,15 @@ export function evaluateHtmlRubric(params: {
   const htmlWithoutRuntimeBridge = stripScriptElementsById(trimmed, 'repostitch-runtime-bridge');
   const hasEventBinding =
     /(addEventListener|onclick\s*=|onsubmit\s*=|oninput\s*=|onchange\s*=)/i.test(
-      htmlWithoutRuntimeBridge
+      htmlWithoutRuntimeBridge,
     );
   if (!hasEventBinding) {
     findings.push({
       id: 'html-missing-interactivity',
       severity: 'blocking',
       category: 'interactivity',
-      message: 'No interactive JavaScript event bindings (addEventListener/onclick/onsubmit) detected.',
+      message:
+        'No interactive JavaScript event bindings (addEventListener/onclick/onsubmit) detected.',
     });
   }
   if (interactiveControlCount === 0) {
@@ -696,7 +697,7 @@ export function evaluateHtmlRubric(params: {
  * Plan/Generate -> Deterministic Evaluate -> Bounded LLM Critique & Repair -> Converge/Stop.
  */
 export async function runBoundedRecursiveRefinement<T>(
-  options: RecursiveLoopOptions<T>
+  options: RecursiveLoopOptions<T>,
 ): Promise<RecursiveLoopResult<T>> {
   const {
     initialCandidate,
@@ -715,7 +716,7 @@ export async function runBoundedRecursiveRefinement<T>(
 
   const boundedMaxIterations = Math.min(
     HARD_MAX_ITERATIONS,
-    Math.max(1, Math.floor(maxIterations))
+    Math.max(1, Math.floor(maxIterations)),
   );
   const startTime = Date.now();
   const swarmSteps: SwarmStepEntry[] = [];
@@ -739,10 +740,7 @@ export async function runBoundedRecursiveRefinement<T>(
   let iterationsRun = 0;
   let stopReason: ConvergenceReason = bestReport.passed ? 'passed' : 'max_iterations';
   let noImprovementStreak = 0;
-  let estimatedTokensUsed = initialMessages.reduce(
-    (sum, m) => sum + estimateTokens(m.content),
-    0
-  );
+  let estimatedTokensUsed = initialMessages.reduce((sum, m) => sum + estimateTokens(m.content), 0);
   let lastProvider: 'gemini' | 'openrouter' | undefined;
   let lastModel: string | undefined;
   let fallbackReason: string | undefined;
@@ -798,7 +796,9 @@ export async function runBoundedRecursiveRefinement<T>(
       const remainingTimeoutMs = timeoutMs - elapsed;
       if (remainingTimeoutMs <= 500) {
         stopReason = 'timeout';
-        retakeNotes.push(`Stopped at pass ${iteration}: wall-clock timeout (${timeoutMs}ms) reached`);
+        retakeNotes.push(
+          `Stopped at pass ${iteration}: wall-clock timeout (${timeoutMs}ms) reached`,
+        );
         emitStep({
           stage: 'retaker',
           agentName,
@@ -816,7 +816,7 @@ export async function runBoundedRecursiveRefinement<T>(
       if (estimatedTokensUsed >= tokenBudget) {
         stopReason = 'token_budget';
         retakeNotes.push(
-          `Stopped at pass ${iteration}: token budget (~${tokenBudget} tokens) reached`
+          `Stopped at pass ${iteration}: token budget (~${tokenBudget} tokens) reached`,
         );
         emitStep({
           stage: 'retaker',
@@ -834,7 +834,7 @@ export async function runBoundedRecursiveRefinement<T>(
 
       iterationsRun = iteration;
       const critiquePrompt = `Pass ${iteration}/${boundedMaxIterations} audit findings (${currentReport.summary}):\n${formatFindingsForPrompt(
-        currentReport
+        currentReport,
       )}\n\nFix ALL blocking defects while preserving existing structure, styling, and user intent.`;
       messages.push({ role: 'user', content: critiquePrompt });
       estimatedTokensUsed += estimateTokens(critiquePrompt);
@@ -884,7 +884,7 @@ export async function runBoundedRecursiveRefinement<T>(
 
         if (improved) {
           retakeNotes.push(
-            `Pass ${iteration}: improved defect score ${bestReport.score} → ${nextReport.score} (${nextReport.blockingCount} blocking)`
+            `Pass ${iteration}: improved defect score ${bestReport.score} → ${nextReport.score} (${nextReport.blockingCount} blocking)`,
           );
           bestCandidate = repair.candidate;
           bestReport = nextReport;
@@ -896,7 +896,7 @@ export async function runBoundedRecursiveRefinement<T>(
           currentCandidate = repair.candidate;
           currentReport = nextReport;
           retakeNotes.push(
-            `Pass ${iteration}: no score improvement (score ${nextReport.score}, best ${bestReport.score})`
+            `Pass ${iteration}: no score improvement (score ${nextReport.score}, best ${bestReport.score})`,
           );
         }
 
@@ -920,7 +920,7 @@ export async function runBoundedRecursiveRefinement<T>(
         if (noImprovementStreak >= 2) {
           stopReason = 'converged';
           retakeNotes.push(
-            `Converged at pass ${iteration}: 2 consecutive passes without score improvement`
+            `Converged at pass ${iteration}: 2 consecutive passes without score improvement`,
           );
           emitStep({
             stage: 'retaker',

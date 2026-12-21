@@ -20,6 +20,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run test && npm run build",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "secret-check": "node ./scripts/secret-check.mjs",
+    "secret-check:staged": "node ./scripts/secret-check.mjs --staged",
+    "hooks:install": "git config core.hooksPath .githooks",
     "assets": "node scripts/generate-assets.mjs",
     "licenses": "node scripts/licenses.mjs"
   },
@@ -33,6 +39,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/forms": "^0.5.10",
     "@types/react": "^19.3.3",

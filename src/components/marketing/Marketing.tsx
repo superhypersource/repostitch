@@ -1,5 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import type { FaqItem, TemplateGalleryItem, Testimonial } from '../../business/content';
+import {
+  annualSavingsPercent,
+  type BillingCycle,
+  formatPrice,
+  formatPriceSuffix,
+  type Plan,
+} from '../../business/plans';
 import {
   Badge,
   Body,
@@ -12,14 +20,6 @@ import {
   StatusDot,
   Title,
 } from '../../design-system';
-import {
-  annualSavingsPercent,
-  formatPrice,
-  formatPriceSuffix,
-  type BillingCycle,
-  type Plan,
-} from '../../business/plans';
-import type { FaqItem, TemplateGalleryItem, Testimonial } from '../../business/content';
 
 /* ------------------------------- Page hero -------------------------------- */
 export interface PageHeroProps {
@@ -31,24 +31,43 @@ export interface PageHeroProps {
   children?: ReactNode;
 }
 
-export function PageHero({ eyebrow, title, description, actions, align = 'center', children }: PageHeroProps) {
+export function PageHero({
+  eyebrow,
+  title,
+  description,
+  actions,
+  align = 'center',
+  children,
+}: PageHeroProps) {
   const centered = align === 'center';
   return (
     <section className={`relative pt-14 pb-10 ${centered ? 'text-center' : ''}`}>
       <Container>
-        <div className={`flex flex-col gap-gutter-md ${centered ? 'items-center' : 'items-start'} max-w-4xl ${centered ? 'mx-auto' : ''}`}>
+        <div
+          className={`flex flex-col gap-gutter-md ${centered ? 'items-center' : 'items-start'} max-w-4xl ${centered ? 'mx-auto' : ''}`}
+        >
           {eyebrow && (
             <Badge variant="outline" tone="secondary" icon={<StatusDot tone="secondary" pulse />}>
               {eyebrow}
             </Badge>
           )}
-          <Display className="text-display-lg-mobile md:text-[48px] md:leading-[56px]">{title}</Display>
+          <Display className="text-display-lg-mobile md:text-[48px] md:leading-[56px]">
+            {title}
+          </Display>
           {description && (
-            <Body className={`text-body-lg max-w-2xl ${centered ? 'mx-auto text-pretty' : 'text-pretty'}`}>
+            <Body
+              className={`text-body-lg max-w-2xl ${centered ? 'mx-auto text-pretty' : 'text-pretty'}`}
+            >
               {description}
             </Body>
           )}
-          {actions && <div className={`flex flex-wrap items-center gap-2.5 ${centered ? 'justify-center' : ''}`}>{actions}</div>}
+          {actions && (
+            <div
+              className={`flex flex-wrap items-center gap-2.5 ${centered ? 'justify-center' : ''}`}
+            >
+              {actions}
+            </div>
+          )}
           {children}
         </div>
       </Container>
@@ -96,7 +115,9 @@ export function TestimonialCard({ t }: { t: Testimonial }) {
       <figcaption className="mt-auto flex items-center gap-3">
         <span
           className="w-9 h-9 rounded-full flex items-center justify-center font-label text-label-md text-on-primary shrink-0"
-          style={{ background: `linear-gradient(135deg, hsl(${t.hue} 70% 60%), hsl(${(t.hue + 40) % 360} 70% 55%))` }}
+          style={{
+            background: `linear-gradient(135deg, hsl(${t.hue} 70% 60%), hsl(${(t.hue + 40) % 360} 70% 55%))`,
+          }}
           aria-hidden="true"
         >
           {t.name.slice(0, 1)}
@@ -133,8 +154,18 @@ export function FaqAccordion({ items }: { items: FaqItem[] }) {
         >
           <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer list-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md">
             <span className="font-label text-label-lg text-on-surface">{item.question}</span>
-            <span className="shrink-0 text-on-surface-muted group-open:rotate-45 transition-transform" aria-hidden="true">
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <span
+              className="shrink-0 text-on-surface-muted group-open:rotate-45 transition-transform"
+              aria-hidden="true"
+            >
+              <svg
+                className="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
                 <path d="M12 5v14M5 12h14" strokeLinecap="round" />
               </svg>
             </span>
@@ -168,7 +199,11 @@ export function PricingCard({ plan, cycle, current = false, onSelect }: PricingC
     >
       {plan.badge && (
         <span className="absolute -top-2.5 left-6">
-          <Badge variant="soft" tone={plan.highlighted ? 'primary' : 'secondary'} className="whitespace-nowrap">
+          <Badge
+            variant="soft"
+            tone={plan.highlighted ? 'primary' : 'secondary'}
+            className="whitespace-nowrap"
+          >
             {plan.badge}
           </Badge>
         </span>
@@ -187,13 +222,22 @@ export function PricingCard({ plan, cycle, current = false, onSelect }: PricingC
         </span>
       </div>
       {cycle === 'annual' && savings > 0 && (
-        <span className="mt-1.5 font-mono text-[11px] text-success">Save {savings}% vs monthly</span>
+        <span className="mt-1.5 font-mono text-[11px] text-success">
+          Save {savings}% vs monthly
+        </span>
       )}
 
       <ul className="mt-5 flex flex-col gap-2 flex-1">
         {plan.features.map((f) => (
           <li key={f} className="flex items-start gap-2 text-body-md text-on-surface-muted">
-            <svg className="w-4 h-4 shrink-0 mt-0.5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <svg
+              className="w-4 h-4 shrink-0 mt-0.5 text-success"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
               <path d="M20 6L9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             <span>{f}</span>
@@ -236,7 +280,9 @@ export function TemplateCard({
       className="framer-card-hover h-full justify-between gap-3"
       footer={
         <div className="flex items-center justify-between">
-          <Mono className="tabular-nums">{template.repos.length} repos · {template.bootMs}ms</Mono>
+          <Mono className="tabular-nums">
+            {template.repos.length} repos · {template.bootMs}ms
+          </Mono>
           <Button variant="outline" size="sm" onClick={() => onRemix(template)}>
             Remix
           </Button>
@@ -248,12 +294,19 @@ export function TemplateCard({
           <Title className="text-title-md text-on-surface truncate">{template.name}</Title>
           <span className="font-mono text-mono-sm text-secondary truncate">{template.tagline}</span>
         </div>
-        <Badge variant="soft" tone="secondary" className="shrink-0">{template.category}</Badge>
+        <Badge variant="soft" tone="secondary" className="shrink-0">
+          {template.category}
+        </Badge>
       </header>
       <p className="text-body-md text-on-surface-muted line-clamp-3">{template.description}</p>
       <div className="flex flex-wrap gap-1.5">
         {template.repos.slice(0, 3).map((repo) => (
-          <Chip key={repo} variant="repo" dot={repo.length % 2 === 0 ? 'primary' : 'secondary'} className="text-[11px]">
+          <Chip
+            key={repo}
+            variant="repo"
+            dot={repo.length % 2 === 0 ? 'primary' : 'secondary'}
+            className="text-[11px]"
+          >
             {repo}
           </Chip>
         ))}

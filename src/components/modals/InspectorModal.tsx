@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { InteractiveCard, cardFocusRingStyles } from '../../design-system';
-import { fetchRepoComponentSource } from '../../services/github';
-import { analyzeStitchPossibilities } from '../../services/containerBundler';
 import { useShallow } from 'zustand/react/shallow';
+import { cardFocusRingStyles, InteractiveCard } from '../../design-system';
+import { analyzeStitchPossibilities } from '../../services/containerBundler';
+import { fetchRepoComponentSource } from '../../services/github';
 import { useStitchStore } from '../../store/useStitchStore';
 
 export function InspectorModal() {
@@ -29,12 +29,12 @@ export function InspectorModal() {
       refreshRepoFromGitHub: s.refreshRepoFromGitHub,
       openGitHubModal: s.openGitHubModal,
       runStitch: s.runStitch,
-    }))
+    })),
   );
 
   const repo = useMemo(
     () => workspaceRepos.find((r) => r.id === inspectedRepoId) ?? null,
-    [workspaceRepos, inspectedRepoId]
+    [workspaceRepos, inspectedRepoId],
   );
 
   const [filterQuery, setFilterQuery] = useState('');
@@ -44,14 +44,17 @@ export function InspectorModal() {
   const [fetchedSources, setFetchedSources] = useState<Record<string, string>>({});
   const [loadingSource, setLoadingSource] = useState(false);
 
+  const repoId = repo?.id;
+  const firstComponentId = repo?.components[0]?.id ?? null;
+
   useEffect(() => {
-    if (repo) {
+    if (repoId) {
       setFilterQuery('');
-      setPreviewComponentId(repo.components[0]?.id ?? null);
+      setPreviewComponentId(firstComponentId);
       setPreviewTab('render');
       setCopiedSource(false);
     }
-  }, [repo?.id]);
+  }, [repoId, firstComponentId]);
 
   useEffect(() => {
     if (!repo) return;
@@ -90,7 +93,7 @@ export function InspectorModal() {
       repo.repo,
       repo.selectedBranch,
       activePreviewComponent.filePath,
-      githubToken
+      githubToken,
     )
       .then((code) => {
         if (!cancelled) {
@@ -111,12 +114,14 @@ export function InspectorModal() {
 
   if (!repo) return null;
 
-  const filteredComponents = repo.components.filter((c) =>
-    c.name.toLowerCase().includes(filterQuery.trim().toLowerCase()) ||
-    c.filePath.toLowerCase().includes(filterQuery.trim().toLowerCase())
+  const filteredComponents = repo.components.filter(
+    (c) =>
+      c.name.toLowerCase().includes(filterQuery.trim().toLowerCase()) ||
+      c.filePath.toLowerCase().includes(filterQuery.trim().toLowerCase()),
   );
 
-  const componentIdentifier = (activePreviewComponent?.name ?? 'Module').replace(/[^a-zA-Z0-9]/g, '') || 'Module';
+  const componentIdentifier =
+    (activePreviewComponent?.name ?? 'Module').replace(/[^a-zA-Z0-9]/g, '') || 'Module';
   const activeSourceCode =
     fetchedSources[sourceCacheKey] ||
     [
@@ -140,17 +145,19 @@ export function InspectorModal() {
   const possibilities = analyzeStitchPossibilities([repo]);
 
   return (
-    <div
-      className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeInspector();
-      }}
-    >
+    <div className="fixed inset-0 z-40 bg-background/70 backdrop-blur-sm flex items-center justify-center p-gutter-md sm:p-gutter-lg">
+      <button
+        type="button"
+        aria-label="Close inspector modal"
+        tabIndex={-1}
+        onClick={closeInspector}
+        className="absolute inset-0 w-full h-full cursor-default"
+      />
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="inspector-repo-title"
-        className="w-full max-w-[960px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-[960px] max-h-[92vh] rounded-lg bg-surface-muted/95 backdrop-blur-xl border border-outline shadow-[0_24px_80px_rgba(0,0,0,0.8),0_0_48px_rgba(139,92,246,0.14)] flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
         <header className="px-gutter-lg py-4 border-b border-outline bg-surface/60 flex flex-wrap items-center justify-between gap-gutter-md shrink-0">
@@ -331,7 +338,9 @@ export function InspectorModal() {
 
             {/* Category 2: Styling & Theme */}
             <div className="flex flex-col gap-2">
-              <h2 className="font-label text-label-md text-on-surface-muted">Styling &amp; Theme</h2>
+              <h2 className="font-label text-label-md text-on-surface-muted">
+                Styling &amp; Theme
+              </h2>
               <div className="flex flex-col gap-1.5">
                 <label className="flex items-center justify-between gap-3 px-3 py-2 rounded bg-surface border border-outline hover:border-outline-strong cursor-pointer">
                   <span className="flex items-center gap-2.5">
@@ -400,7 +409,8 @@ export function InspectorModal() {
             <div className="flex flex-col gap-2 flex-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-mono-sm text-on-surface truncate">
-                  {activePreviewComponent?.name ?? 'Component'} · {activePreviewComponent?.category ?? 'ui'}
+                  {activePreviewComponent?.name ?? 'Component'} ·{' '}
+                  {activePreviewComponent?.category ?? 'ui'}
                 </span>
                 <div className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline">
                   <button
@@ -456,23 +466,39 @@ export function InspectorModal() {
                     <>
                       <div className="flex justify-end">
                         <div className="max-w-[82%] px-3 py-2 rounded-md bg-surface-elevated border border-outline-strong text-body-md text-on-surface">
-                          Wire <span className="font-mono text-mono-sm text-primary">{activePreviewComponent.name}</span> from{' '}
-                          <span className="font-mono text-mono-sm text-secondary">{repo.slug}</span> into the canvas state.
+                          Wire{' '}
+                          <span className="font-mono text-mono-sm text-primary">
+                            {activePreviewComponent.name}
+                          </span>{' '}
+                          from{' '}
+                          <span className="font-mono text-mono-sm text-secondary">{repo.slug}</span>{' '}
+                          into the canvas state.
                         </div>
                       </div>
                       <div className="flex items-start gap-2.5">
-                        <span className="w-6 h-6 rounded bg-primary-soft border border-primary/50 flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
-                          <span className="material-symbols-outlined text-[14px] text-on-primary-soft">smart_toy</span>
+                        <span
+                          className="w-6 h-6 rounded bg-primary-soft border border-primary/50 flex items-center justify-center shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        >
+                          <span className="material-symbols-outlined text-[14px] text-on-primary-soft">
+                            smart_toy
+                          </span>
                         </span>
                         <div className="flex-1 rounded-md bg-surface border border-outline p-3 flex flex-col gap-2">
                           <p className="text-body-md text-on-surface">
-                            Connected <span className="font-mono text-mono-sm text-secondary">{activePreviewComponent.filePath}</span> to your agent stream.
+                            Connected{' '}
+                            <span className="font-mono text-mono-sm text-secondary">
+                              {activePreviewComponent.filePath}
+                            </span>{' '}
+                            to your agent stream.
                           </p>
                           <div className="flex items-center gap-2 pt-1">
                             <span className="px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
                               {repo.mockDataMode ? 'auto-mocked-sse' : 'live-endpoint'}
                             </span>
-                            <span className="font-mono text-mono-sm text-success tabular-nums">42 tok/s</span>
+                            <span className="font-mono text-mono-sm text-success tabular-nums">
+                              42 tok/s
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -480,47 +506,81 @@ export function InspectorModal() {
                   ) : activePreviewComponent?.category === 'tool' ? (
                     <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-3 canvas-dot-grid">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-[11px] text-secondary">{activePreviewComponent.name}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted">Tool / MCP Node</span>
+                        <span className="font-mono text-[11px] text-secondary">
+                          {activePreviewComponent.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted">
+                          Tool / MCP Node
+                        </span>
                       </div>
                       <div className="grid grid-cols-3 gap-2 my-auto">
-                        <div className="p-2.5 rounded bg-surface-elevated border border-primary/50 font-mono text-[11px] text-on-surface">Input Schema</div>
-                        <div className="p-2.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-on-surface-muted">Invoke</div>
-                        <div className="p-2.5 rounded bg-surface-elevated border border-secondary/50 font-mono text-[11px] text-secondary">Result</div>
+                        <div className="p-2.5 rounded bg-surface-elevated border border-primary/50 font-mono text-[11px] text-on-surface">
+                          Input Schema
+                        </div>
+                        <div className="p-2.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-on-surface-muted">
+                          Invoke
+                        </div>
+                        <div className="p-2.5 rounded bg-surface-elevated border border-secondary/50 font-mono text-[11px] text-secondary">
+                          Result
+                        </div>
                       </div>
-                      <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
+                      <span className="font-mono text-[11px] text-on-surface-muted truncate">
+                        {activePreviewComponent.filePath}
+                      </span>
                     </div>
                   ) : activePreviewComponent?.category === 'api' ? (
                     <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-label text-label-md text-on-surface">{activePreviewComponent.name}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-success/15 text-success font-mono text-[10px]">200 OK · Mocked</span>
+                        <span className="font-label text-label-md text-on-surface">
+                          {activePreviewComponent.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-success/15 text-success font-mono text-[10px]">
+                          200 OK · Mocked
+                        </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="p-2 rounded bg-background border border-outline">
-                          <div className="font-mono text-[10px] text-on-surface-muted">Transport</div>
-                          <div className="font-mono text-mono-sm text-on-surface">{repo.mockDataMode ? 'In-Browser Shim' : 'REST / SSE'}</div>
+                          <div className="font-mono text-[10px] text-on-surface-muted">
+                            Transport
+                          </div>
+                          <div className="font-mono text-mono-sm text-on-surface">
+                            {repo.mockDataMode ? 'In-Browser Shim' : 'REST / SSE'}
+                          </div>
                         </div>
                         <div className="p-2 rounded bg-background border border-outline">
                           <div className="font-mono text-[10px] text-on-surface-muted">Layer</div>
-                          <div className="font-mono text-mono-sm text-secondary">{repo.architectureLayer}</div>
+                          <div className="font-mono text-mono-sm text-secondary">
+                            {repo.architectureLayer}
+                          </div>
                         </div>
                       </div>
-                      <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
+                      <span className="font-mono text-[11px] text-on-surface-muted truncate">
+                        {activePreviewComponent.filePath}
+                      </span>
                     </div>
                   ) : activePreviewComponent?.category === 'theme' ? (
                     <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-label text-label-md text-on-surface">{activePreviewComponent.name}</span>
+                        <span className="font-label text-label-md text-on-surface">
+                          {activePreviewComponent.name}
+                        </span>
                         <span className="font-mono text-[11px] text-secondary">Design Tokens</span>
                       </div>
                       <div className="grid grid-cols-4 gap-2 my-auto">
-                        <div className="h-10 rounded bg-background border border-outline" title="#09090B" />
-                        <div className="h-10 rounded bg-surface border border-outline-strong" title="#18181B" />
+                        <div
+                          className="h-10 rounded bg-background border border-outline"
+                          title="#09090B"
+                        />
+                        <div
+                          className="h-10 rounded bg-surface border border-outline-strong"
+                          title="#18181B"
+                        />
                         <div className="h-10 rounded bg-primary" title="#8B5CF6" />
                         <div className="h-10 rounded bg-secondary" title="#06B6D4" />
                       </div>
-                      <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
+                      <span className="font-mono text-[11px] text-on-surface-muted truncate">
+                        {activePreviewComponent.filePath}
+                      </span>
                     </div>
                   ) : (
                     <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-2">
@@ -533,7 +593,11 @@ export function InspectorModal() {
                         </span>
                       </div>
                       <p className="text-body-md text-on-surface-muted">
-                        Isolated sandbox wrapper for <span className="font-mono text-mono-sm text-secondary">{activePreviewComponent?.filePath ?? 'src/index.tsx'}</span>.
+                        Isolated sandbox wrapper for{' '}
+                        <span className="font-mono text-mono-sm text-secondary">
+                          {activePreviewComponent?.filePath ?? 'src/index.tsx'}
+                        </span>
+                        .
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <span className="px-2 py-0.5 rounded-sm bg-background border border-outline font-mono text-[11px] text-on-surface-muted">
@@ -571,7 +635,7 @@ export function InspectorModal() {
                     mockProvider: repo.mockDataMode ? 'auto-mocked-sse' : 'disabled',
                   },
                   null,
-                  2
+                  2,
                 )}
               </pre>
             </div>

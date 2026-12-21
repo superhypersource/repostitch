@@ -55,7 +55,7 @@ describe('escapeHtml', () => {
     expect(escapeHtml('>')).toBe('&gt;');
     expect(escapeHtml('"')).toBe('&quot;');
     expect(escapeHtml('<div class="a & b">hello</div>')).toBe(
-      '&lt;div class=&quot;a &amp; b&quot;&gt;hello&lt;/div&gt;'
+      '&lt;div class=&quot;a &amp; b&quot;&gt;hello&lt;/div&gt;',
     );
   });
 

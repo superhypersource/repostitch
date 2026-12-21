@@ -44,9 +44,8 @@ vi.mock('react-router', () => ({
   useLocation: () => ({ pathname: '/workspace', search: '', hash: '', state: null, key: 'test' }),
 }));
 
-const injectSpy = vi.fn<
-  typeof import('../services/generativeUiEngine').injectGuaranteedBaseStyles
->();
+const injectSpy =
+  vi.fn<typeof import('../services/generativeUiEngine').injectGuaranteedBaseStyles>();
 
 vi.mock('../services/generativeUiEngine', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/generativeUiEngine')>();
@@ -185,7 +184,7 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
       },
       useSyncExternalStore<T>(
         subscribe: (onStoreChange: () => void) => () => void,
-        getSnapshot: () => T
+        getSnapshot: () => T,
       ) {
         const idx = hookIndex++;
         const snapshot = getSnapshot();
@@ -240,7 +239,7 @@ function mountWithHooks(Component: () => React.ReactNode): MountedComponent {
 
 const sourceModules = import.meta.glob<string>(
   ['../**/*.ts', '../**/*.tsx', '!**/*.test.ts', '!**/*.test.tsx'],
-  { query: '?raw', import: 'default', eager: true }
+  { query: '?raw', import: 'default', eager: true },
 );
 
 describe('Zustand selector scoping and preview style memoization', () => {
@@ -293,7 +292,7 @@ describe('Zustand selector scoping and preview style memoization', () => {
       githubModal,
       importSheet,
       geminiModal,
-      briefModal
+      briefModal,
     );
 
     const allComponents = [
@@ -309,20 +308,15 @@ describe('Zustand selector scoping and preview style memoization', () => {
       geminiModal,
       briefModal,
     ];
-    const modals = [
-      inspector,
-      exportModal,
-      githubModal,
-      importSheet,
-      geminiModal,
-      briefModal,
-    ];
+    const modals = [inspector, exportModal, githubModal, importSheet, geminiModal, briefModal];
 
     // Initial LivePreviewPane render invokes injectGuaranteedBaseStyles once
     expect(injectSpy).toHaveBeenCalledTimes(1);
 
     // 1. Simulate 60Hz canvas node drag via 60 updateNodePosition mutations
-    allComponents.forEach((c) => c.resetRenderCount());
+    allComponents.forEach((c) => {
+      c.resetRenderCount();
+    });
     injectSpy.mockClear();
 
     const targetRepoId = useStitchStore.getState().workspaceRepos[0]?.id ?? 'stitched-frontend';
@@ -335,11 +329,15 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(preview.getRenderCount()).toBe(0);
     expect(consoleDrawer.getRenderCount()).toBe(0);
     expect(sidebar.getRenderCount()).toBe(0);
-    modals.forEach((m) => expect(m.getRenderCount()).toBe(0));
+    modals.forEach((m) => {
+      expect(m.getRenderCount()).toBe(0);
+    });
     expect(injectSpy).toHaveBeenCalledTimes(0);
 
     // 2. Simulate 50 rapid WebContainer stdout log entries via appendLog
-    allComponents.forEach((c) => c.resetRenderCount());
+    allComponents.forEach((c) => {
+      c.resetRenderCount();
+    });
     injectSpy.mockClear();
 
     for (let i = 0; i < 50; i++) {
@@ -351,11 +349,15 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(preview.getRenderCount()).toBe(0);
     expect(canvas.getRenderCount()).toBe(0);
     expect(sidebar.getRenderCount()).toBe(0);
-    modals.forEach((m) => expect(m.getRenderCount()).toBe(0));
+    modals.forEach((m) => {
+      expect(m.getRenderCount()).toBe(0);
+    });
     expect(injectSpy).toHaveBeenCalledTimes(0);
 
     // 3. Simulate sidebar repository search updates via setRepoSearchQuery
-    allComponents.forEach((c) => c.resetRenderCount());
+    allComponents.forEach((c) => {
+      c.resetRenderCount();
+    });
     injectSpy.mockClear();
 
     useStitchStore.getState().setRepoSearchQuery('shadcn');
@@ -367,7 +369,9 @@ describe('Zustand selector scoping and preview style memoization', () => {
     expect(canvas.getRenderCount()).toBe(0);
     expect(preview.getRenderCount()).toBe(0);
     expect(consoleDrawer.getRenderCount()).toBe(0);
-    modals.forEach((m) => expect(m.getRenderCount()).toBe(0));
+    modals.forEach((m) => {
+      expect(m.getRenderCount()).toBe(0);
+    });
     expect(injectSpy).toHaveBeenCalledTimes(0);
 
     // 4. Verify injectGuaranteedBaseStyles is memoized across unrelated LivePreviewPane re-renders
@@ -385,7 +389,7 @@ describe('Zustand selector scoping and preview style memoization', () => {
     const versions = useStitchStore.getState().htmlVersions[surface];
     const activeIdx = useStitchStore.getState().activeHtmlVersionIndex[surface] ?? 0;
     const updatedVersions = versions.map((v, idx) =>
-      idx === activeIdx ? { ...v, html: `${v.html}\n<!-- updated -->` } : v
+      idx === activeIdx ? { ...v, html: `${v.html}\n<!-- updated -->` } : v,
     );
     useStitchStore.setState((s) => ({
       htmlVersions: {

@@ -7,9 +7,9 @@ import { PassThrough } from 'node:stream';
 import JSZip from 'jszip';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  handleMcpMessage,
   MCP_PROTOCOL_VERSION,
   REPOSTITCH_MCP_TOOLS,
-  handleMcpMessage,
   startMcpStdioServer,
 } from './repostitch-mcp.mjs';
 
@@ -32,7 +32,12 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
   it('supports initialize (2025-03-26, tools+logging), ping, tools/list, and -32602 on unknown tools', async () => {
     expect(MCP_PROTOCOL_VERSION).toBe('2025-03-26');
 
-    const init = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    const init = await handleMcpMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {},
+    });
     expect(init?.result?.protocolVersion).toBe('2025-03-26');
     expect(init?.result?.capabilities?.tools).toBeDefined();
     expect(init?.result?.capabilities?.logging).toBeDefined();
@@ -49,7 +54,7 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
         'repostitch_projects_create',
         'repostitch_stitch',
         'repostitch_export',
-      ])
+      ]),
     );
     expect(REPOSTITCH_MCP_TOOLS.length).toBe(5);
 
@@ -83,7 +88,7 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
         res.end(
           JSON.stringify({
             data: { id: 'proj-2', slug: 'mcp-stitch', repoSlugs: ['a/b'], presetId: 'framer' },
-          })
+          }),
         );
         return;
       }
@@ -121,13 +126,20 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
             _meta: { progressToken: 'who-1' },
           },
         },
-        { sendNotification: (frame: { method?: string; params?: Record<string, unknown> }) => notifications.push(frame) }
+        {
+          sendNotification: (frame: { method?: string; params?: Record<string, unknown> }) =>
+            notifications.push(frame),
+        },
       );
       expect(whoamiRes?.result?.isError).toBe(false);
-      expect(JSON.parse(whoamiRes?.result?.content[0].text).user.email).toBe('agent@superhypersource.dev');
-      expect(notifications.some((n) => n.method === 'notifications/progress' && n.params?.progressToken === 'who-1')).toBe(
-        true
+      expect(JSON.parse(whoamiRes?.result?.content[0].text).user.email).toBe(
+        'agent@superhypersource.dev',
       );
+      expect(
+        notifications.some(
+          (n) => n.method === 'notifications/progress' && n.params?.progressToken === 'who-1',
+        ),
+      ).toBe(true);
 
       const listRes = await handleMcpMessage({
         jsonrpc: '2.0',
@@ -170,7 +182,12 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
     const done = startMcpStdioServer({
       input,
       output,
-      requestFn: (_apiUrl: string, _token: string, _reqPath: string, opts: { signal?: AbortSignal }) =>
+      requestFn: (
+        _apiUrl: string,
+        _token: string,
+        _reqPath: string,
+        opts: { signal?: AbortSignal },
+      ) =>
         new Promise((_resolve, reject) => {
           markStarted();
           const onAbort = () => {
@@ -193,7 +210,7 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
         id: 99,
         method: 'tools/call',
         params: { name: 'repostitch_whoami', arguments: {} },
-      })}\n`
+      })}\n`,
     );
     await started;
     input.write(
@@ -201,7 +218,7 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
         jsonrpc: '2.0',
         method: 'notifications/cancelled',
         params: { requestId: 99, reason: 'client_cancelled' },
-      })}\n`
+      })}\n`,
     );
     input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'ping' })}\n`);
     input.end();
@@ -236,7 +253,9 @@ describe('repostitch MCP 2025-03-26 stdio server', () => {
       stderr += chunk;
     });
 
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`);
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`,
+    );
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' })}\n`);
     child.stdin.end();
 

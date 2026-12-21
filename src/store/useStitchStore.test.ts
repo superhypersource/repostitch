@@ -48,9 +48,8 @@ vi.mock('../services/shareState', async (importOriginal) => {
   saveLocalWorkspaceSnapshotSpy.mockImplementation(actual.saveLocalWorkspaceSnapshot);
   return {
     ...actual,
-    saveLocalWorkspaceSnapshot: (
-      ...args: Parameters<typeof actual.saveLocalWorkspaceSnapshot>
-    ) => saveLocalWorkspaceSnapshotSpy(...args),
+    saveLocalWorkspaceSnapshot: (...args: Parameters<typeof actual.saveLocalWorkspaceSnapshot>) =>
+      saveLocalWorkspaceSnapshotSpy(...args),
   };
 });
 
@@ -77,14 +76,15 @@ function delay(ms: number): Promise<void> {
 
 function makeStubLiveRepo(
   input: string,
-  options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }
+  options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem },
 ): RepoItem {
   const parsed = githubModule.parseGitHubRepoUrl(input);
   const owner = options?.existing?.owner ?? parsed?.owner ?? 'acme';
   const repo = options?.existing?.repo ?? parsed?.repo ?? input;
   const slug = options?.existing?.slug ?? parsed?.displaySlug ?? `${owner}/${repo}`;
   return {
-    ...(options?.existing ?? githubModule.createPlaceholderRepo(input, options?.accent ?? 'primary')),
+    ...(options?.existing ??
+      githubModule.createPlaceholderRepo(input, options?.accent ?? 'primary')),
     id: options?.existing?.id ?? slug,
     slug,
     owner,
@@ -196,16 +196,21 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
     let maxObservedConcurrency = 0;
     let seededCountOnFirstFetch = 0;
 
-    fetchGitHubRepoSpy.mockImplementation(async (input: string, options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }) => {
-      if (seededCountOnFirstFetch === 0) {
-        seededCountOnFirstFetch = useStitchStore.getState().workspaceRepos.length;
-      }
-      inFlight += 1;
-      maxObservedConcurrency = Math.max(maxObservedConcurrency, inFlight);
-      await delay(15);
-      inFlight -= 1;
-      return makeStubLiveRepo(input, options);
-    });
+    fetchGitHubRepoSpy.mockImplementation(
+      async (
+        input: string,
+        options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem },
+      ) => {
+        if (seededCountOnFirstFetch === 0) {
+          seededCountOnFirstFetch = useStitchStore.getState().workspaceRepos.length;
+        }
+        inFlight += 1;
+        maxObservedConcurrency = Math.max(maxObservedConcurrency, inFlight);
+        await delay(15);
+        inFlight -= 1;
+        return makeStubLiveRepo(input, options);
+      },
+    );
 
     await useStitchStore.getState().importReposFromSheet(slugs, webUrls);
 
@@ -222,8 +227,10 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
     expect(state.externalContextUrls).toEqual(webUrls);
     expect(
       state.consoleLogs.some((l) =>
-        l.message.includes('[url-bridge] Bridged 1 external web/OpenAPI/spec URL(s) into product context.')
-      )
+        l.message.includes(
+          '[url-bridge] Bridged 1 external web/OpenAPI/spec URL(s) into product context.',
+        ),
+      ),
     ).toBe(true);
   });
 
@@ -231,10 +238,15 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
     const slugs = Array.from({ length: 12 }, (_, i) => `bench/service-${i + 1}`);
     const stubDelayMs = 25;
 
-    fetchGitHubRepoSpy.mockImplementation(async (input: string, options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }) => {
-      await delay(stubDelayMs);
-      return makeStubLiveRepo(input, options);
-    });
+    fetchGitHubRepoSpy.mockImplementation(
+      async (
+        input: string,
+        options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem },
+      ) => {
+        await delay(stubDelayMs);
+        return makeStubLiveRepo(input, options);
+      },
+    );
 
     // Serial baseline: 12 sequential addRepoToCanvas calls + inventProduct
     resetStoreForBatchImport();
@@ -261,7 +273,7 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
 
     const speedup = serialDurationMs / parallelDurationMs;
     console.info(
-      `[benchmark] 12-repo import: serial=${serialDurationMs.toFixed(1)}ms (${serialHtmlBuilds} HTML builds, ${serialPersists} persists) vs parallel=${parallelDurationMs.toFixed(1)}ms (${parallelHtmlBuilds} HTML builds, ${parallelPersists} persists) -> ${speedup.toFixed(2)}x speedup`
+      `[benchmark] 12-repo import: serial=${serialDurationMs.toFixed(1)}ms (${serialHtmlBuilds} HTML builds, ${serialPersists} persists) vs parallel=${parallelDurationMs.toFixed(1)}ms (${parallelHtmlBuilds} HTML builds, ${parallelPersists} persists) -> ${speedup.toFixed(2)}x speedup`,
     );
 
     expect(serialHtmlBuilds).toBe(65);
@@ -306,7 +318,7 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
 
     const stubFetch = async (
       input: string,
-      options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }
+      options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem },
     ) => {
       await delay(5);
       if (input === 'corp/private-api') {
@@ -359,8 +371,9 @@ describe('useStitchStore importReposFromSheet bounded concurrency and single syn
 
   it('preserves immediate buildGraphSyncedPatch and persistWorkspaceState on single addRepoToCanvas', async () => {
     resetStoreForBatchImport();
-    fetchGitHubRepoSpy.mockImplementation(async (input: string, options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }) =>
-      makeStubLiveRepo(input, options)
+    fetchGitHubRepoSpy.mockImplementation(
+      async (input: string, options?: { accent?: 'primary' | 'secondary'; existing?: RepoItem }) =>
+        makeStubLiveRepo(input, options),
     );
 
     await useStitchStore.getState().addRepoToCanvas('acme/single-repo');
@@ -376,10 +389,10 @@ describe('useStitchStore lazy initialization', () => {
     vi.resetModules();
 
     const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
-      '../services/generativeUiEngine'
+      '../services/generativeUiEngine',
     );
     const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
-      '../services/productSynthesizer'
+      '../services/productSynthesizer',
     );
 
     const buildLocalStitchHtmlSpy = vi.fn(actualUi.buildLocalStitchHtml);
@@ -486,16 +499,18 @@ describe('useStitchStore active repository selection', () => {
     vi.resetModules();
 
     const actualUi = await vi.importActual<typeof import('../services/generativeUiEngine')>(
-      '../services/generativeUiEngine'
+      '../services/generativeUiEngine',
     );
     const actualSynth = await vi.importActual<typeof import('../services/productSynthesizer')>(
-      '../services/productSynthesizer'
+      '../services/productSynthesizer',
     );
 
-    const synthesizeProductBlueprintSpy = vi.fn(async (input: { repos: Array<{ id: string }> }) => ({
-      ...actualSynth.buildLocalBlueprint('Test', []),
-      productName: `Invented (${input.repos.length})`,
-    }));
+    const synthesizeProductBlueprintSpy = vi.fn(
+      async (input: { repos: Array<{ id: string }> }) => ({
+        ...actualSynth.buildLocalBlueprint('Test', []),
+        productName: `Invented (${input.repos.length})`,
+      }),
+    );
     const generateStitchHtmlSpy = vi.fn(async () => ({
       html: '<html><body>generated</body></html>',
       source: 'local' as const,
@@ -542,21 +557,21 @@ describe('useStitchStore active repository selection', () => {
       expect(synthesizeProductBlueprintSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
-        })
+        }),
       );
 
       await isolatedStore.getState().generateDesign('dashboard');
       expect(generateStitchHtmlSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
-        })
+        }),
       );
 
       await isolatedStore.getState().refineDesign('Make header bolder');
       expect(refineStitchHtmlSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
-        })
+        }),
       );
 
       isolatedStore.getState().runStitch();
@@ -566,7 +581,7 @@ describe('useStitchStore active repository selection', () => {
       expect(stitchAndRunInWebContainerSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: [expect.objectContaining({ id: onlyConnectedRepo.id })],
-        })
+        }),
       );
 
       // No connections: should fall back to all workspaceRepos
@@ -576,21 +591,21 @@ describe('useStitchStore active repository selection', () => {
       expect(synthesizeProductBlueprintSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: allRepos,
-        })
+        }),
       );
 
       await isolatedStore.getState().generateDesign('dashboard');
       expect(generateStitchHtmlSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: allRepos,
-        })
+        }),
       );
 
       await isolatedStore.getState().refineDesign('Tighten spacing');
       expect(refineStitchHtmlSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: allRepos,
-        })
+        }),
       );
 
       isolatedStore.getState().runStitch();
@@ -600,7 +615,7 @@ describe('useStitchStore active repository selection', () => {
       expect(stitchAndRunInWebContainerSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
           repos: allRepos,
-        })
+        }),
       );
     } finally {
       vi.doUnmock('../services/productSynthesizer');
@@ -614,9 +629,8 @@ describe('useStitchStore fetch error preservation, retry, and token auto-retry',
   it('preserves real fetch error messages in statusNotice and recovers via retryRepoFetch', async () => {
     vi.resetModules();
 
-    const actualGithub = await vi.importActual<typeof import('../services/github')>(
-      '../services/github'
-    );
+    const actualGithub =
+      await vi.importActual<typeof import('../services/github')>('../services/github');
     const fetchGitHubRepoMock = vi.fn();
 
     vi.doMock('../services/github', () => ({
@@ -689,10 +703,11 @@ describe('useStitchStore fetch error preservation, retry, and token auto-retry',
   it('preserves real fetch error messages in launchWorkspaceWithRepos', async () => {
     vi.resetModules();
 
-    const actualGithub = await vi.importActual<typeof import('../services/github')>(
-      '../services/github'
-    );
-    const fetchGitHubRepoMock = vi.fn().mockRejectedValue(new Error('Network timeout fetching repo'));
+    const actualGithub =
+      await vi.importActual<typeof import('../services/github')>('../services/github');
+    const fetchGitHubRepoMock = vi
+      .fn()
+      .mockRejectedValue(new Error('Network timeout fetching repo'));
 
     vi.doMock('../services/github', () => ({
       ...actualGithub,
@@ -717,9 +732,8 @@ describe('useStitchStore fetch error preservation, retry, and token auto-retry',
   it('automatically retries errored and rate-limited canvas repos when connectGitHubToken succeeds', async () => {
     vi.resetModules();
 
-    const actualGithub = await vi.importActual<typeof import('../services/github')>(
-      '../services/github'
-    );
+    const actualGithub =
+      await vi.importActual<typeof import('../services/github')>('../services/github');
     const fetchGitHubRepoMock = vi.fn();
     const validateGitHubTokenMock = vi.fn().mockResolvedValue({
       login: 'octocat',
@@ -757,25 +771,27 @@ describe('useStitchStore fetch error preservation, retry, and token auto-retry',
       expect(rateLimitedRepo.isRateLimited).toBe(true);
       expect(privateRepo.fetchStatus).toBe('error');
 
-      fetchGitHubRepoMock.mockImplementation(async (slug: string, opts?: { token?: string | null }) => ({
-        ...actualGithub.createPlaceholderRepo(slug, 'primary'),
-        fetchStatus: 'live' as const,
-        isRateLimited: false,
-        fetchError: undefined,
-        statusNotice: undefined,
-        description: `Fetched with token ${opts?.token}`,
-        components: [
-          {
-            id: `${slug}-comp`,
-            name: 'HeroCard',
-            filePath: 'src/HeroCard.tsx',
-            sizeKb: 8,
-            selected: true,
-            category: 'ui' as const,
-            propsContract: {},
-          },
-        ],
-      }));
+      fetchGitHubRepoMock.mockImplementation(
+        async (slug: string, opts?: { token?: string | null }) => ({
+          ...actualGithub.createPlaceholderRepo(slug, 'primary'),
+          fetchStatus: 'live' as const,
+          isRateLimited: false,
+          fetchError: undefined,
+          statusNotice: undefined,
+          description: `Fetched with token ${opts?.token}`,
+          components: [
+            {
+              id: `${slug}-comp`,
+              name: 'HeroCard',
+              filePath: 'src/HeroCard.tsx',
+              sizeKb: 8,
+              selected: true,
+              category: 'ui' as const,
+              propsContract: {},
+            },
+          ],
+        }),
+      );
 
       await isolatedStore.getState().connectGitHubToken('ghp_test_token_12345');
 
@@ -814,10 +830,10 @@ describe('useStitchStore canvas undo/redo history', () => {
 
     isolatedStore.getState().undoCanvas();
     expect(isolatedStore.getState().workspaceRepos.map((r) => r.id)).toEqual(
-      initialRepos.map((r) => r.id)
+      initialRepos.map((r) => r.id),
     );
     expect(isolatedStore.getState().connections.map((c) => c.id)).toEqual(
-      initialConnections.map((c) => c.id)
+      initialConnections.map((c) => c.id),
     );
     expect(isolatedStore.getState().nodePositions).toEqual(initialPositions);
     expect(isolatedStore.getState().canvasRedoStack).toHaveLength(1);

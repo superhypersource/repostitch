@@ -84,7 +84,9 @@ export function loadLocalWorkspaceSnapshot(): WorkspaceShareSnapshot | null {
       v: 1,
       projectTitle: parsed.projectTitle || 'My AI Workspace Stitch',
       repoSlugs: parsed.repoSlugs.filter((s): s is string => typeof s === 'string').slice(0, 12),
-      externalContextUrls: Array.isArray(parsed.externalContextUrls) ? parsed.externalContextUrls : [],
+      externalContextUrls: Array.isArray(parsed.externalContextUrls)
+        ? parsed.externalContextUrls
+        : [],
       designPresetId: parsed.designPresetId || 'auto',
       surfaceMode: parsed.surfaceMode || 'dashboard',
       productBrief: parsed.productBrief,
