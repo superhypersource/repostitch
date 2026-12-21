@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { GitHubIcon } from '../Logo';
+import { Tab, TabList, TabPanel, Tabs } from '../../design-system';
 import { useShallow } from 'zustand/react/shallow';
 import { useStitchStore } from '../../store/useStitchStore';
 import {
@@ -941,34 +942,34 @@ export function ExportShareModal() {
             </div>
 
             {activeExportPanel === 'deploy' && (
+              <Tabs
+                value={deployProvider}
+                onValueChange={(v) => setDeployProvider(v as DeployProvider)}
+              >
               <div className="p-4 rounded-md bg-surface border border-secondary/40 flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-label text-label-md text-on-surface">
                     Deploy Live to Cloud Hosting
                   </span>
-                  <div
-                    role="tablist"
+                  <TabList
                     aria-label="Cloud hosting provider"
                     className="inline-flex rounded bg-background border border-outline p-0.5 gap-0.5"
                   >
                     {(['vercel', 'netlify'] as const).map((provider) => (
-                      <button
+                      <Tab
                         key={provider}
-                        type="button"
-                        role="tab"
-                        aria-selected={deployProvider === provider}
-                        onClick={() => setDeployProvider(provider)}
-                        className={`px-3 py-1 rounded font-mono text-mono-sm transition-colors ${
-                          deployProvider === provider
-                            ? 'bg-secondary text-background font-semibold'
-                            : 'text-on-surface-muted hover:text-on-surface'
-                        }`}
+                        value={provider}
+                        className="px-3 py-1 rounded font-mono text-mono-sm transition-colors"
+                        activeClassName="bg-secondary text-background font-semibold"
+                        inactiveClassName="text-on-surface-muted hover:text-on-surface"
                       >
                         {provider === 'vercel' ? 'Vercel' : 'Netlify'}
-                      </button>
+                      </Tab>
                     ))}
-                  </div>
+                  </TabList>
                 </div>
+
+                <TabPanel value={deployProvider} className="flex flex-col gap-4">
 
                 {/* Path A: Direct browser upload with user-supplied provider API token */}
                 <div className="flex flex-col gap-2.5 p-3 rounded bg-background/70 border border-outline">
@@ -1111,44 +1112,39 @@ export function ExportShareModal() {
                     {deployError}
                   </p>
                 )}
+                </TabPanel>
               </div>
+              </Tabs>
             )}
 
             {activeExportPanel === 'github' && (
+              <Tabs
+                value={githubMode}
+                onValueChange={(v) => setGithubMode(v as 'new-repo' | 'pull-request')}
+              >
               <div className="p-4 rounded-md bg-surface border border-primary/40 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div
-                    role="tablist"
+                  <TabList
                     aria-label="GitHub export mode"
                     className="inline-flex rounded bg-background border border-outline p-0.5 gap-0.5"
                   >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={githubMode === 'new-repo'}
-                      onClick={() => setGithubMode('new-repo')}
-                      className={`px-3 py-1 rounded font-mono text-mono-sm transition-colors ${
-                        githubMode === 'new-repo'
-                          ? 'bg-primary text-on-primary font-semibold'
-                          : 'text-on-surface-muted hover:text-on-surface'
-                      }`}
+                    <Tab
+                      value="new-repo"
+                      className="px-3 py-1 rounded font-mono text-mono-sm transition-colors"
+                      activeClassName="bg-primary text-on-primary font-semibold"
+                      inactiveClassName="text-on-surface-muted hover:text-on-surface"
                     >
                       New Repository
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={githubMode === 'pull-request'}
-                      onClick={() => setGithubMode('pull-request')}
-                      className={`px-3 py-1 rounded font-mono text-mono-sm transition-colors ${
-                        githubMode === 'pull-request'
-                          ? 'bg-primary text-on-primary font-semibold'
-                          : 'text-on-surface-muted hover:text-on-surface'
-                      }`}
+                    </Tab>
+                    <Tab
+                      value="pull-request"
+                      className="px-3 py-1 rounded font-mono text-mono-sm transition-colors"
+                      activeClassName="bg-primary text-on-primary font-semibold"
+                      inactiveClassName="text-on-surface-muted hover:text-on-surface"
                     >
                       Pull Request
-                    </button>
-                  </div>
+                    </Tab>
+                  </TabList>
 
                   {githubUser ? (
                     <span className="font-mono text-mono-sm text-secondary">
@@ -1160,6 +1156,8 @@ export function ExportShareModal() {
                     </span>
                   )}
                 </div>
+
+                <TabPanel value={githubMode} className="flex flex-col gap-3">
 
                 {githubUser && githubToken ? (
                   githubMode === 'new-repo' ? (
@@ -1374,7 +1372,9 @@ export function ExportShareModal() {
                     </button>
                   </div>
                 )}
+                </TabPanel>
               </div>
+              </Tabs>
             )}
 
             {feedbackMessage && (

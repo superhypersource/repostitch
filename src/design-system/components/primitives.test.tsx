@@ -4,6 +4,9 @@ import { Button } from './Button';
 import { CardDescription, CardTitle } from './Card';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
+import { LiveRegion } from './LiveRegion';
+import { Tab, TabList, TabPanel, Tabs, getNextTabIndex } from './Tabs';
+import { ToggleButton } from './ToggleButton';
 
 describe('Design system primitives', () => {
   describe('Button', () => {
@@ -134,6 +137,88 @@ describe('Design system primitives', () => {
 
       expect(repoHtml).not.toContain('aria-pressed');
       expect(actionHtml).not.toContain('aria-pressed');
+    });
+  });
+
+  describe('Tabs', () => {
+    it('wires role="tablist", role="tab", role="tabpanel", aria-selected, aria-controls, aria-labelledby, and roving tabIndex', () => {
+      const html = renderToStaticMarkup(
+        <Tabs value="source" idPrefix="preview">
+          <TabList aria-label="Preview mode">
+            <Tab value="render">Live Render</Tab>
+            <Tab value="source">Source</Tab>
+          </TabList>
+          <TabPanel value="render">Render content</TabPanel>
+          <TabPanel value="source">Source content</TabPanel>
+        </Tabs>
+      );
+
+      expect(html).toContain('role="tablist"');
+      expect(html).toContain('aria-label="Preview mode"');
+      expect(html).toContain('id="preview-tab-render"');
+      expect(html).toContain('id="preview-tab-source"');
+      expect(html).toContain('aria-controls="preview-panel-render"');
+      expect(html).toContain('aria-controls="preview-panel-source"');
+      expect(html).toContain('aria-selected="false"');
+      expect(html).toContain('aria-selected="true"');
+      expect(html).toContain('tabindex="-1"');
+      expect(html).toContain('tabindex="0"');
+      expect(html).toContain('role="tabpanel"');
+      expect(html).toContain('id="preview-panel-source"');
+      expect(html).toContain('aria-labelledby="preview-tab-source"');
+      expect(html).toContain('Source content');
+      expect(html).not.toContain('Render content');
+    });
+
+    it('resolves ArrowLeft, ArrowRight, Home, and End keyboard navigation with wrap-around', () => {
+      expect(getNextTabIndex(0, 3, 'ArrowRight')).toBe(1);
+      expect(getNextTabIndex(2, 3, 'ArrowRight')).toBe(0);
+      expect(getNextTabIndex(0, 3, 'ArrowLeft')).toBe(2);
+      expect(getNextTabIndex(1, 3, 'Home')).toBe(0);
+      expect(getNextTabIndex(0, 3, 'End')).toBe(2);
+      expect(getNextTabIndex(0, 3, 'Enter')).toBeNull();
+      expect(getNextTabIndex(0, 3, 'ArrowDown', 'vertical')).toBe(1);
+      expect(getNextTabIndex(0, 3, 'ArrowUp', 'vertical')).toBe(2);
+    });
+  });
+
+  describe('ToggleButton', () => {
+    it('maps required pressed prop to aria-pressed while preserving Button styling props', () => {
+      const pressedHtml = renderToStaticMarkup(
+        <ToggleButton pressed={true} variant="secondary" size="sm">
+          TUI
+        </ToggleButton>
+      );
+      const unpressedHtml = renderToStaticMarkup(
+        <ToggleButton pressed={false} variant="outline" size="sm">
+          TUI
+        </ToggleButton>
+      );
+
+      expect(pressedHtml).toContain('aria-pressed="true"');
+      expect(pressedHtml).toContain('type="button"');
+      expect(unpressedHtml).toContain('aria-pressed="false"');
+    });
+  });
+
+  describe('LiveRegion', () => {
+    it('renders a mounted role="status" region with polite aria-live and aria-atomic defaults', () => {
+      const defaultHtml = renderToStaticMarkup(<LiveRegion>Ready</LiveRegion>);
+      const assertiveHtml = renderToStaticMarkup(
+        <LiveRegion politeness="assertive" atomic={false} visuallyHidden>
+          Error
+        </LiveRegion>
+      );
+
+      expect(defaultHtml).toContain('role="status"');
+      expect(defaultHtml).toContain('aria-live="polite"');
+      expect(defaultHtml).toContain('aria-atomic="true"');
+      expect(defaultHtml).toContain('Ready');
+
+      expect(assertiveHtml).toContain('role="status"');
+      expect(assertiveHtml).toContain('aria-live="assertive"');
+      expect(assertiveHtml).toContain('aria-atomic="false"');
+      expect(assertiveHtml).toContain('sr-only');
     });
   });
 });
