@@ -5,7 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createRequestListener, dispatchApiRequest } from './app.mjs';
+import { createRequestListener, createWebhookDispatcher, dispatchApiRequest } from './app.mjs';
 import { RepoStitchDb } from './db.mjs';
 import { attachServerErrorHandler, createHttpLifecycle } from './lifecycle.mjs';
 
@@ -307,6 +307,177 @@ describe('RepoStitch service lifecycle and health probes', () => {
       if (child.exitCode === null) {
         child.kill('SIGKILL');
       }
+    }
+  });
+
+  it('drains in-flight background webhook deliveries during SIGTERM shutdown and flushes DB before completing', async () => {
+    const dir = makeTempDir('repostitch-wh-drain-');
+    const dbFile = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({ filePath: dbFile, saveDebounceMs: 500 });
+    const webhookDispatcher = createWebhookDispatcher({ concurrency: 5 });
+
+    db.data.webhooks.push({
+      id: 'wh_shutdown_1',
+      url: 'https://hooks.example.test/build-ready',
+      events: ['build.ready'],
+      secret: 'whsec_shutdown_secret',
+      dryRun: false,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+
+    let deliveryFinished = false;
+    let lifecycle: ReturnType<typeof createHttpLifecycle> | null = null;
+    const listener = createRequestListener({
+      db,
+      serveStatic: false,
+      isDraining: () => Boolean(lifecycle?.isDraining()),
+      webhookDispatcher,
+      webhookLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      webhookFetchImpl: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        deliveryFinished = true;
+        return { ok: true, status: 200 };
+      },
+    });
+
+    const server = http.createServer((req, res) => {
+      void listener(req, res);
+    });
+
+    let drainOutcome: { drained: boolean; inFlight: number; pending: number } | null = null;
+    lifecycle = createHttpLifecycle(server, {
+      serviceName: 'repostitch-test',
+      shutdownTimeoutMs: 1000,
+      stderr: { write: () => true } as unknown as NodeJS.WriteStream,
+      onShutdownComplete: async ({ remainingTimeoutMs }: { remainingTimeoutMs: number }) => {
+        drainOutcome = await webhookDispatcher.drain(remainingTimeoutMs);
+        await db.flush();
+      },
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    // Log in and trigger POST /api/v1/projects/proj_1/stitch over real HTTP
+    const loginRes = await fetch(`http://127.0.0.1:${port}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+    });
+    const { token } = (await loginRes.json()) as { token: string };
+
+    const stitchStarted = performance.now();
+    const stitchRes = await fetch(`http://127.0.0.1:${port}/api/v1/projects/proj_1/stitch`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    const stitchElapsedMs = performance.now() - stitchStarted;
+
+    expect(stitchRes.status).toBe(201);
+    expect(stitchElapsedMs).toBeLessThan(80);
+    expect(deliveryFinished).toBe(false);
+    expect(webhookDispatcher.getStats().inFlight).toBe(1);
+
+    // Initiate SIGTERM shutdown while webhook delivery is still in flight
+    await lifecycle.shutdown('SIGTERM');
+
+    expect(deliveryFinished).toBe(true);
+    expect(drainOutcome).toEqual({ drained: true, inFlight: 0, pending: 0 });
+    expect(db.dirty).toBe(false);
+
+    const persisted = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    expect(persisted.webhooks[0].lastSignature).toMatch(/^sha256=/);
+    expect(persisted.webhooks[0].lastDeliveryAt).toBeTruthy();
+  });
+
+  it('does not block SIGTERM shutdown beyond shutdownTimeoutMs when a background webhook hangs', async () => {
+    const dir = makeTempDir('repostitch-wh-hang-');
+    const dbFile = path.join(dir, 'repostitch.db.json');
+    const db = new RepoStitchDb({ filePath: dbFile });
+    const webhookDispatcher = createWebhookDispatcher({ concurrency: 5 });
+
+    db.data.webhooks.push({
+      id: 'wh_hang',
+      url: 'https://hang.example.test/build-ready',
+      events: ['build.ready'],
+      secret: 'whsec_hang_secret',
+      dryRun: false,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+
+    let releaseHangingFetch: (() => void) | null = null;
+    const hangingFetchPromise = new Promise<void>((resolve) => {
+      releaseHangingFetch = resolve;
+    });
+
+    let lifecycle: ReturnType<typeof createHttpLifecycle> | null = null;
+    const listener = createRequestListener({
+      db,
+      serveStatic: false,
+      isDraining: () => Boolean(lifecycle?.isDraining()),
+      webhookDispatcher,
+      webhookLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      webhookFetchImpl: async () => {
+        await hangingFetchPromise;
+        return { ok: true, status: 200 };
+      },
+    });
+
+    const server = http.createServer((req, res) => {
+      void listener(req, res);
+    });
+
+    let drainOutcome: { drained: boolean; inFlight: number; pending: number } | null = null;
+    lifecycle = createHttpLifecycle(server, {
+      serviceName: 'repostitch-test',
+      shutdownTimeoutMs: 150,
+      stderr: { write: () => true } as unknown as NodeJS.WriteStream,
+      onShutdownComplete: async ({ remainingTimeoutMs }: { remainingTimeoutMs: number }) => {
+        drainOutcome = await webhookDispatcher.drain(remainingTimeoutMs);
+        await db.flush();
+      },
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+
+    try {
+      const loginRes = await fetch(`http://127.0.0.1:${port}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      });
+      const { token } = (await loginRes.json()) as { token: string };
+
+      const stitchRes = await fetch(`http://127.0.0.1:${port}/api/v1/projects/proj_1/stitch`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(stitchRes.status).toBe(201);
+
+      const started = Date.now();
+      await lifecycle.shutdown('SIGTERM');
+      const elapsedMs = Date.now() - started;
+
+      expect(drainOutcome).toEqual({ drained: false, inFlight: 1, pending: 0 });
+      expect(elapsedMs).toBeLessThan(1000);
+    } finally {
+      releaseHangingFetch?.();
+      await webhookDispatcher.drain(500);
     }
   });
 });

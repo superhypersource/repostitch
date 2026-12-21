@@ -13,6 +13,9 @@ import {
   uid,
   verifyPasswordScrypt,
 } from './db.mjs';
+import { createWebhookDispatcher } from './webhookDispatcher.mjs';
+
+export { createWebhookDispatcher };
 
 const startedAt = Date.now();
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024; // 1 MiB
@@ -547,29 +550,21 @@ export async function validateWebhookTarget(targetUrl, options = {}) {
   return { ok: true, url: parsed, addresses };
 }
 
-export async function emitWebhookEvent(db, type, data, options = {}) {
-  if (!db.data.webhooks || db.data.webhooks.length === 0) return [];
+const defaultWebhookDispatcher = createWebhookDispatcher();
+
+function safeSaveDb(db) {
+  try {
+    db.save();
+  } catch (err) {
+    console.error('[repostitch] Failed to save database after webhook delivery:', err);
+  }
+}
+
+async function deliverLiveWebhook(db, hook, payload, signature, options) {
   const fetchImpl = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
   const timeoutMs = options.timeoutMs ?? WEBHOOK_FETCH_TIMEOUT_MS;
-  const payload = JSON.stringify({
-    id: uid('evt'),
-    type,
-    created_at: new Date().toISOString(),
-    data,
-  });
-  const results = [];
 
-  for (const hook of db.data.webhooks) {
-    if (!hook.events.includes(type)) continue;
-    const signature = signWebhookPayload(hook.secret, payload);
-
-    if (hook.dryRun) {
-      hook.lastDeliveryAt = new Date().toISOString();
-      hook.lastSignature = signature;
-      results.push({ id: hook.id, status: 'dry_run' });
-      continue;
-    }
-
+  try {
     const validation = await validateWebhookTarget(hook.url, {
       lookup: options.lookup,
       allowInsecureHttp: options.allowInsecureHttp,
@@ -582,8 +577,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
         target: hook.url,
         severity: 'warning',
       });
-      results.push({ id: hook.id, status: 'blocked', reason: validation.reason });
-      continue;
+      return { id: hook.id, status: 'blocked', reason: validation.reason };
     }
 
     hook.lastDeliveryAt = new Date().toISOString();
@@ -601,7 +595,7 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
           redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
         });
-        results.push({ id: hook.id, status: 'delivered' });
+        return { id: hook.id, status: 'delivered' };
       } catch (err) {
         db.appendAudit({
           actor: 'system',
@@ -609,17 +603,130 @@ export async function emitWebhookEvent(db, type, data, options = {}) {
           target: hook.url,
           severity: 'warning',
         });
-        results.push({
+        return {
           id: hook.id,
           status: 'failed',
           error: err instanceof Error ? err.message : String(err),
           errorName: err instanceof Error ? err.name : 'Error',
-        });
+        };
       }
     }
+
+    return null;
+  } catch (err) {
+    try {
+      db.appendAudit({
+        actor: 'system',
+        action: 'webhook.delivery_failed',
+        target: hook.url,
+        severity: 'warning',
+      });
+    } catch (auditErr) {
+      console.error('[repostitch] Failed to record webhook failure audit entry:', auditErr);
+    }
+    return {
+      id: hook.id,
+      status: 'failed',
+      error: err instanceof Error ? err.message : String(err),
+      errorName: err instanceof Error ? err.name : 'Error',
+    };
+  } finally {
+    safeSaveDb(db);
   }
-  db.save();
-  return results;
+}
+
+export function dispatchWebhookEvent(db, type, data, options = {}) {
+  if (!db.data.webhooks || db.data.webhooks.length === 0) {
+    return { results: [], completion: Promise.resolve([]) };
+  }
+
+  const dispatcher = options.dispatcher || defaultWebhookDispatcher;
+  const payload = JSON.stringify({
+    id: uid('evt'),
+    type,
+    created_at: new Date().toISOString(),
+    data,
+  });
+
+  const immediateResults = [];
+  const orderedEntries = [];
+  let hasDryRunUpdates = false;
+  let hasLiveTasks = false;
+
+  for (const hook of db.data.webhooks) {
+    if (!hook.events.includes(type)) continue;
+    const signature = signWebhookPayload(hook.secret, payload);
+
+    if (hook.dryRun) {
+      hook.lastDeliveryAt = new Date().toISOString();
+      hook.lastSignature = signature;
+      hasDryRunUpdates = true;
+      const dryResult = { id: hook.id, status: 'dry_run' };
+      immediateResults.push(dryResult);
+      orderedEntries.push({ settled: true, value: dryResult });
+      continue;
+    }
+
+    hasLiveTasks = true;
+    const taskPromise = dispatcher.enqueue(
+      () => deliverLiveWebhook(db, hook, payload, signature, options),
+      {
+        onDrop: () => {
+          try {
+            db.appendAudit({
+              actor: 'system',
+              action: 'webhook.delivery_dropped',
+              target: hook.url,
+              severity: 'warning',
+            });
+          } catch (auditErr) {
+            console.error('[repostitch] Failed to record webhook drop audit entry:', auditErr);
+          }
+          return {
+            id: hook.id,
+            status: 'dropped',
+            reason: 'Webhook delivery queue capacity exceeded.',
+          };
+        },
+      }
+    );
+
+    immediateResults.push({ id: hook.id, status: 'queued' });
+    orderedEntries.push({ settled: false, promise: taskPromise });
+  }
+
+  if (hasDryRunUpdates) {
+    safeSaveDb(db);
+  }
+
+  if (!hasLiveTasks) {
+    return {
+      results: immediateResults,
+      completion: Promise.resolve(immediateResults),
+    };
+  }
+
+  const completion = Promise.all(
+    orderedEntries.map((entry) => (entry.settled ? Promise.resolve(entry.value) : entry.promise))
+  )
+    .then((settledResults) => {
+      safeSaveDb(db);
+      return settledResults.filter((item) => item !== null && item !== undefined);
+    })
+    .catch((err) => {
+      console.error('[repostitch] Unexpected webhook batch error:', err);
+      return [];
+    });
+
+  return { results: immediateResults, completion };
+}
+
+export async function emitWebhookEvent(db, type, data, options = {}) {
+  const { results, completion } = dispatchWebhookEvent(db, type, data, options);
+  if (options.detach) {
+    return results;
+  }
+  return completion;
 }
 
 /**
@@ -957,7 +1064,18 @@ export async function dispatchApiRequest({ method, url, headers = {}, body = '' 
       target: project.slug,
       severity: 'info',
     });
-    await emitWebhookEvent(db, 'build.ready', { build_id: build.id, project_id: project.id });
+    dispatchWebhookEvent(
+      db,
+      'build.ready',
+      { build_id: build.id, project_id: project.id },
+      {
+        dispatcher: context.webhookDispatcher,
+        fetchImpl: context.webhookFetchImpl,
+        lookup: context.webhookLookup,
+        timeoutMs: context.webhookTimeoutMs,
+        allowInsecureHttp: context.allowInsecureHttp,
+      }
+    );
     return apiJson(201, build);
   }
 
@@ -1214,8 +1332,9 @@ export function createRequestListener(options = {}) {
     );
   const maxBodyBytes = resolveMaxBodyBytes(options.maxBodyBytes);
   const isDraining = typeof options.isDraining === 'function' ? options.isDraining : () => false;
+  const webhookDispatcher = options.webhookDispatcher || createWebhookDispatcher();
 
-  return async (req, res) => {
+  const listener = async (req, res) => {
     try {
       const reqUrl = req.url || '/';
       const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
@@ -1256,7 +1375,14 @@ export function createRequestListener(options = {}) {
         const result = await dispatchApiRequest(
           { method: req.method, url: reqUrl, headers: req.headers, body: rawBody },
           db,
-          { isDraining }
+          {
+            isDraining,
+            webhookDispatcher,
+            webhookFetchImpl: options.webhookFetchImpl,
+            webhookLookup: options.webhookLookup,
+            webhookTimeoutMs: options.webhookTimeoutMs,
+            allowInsecureHttp: options.allowInsecureHttp,
+          }
         );
         res.writeHead(result.status, result.headers);
         res.end(result.body);
@@ -1308,4 +1434,6 @@ export function createRequestListener(options = {}) {
       }
     }
   };
+  listener.webhookDispatcher = webhookDispatcher;
+  return listener;
 }
