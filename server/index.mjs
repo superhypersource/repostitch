@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createRequestListener } from './app.mjs';
+import { createRequestListener, startMaintenanceScheduler } from './app.mjs';
 import { RepoStitchDb, uid } from './db.mjs';
 import {
   attachServerErrorHandler,
@@ -44,12 +44,17 @@ const headersTimeout = Math.min(
 server.headersTimeout = headersTimeout;
 server.requestTimeout = requestTimeout;
 
+const scheduler = startMaintenanceScheduler(db);
+
 lifecycle = createHttpLifecycle(server, {
   serviceName: 'repostitch',
   shutdownTimeoutMs: process.env.REPOSTITCH_SHUTDOWN_TIMEOUT_MS,
   onShutdownComplete: () => {
-    void db
-      .flush()
+    void Promise.resolve(scheduler.stop())
+      .catch((err) => {
+        console.error('[repostitch] Failed to stop maintenance scheduler during shutdown:', err);
+      })
+      .then(() => db.flush())
       .catch((err) => {
         console.error('[repostitch] Failed to flush database during shutdown:', err);
       })
@@ -65,6 +70,7 @@ attachServerErrorHandler(server, {
   serviceName: 'repostitch',
   onError: () => {
     lifecycle.detachSignals();
+    void scheduler.stop();
     process.exitCode = 1;
   },
 });

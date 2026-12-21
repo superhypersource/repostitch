@@ -10,9 +10,13 @@ import {
   createRequestListener,
   dispatchApiRequest,
   emitWebhookEvent,
+  enqueueWebhookDeliveries,
   escapeHtml,
   generateStitchZipFiles,
   isBlockedIp,
+  processWebhookOutbox,
+  runRetentionSweep,
+  startMaintenanceScheduler,
   validateWebhookTarget,
 } from './app.mjs';
 import {
@@ -1499,6 +1503,522 @@ describe('Webhook SSRF protection and outbound fetch hardening', () => {
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Persistent webhook outbox, DELETE /v1/webhooks/:id, retention sweeper, and safe DB boot', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  async function loginDemo(db: RepoStitchDb) {
+    const login = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        body: JSON.stringify({ email: 'demo@repostitch.dev', password: 'demo1234' }),
+      },
+      db
+    );
+    const { token } = JSON.parse(login.body as string);
+    return { token, authHeaders: { Authorization: `Bearer ${token}` } };
+  }
+
+  it('returns HTTP 201 from POST /v1/projects/:id/stitch in under 50ms even with a stalled 5000ms webhook endpoint', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-outbox-'));
+    tempDirs.push(dir);
+    const filePath = path.join(dir, 'db.json');
+    const db = new RepoStitchDb({ filePath });
+    const { authHeaders } = await loginDemo(db);
+
+    const slowServer = http.createServer((_req, res) => {
+      setTimeout(() => {
+        if (!res.writableEnded) {
+          res.writeHead(200);
+          res.end('ok');
+        }
+      }, 5000).unref();
+    });
+    await new Promise<void>((resolve) => slowServer.listen(0, '127.0.0.1', resolve));
+
+    try {
+      // Register a non-dryRun webhook directly pointing to a public-looking URL
+      db.data.webhooks.push({
+        id: 'wh_slow_endpoint',
+        url: 'https://hooks.public.test/slow-5s',
+        events: ['build.ready'],
+        secret: 'whsec_stalled',
+        dryRun: false,
+        createdAt: new Date().toISOString(),
+        lastDeliveryAt: null,
+        lastSignature: null,
+      });
+      db.save();
+
+      const start = performance.now();
+      const stitch = await dispatchApiRequest(
+        {
+          method: 'POST',
+          url: '/api/v1/projects/proj_1/stitch',
+          headers: authHeaders,
+          body: JSON.stringify({}),
+        },
+        db
+      );
+      const elapsedMs = performance.now() - start;
+
+      expect(stitch.status).toBe(201);
+      expect(elapsedMs).toBeLessThan(50);
+
+      // Delivery is persisted atomically on disk with an evt_ idempotency ID and untouched lastDeliveryAt
+      await db.flush();
+      const reloaded = new RepoStitchDb({ filePath });
+      expect(reloaded.data.webhookDeliveries).toHaveLength(1);
+      const delivery = reloaded.data.webhookDeliveries[0];
+      expect(delivery.webhookId).toBe('wh_slow_endpoint');
+      expect(delivery.eventId).toMatch(/^evt_/);
+      const parsedPayload = JSON.parse(delivery.payload);
+      expect(parsedPayload.id).toBe(delivery.eventId);
+      expect(parsedPayload.type).toBe('build.ready');
+      expect(reloaded.data.webhooks[0].lastDeliveryAt).toBeNull();
+      expect(reloaded.data.webhooks[0].lastSignature).toBeNull();
+    } finally {
+      await new Promise<void>((resolve) => slowServer.close(() => resolve()));
+    }
+  });
+
+  it('retries HTTP 500, HTTP 429, and timeouts with exponential backoff across restarts and dead-letters after max attempts', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-retry-'));
+    tempDirs.push(dir);
+    const filePath = path.join(dir, 'db.json');
+    const db = new RepoStitchDb({ filePath });
+    db.data.webhooks.push({
+      id: 'wh_flaky',
+      url: 'https://hooks.public.test/flaky',
+      events: ['build.ready'],
+      secret: 'whsec_flaky_secret',
+      dryRun: false,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+    db.save();
+
+    const publicLookup = vi.fn(async () => [{ address: '93.184.216.34', family: 4 }]);
+    const t0 = Date.parse('2026-01-01T00:00:00.000Z');
+    enqueueWebhookDeliveries(db, 'build.ready', { build_id: 'bld_retry' }, { now: t0, maxAttempts: 3 });
+
+    // Attempt 1: HTTP 500 -> does not update lastDeliveryAt, schedules retry with 1000ms backoff
+    const seenEventIds: string[] = [];
+    const res1 = await processWebhookOutbox(db, {
+      now: t0,
+      baseBackoffMs: 1000,
+      lookup: publicLookup,
+      fetchImpl: async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        seenEventIds.push(body.id);
+        expect((init.headers as Record<string, string>)['X-RepoStitch-Signature']).toBe(
+          signWebhookPayload('whsec_flaky_secret', String(init.body))
+        );
+        return new Response('server error', { status: 500 });
+      },
+    });
+    expect(res1[0].status).toBe('retry_scheduled');
+    expect(res1[0].httpStatus).toBe(500);
+    expect(db.data.webhooks[0].lastDeliveryAt).toBeNull();
+    expect(db.data.webhooks[0].lastSignature).toBeNull();
+    expect(db.data.webhookDeliveries).toHaveLength(1);
+    expect(db.data.webhookDeliveries[0].attempts).toBe(1);
+    expect(Date.parse(db.data.webhookDeliveries[0].nextAttemptAt)).toBe(t0 + 1000);
+
+    // Before backoff elapses, nothing is dispatched
+    const tooEarly = await processWebhookOutbox(db, {
+      now: t0 + 500,
+      lookup: publicLookup,
+      fetchImpl: vi.fn(),
+    });
+    expect(tooEarly).toHaveLength(0);
+
+    // Simulate server restart by flushing pending coalesced writes and reloading DB from disk
+    await db.flush();
+    const restartedDb = new RepoStitchDb({ filePath });
+    expect(restartedDb.data.webhookDeliveries).toHaveLength(1);
+
+    // Attempt 2: HTTP 429 -> schedules retry with 2000ms exponential backoff
+    const res2 = await processWebhookOutbox(restartedDb, {
+      now: t0 + 1000,
+      baseBackoffMs: 1000,
+      lookup: publicLookup,
+      fetchImpl: async (_url: string, init: RequestInit) => {
+        seenEventIds.push(JSON.parse(String(init.body)).id);
+        return new Response('rate limited', { status: 429 });
+      },
+    });
+    expect(res2[0].status).toBe('retry_scheduled');
+    expect(res2[0].httpStatus).toBe(429);
+    expect(restartedDb.data.webhooks[0].lastDeliveryAt).toBeNull();
+    expect(Date.parse(restartedDb.data.webhookDeliveries[0].nextAttemptAt)).toBe(t0 + 3000);
+
+    // Attempt 3 (final): timeout error -> exhausted, moves to dead letters + audit event
+    const res3 = await processWebhookOutbox(restartedDb, {
+      now: t0 + 3000,
+      baseBackoffMs: 1000,
+      lookup: publicLookup,
+      fetchImpl: async (_url: string, init: RequestInit) => {
+        seenEventIds.push(JSON.parse(String(init.body)).id);
+        const err = new Error('The operation was aborted due to timeout');
+        err.name = 'TimeoutError';
+        throw err;
+      },
+    });
+    expect(res3[0].status).toBe('failed');
+    expect(res3[0].deadLettered).toBe(true);
+    expect(restartedDb.data.webhooks[0].lastDeliveryAt).toBeNull();
+    expect(restartedDb.data.webhookDeliveries).toHaveLength(0);
+    expect(restartedDb.data.webhookDeadLetters).toHaveLength(1);
+    expect(restartedDb.data.webhookDeadLetters[0].attempts).toBe(3);
+    expect(restartedDb.data.webhookDeadLetters[0].eventId).toBe(seenEventIds[0]);
+    expect(seenEventIds[0]).toBe(seenEventIds[1]);
+    expect(seenEventIds[1]).toBe(seenEventIds[2]);
+    // SSRF validation ran on every single retry attempt
+    expect(publicLookup).toHaveBeenCalledTimes(3);
+    expect(
+      restartedDb.data.audit.some(
+        (e: { action: string; target: string }) =>
+          e.action === 'webhook.delivery_dead_lettered' && e.target === 'https://hooks.public.test/flaky'
+      )
+    ).toBe(true);
+
+    // Recovery test: 500 followed by 200 updates lastDeliveryAt and lastSignature only on 200
+    enqueueWebhookDeliveries(restartedDb, 'build.ready', { build_id: 'bld_recover' }, { now: t0 + 10_000 });
+    await processWebhookOutbox(restartedDb, {
+      now: t0 + 10_000,
+      baseBackoffMs: 1000,
+      lookup: publicLookup,
+      fetchImpl: async () => new Response('err', { status: 503 }),
+    });
+    expect(restartedDb.data.webhooks[0].lastDeliveryAt).toBeNull();
+
+    const recovered = await processWebhookOutbox(restartedDb, {
+      now: t0 + 11_000,
+      baseBackoffMs: 1000,
+      lookup: publicLookup,
+      fetchImpl: async () => new Response('ok', { status: 200 }),
+    });
+    expect(recovered[0].status).toBe('delivered');
+    expect(restartedDb.data.webhooks[0].lastDeliveryAt).toBe(new Date(t0 + 11_000).toISOString());
+    expect(restartedDb.data.webhooks[0].lastSignature).toMatch(/^sha256=/);
+    expect(restartedDb.data.webhookDeliveries).toHaveLength(0);
+  });
+
+  it('dead-letters HTTP 400 immediately without retrying and records HTTP status', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    db.data.webhooks.push({
+      id: 'wh_bad_req',
+      url: 'https://hooks.public.test/bad-request',
+      events: ['build.ready'],
+      secret: 'whsec_bad',
+      dryRun: false,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+
+    const fetchSpy = vi.fn(async () => new Response('bad payload', { status: 400 }));
+    const results = await emitWebhookEvent(
+      db,
+      'build.ready',
+      { build_id: 'bld_400' },
+      {
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: fetchSpy,
+      }
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(results[0].status).toBe('dead_lettered');
+    expect(results[0].httpStatus).toBe(400);
+    expect(db.data.webhooks[0].lastDeliveryAt).toBeNull();
+    expect(db.data.webhookDeliveries).toHaveLength(0);
+    expect(db.data.webhookDeadLetters).toHaveLength(1);
+    expect(db.data.webhookDeadLetters[0].httpStatus).toBe(400);
+    expect(db.data.webhookDeadLetters[0].attempts).toBe(1);
+    expect(
+      db.data.audit.some(
+        (e: { action: string }) => e.action === 'webhook.delivery_dead_lettered'
+      )
+    ).toBe(true);
+  });
+
+  it('implements DELETE /v1/webhooks/:id with org:write scope, outbox cancellation, audit log, and 404 handling', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const { authHeaders } = await loginDemo(db);
+
+    // Create a read-only API key to verify scope enforcement
+    const keyRes = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/api-keys',
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'OrgReadOnly', scopes: ['org:read'] }),
+      },
+      db
+    );
+    const readOnlyToken = JSON.parse(keyRes.body as string).token;
+
+    db.data.webhooks.push({
+      id: 'wh_retire',
+      url: 'https://hooks.public.test/retire',
+      events: ['build.ready'],
+      secret: 'whsec_retire',
+      dryRun: false,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+    enqueueWebhookDeliveries(db, 'build.ready', { build_id: 'bld_queued_1' });
+    enqueueWebhookDeliveries(db, 'build.ready', { build_id: 'bld_queued_2' });
+    expect(db.data.webhookDeliveries).toHaveLength(2);
+
+    // Unauthenticated -> 401
+    const unauth = await dispatchApiRequest({ method: 'DELETE', url: '/api/v1/webhooks/wh_retire' }, db);
+    expect(unauth.status).toBe(401);
+
+    // Insufficient scope -> 403
+    const forbidden = await dispatchApiRequest(
+      {
+        method: 'DELETE',
+        url: '/api/v1/webhooks/wh_retire',
+        headers: { Authorization: `Bearer ${readOnlyToken}` },
+      },
+      db
+    );
+    expect(forbidden.status).toBe(403);
+
+    // Malformed URI -> 400
+    const badUri = await dispatchApiRequest(
+      { method: 'DELETE', url: '/api/v1/webhooks/%', headers: authHeaders },
+      db
+    );
+    expect(badUri.status).toBe(400);
+
+    // Valid DELETE -> 200, removes subscription and cancels queued outbox items
+    const del = await dispatchApiRequest(
+      { method: 'DELETE', url: '/api/v1/webhooks/wh_retire', headers: authHeaders },
+      db
+    );
+    expect(del.status).toBe(200);
+    const delJson = JSON.parse(del.body as string);
+    expect(delJson).toEqual({ deleted: true, id: 'wh_retire', cancelledDeliveries: 2 });
+    expect(db.data.webhooks).toHaveLength(0);
+    expect(db.data.webhookDeliveries).toHaveLength(0);
+    expect(
+      db.data.audit.some(
+        (e: { action: string; target: string }) =>
+          e.action === 'webhook.deleted' && e.target === 'https://hooks.public.test/retire'
+      )
+    ).toBe(true);
+
+    // Unknown ID -> 404
+    const notFound = await dispatchApiRequest(
+      { method: 'DELETE', url: '/api/v1/webhooks/wh_unknown', headers: authHeaders },
+      db
+    );
+    expect(notFound.status).toBe(404);
+  });
+
+  it('sets expiresAt on signup/login sessions, rejects expired sessions with 401, and prunes data in runRetentionSweep', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    const { token: loginToken, authHeaders } = await loginDemo(db);
+    expect(db.data.sessions[loginToken].expiresAt).toBeTruthy();
+
+    const invite = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/org/members',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Session User',
+          email: 'session@acme.dev',
+          role: 'member',
+        }),
+      },
+      db
+    );
+    expect(invite.status).toBe(201);
+
+    const signup = await dispatchApiRequest(
+      {
+        method: 'POST',
+        url: '/api/v1/auth/signup',
+        body: JSON.stringify({
+          name: 'Session User',
+          email: 'session@acme.dev',
+          password: 'password123',
+        }),
+      },
+      db
+    );
+    expect(signup.status).toBe(201);
+    const signupToken = JSON.parse(signup.body as string).token;
+    expect(db.data.sessions[signupToken].expiresAt).toBeTruthy();
+    expect(Date.parse(db.data.sessions[signupToken].expiresAt)).toBeGreaterThan(Date.now());
+
+    // Force signupToken to be expired
+    db.data.sessions[signupToken].expiresAt = new Date(Date.now() - 1000).toISOString();
+
+    const expiredMe = await dispatchApiRequest(
+      {
+        method: 'GET',
+        url: '/api/v1/auth/me',
+        headers: { Authorization: `Bearer ${signupToken}` },
+      },
+      db
+    );
+    expect(expiredMe.status).toBe(401);
+
+    // Populate builds, contacts, and dead letters beyond retention limits
+    for (let i = 0; i < 15; i += 1) {
+      db.data.builds.push({ id: `bld_${i}` });
+      db.data.contacts.push({ id: `cnt_${i}` });
+      db.data.webhookDeadLetters.push({ id: `whd_${i}` });
+    }
+
+    const sweep = runRetentionSweep(db, {
+      maxBuilds: 5,
+      maxContacts: 4,
+      maxDeadLetters: 3,
+    });
+    expect(sweep).toEqual({
+      prunedSessions: 1,
+      trimmedBuilds: 10,
+      trimmedContacts: 11,
+      trimmedDeadLetters: 12,
+    });
+    expect(db.data.sessions[signupToken]).toBeUndefined();
+    expect(db.data.sessions[loginToken]).toBeDefined();
+    expect(db.data.builds).toHaveLength(5);
+    expect(db.data.contacts).toHaveLength(4);
+    expect(db.data.webhookDeadLetters).toHaveLength(3);
+  });
+
+  it('fails fast on malformed JSON or unsupported schema version without modifying disk bytes, and supports legacy v1 files', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repostitch-db-boot-'));
+    tempDirs.push(dir);
+
+    // 1. Non-existent file (ENOENT) seeds cleanly
+    const freshPath = path.join(dir, 'fresh.json');
+    const freshDb = new RepoStitchDb({ filePath: freshPath });
+    expect(fs.existsSync(freshPath)).toBe(true);
+    expect(freshDb.data.webhookDeliveries).toEqual([]);
+    expect(freshDb.data.webhookDeadLetters).toEqual([]);
+
+    // 2. Malformed JSON throws and leaves bytes untouched
+    const corruptPath = path.join(dir, 'corrupt.json');
+    const corruptBytes = '{ "version": 1, broken json';
+    fs.writeFileSync(corruptPath, corruptBytes, 'utf8');
+    expect(() => new RepoStitchDb({ filePath: corruptPath })).toThrow(/parse/i);
+    expect(fs.readFileSync(corruptPath, 'utf8')).toBe(corruptBytes);
+
+    // 3. Newer schema version (version: 2) throws and leaves bytes untouched
+    const newerPath = path.join(dir, 'v2.json');
+    const newerBytes = JSON.stringify({ version: 2, projects: [] }, null, 2);
+    fs.writeFileSync(newerPath, newerBytes, 'utf8');
+    expect(() => new RepoStitchDb({ filePath: newerPath })).toThrow(/version 2/i);
+    expect(fs.readFileSync(newerPath, 'utf8')).toBe(newerBytes);
+
+    // 4. Legacy v1 file missing webhookDeliveries & webhookDeadLetters defaults them to []
+    const legacyPath = path.join(dir, 'legacy-v1.json');
+    const legacyData = {
+      version: 1,
+      users: [],
+      sessions: {},
+      org: { id: 'org_1', name: 'Legacy', slug: 'legacy' },
+      members: [],
+      projects: [],
+      builds: [],
+      apiKeys: [],
+      audit: [],
+      contacts: [],
+      webhooks: [],
+    };
+    const legacyBytes = JSON.stringify(legacyData, null, 2);
+    fs.writeFileSync(legacyPath, legacyBytes, 'utf8');
+    const legacyDb = new RepoStitchDb({ filePath: legacyPath });
+    expect(legacyDb.data.webhookDeliveries).toEqual([]);
+    expect(legacyDb.data.webhookDeadLetters).toEqual([]);
+    expect(fs.readFileSync(legacyPath, 'utf8')).toBe(legacyBytes);
+  });
+
+  it('runs outbox deliveries and retention sweeps in startMaintenanceScheduler and drains in-flight work on stop()', async () => {
+    const db = new RepoStitchDb({ inMemory: true });
+    db.data.webhooks.push({
+      id: 'wh_sched',
+      url: 'https://hooks.public.test/sched',
+      events: ['build.ready'],
+      secret: 'whsec_sched',
+      dryRun: false,
+      createdAt: new Date().toISOString(),
+      lastDeliveryAt: null,
+      lastSignature: null,
+    });
+    db.data.sessions['expired_tok'] = {
+      userId: 'acct_demo',
+      createdAt: new Date(Date.now() - 10_000).toISOString(),
+      expiresAt: new Date(Date.now() - 1000).toISOString(),
+    };
+    enqueueWebhookDeliveries(db, 'build.ready', { build_id: 'bld_sched' });
+
+    let releaseFetch!: () => void;
+    const fetchStarted = new Promise<void>((resolve) => {
+      releaseFetch = resolve;
+    });
+    let allowFinish!: () => void;
+    const finishGate = new Promise<void>((resolve) => {
+      allowFinish = resolve;
+    });
+
+    const scheduler = startMaintenanceScheduler(db, {
+      outboxIntervalMs: 20,
+      retentionIntervalMs: 15,
+      outboxOptions: {
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+        fetchImpl: async () => {
+          releaseFetch();
+          await finishGate;
+          return new Response('ok', { status: 200 });
+        },
+      },
+    });
+
+    await fetchStarted;
+    // Ensure the scheduled retention timer has also executed before stopping the scheduler
+    const deadline = Date.now() + 1000;
+    while (db.data.sessions['expired_tok'] !== undefined && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+
+    let stopResolved = false;
+    const stopPromise = scheduler.stop().then(() => {
+      stopResolved = true;
+    });
+
+    // stop() must wait for the in-flight delivery to finish
+    await new Promise((r) => setTimeout(r, 30));
+    expect(stopResolved).toBe(false);
+
+    allowFinish();
+    await stopPromise;
+    expect(stopResolved).toBe(true);
+    expect(db.data.webhooks[0].lastDeliveryAt).toBeTruthy();
+    expect(db.data.webhookDeliveries).toHaveLength(0);
+    expect(db.data.sessions['expired_tok']).toBeUndefined();
   });
 });
 
