@@ -1090,8 +1090,12 @@ export function ExportShareModal() {
                       value={handoffRepoUrlInput}
                       onChange={(e) => setHandoffRepoUrlInput(e.target.value)}
                       aria-label="GitHub repository URL for zero-token deploy"
+                      aria-invalid={deployError ? true : undefined}
+                      aria-describedby={deployError ? 'export-deploy-error export-deploy-hint' : 'export-deploy-hint'}
                       placeholder="https://github.com/owner/repo"
-                      className="flex-1 min-w-0 px-3 py-2 rounded bg-surface border border-outline-strong font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:border-secondary focus:outline-none"
+                      className={`flex-1 min-w-0 px-3 py-2 rounded bg-surface border font-mono text-mono-sm text-on-surface placeholder-on-surface-muted focus:outline-none ${
+                        deployError ? 'border-error focus:border-error' : 'border-outline-strong focus:border-secondary'
+                      }`}
                     />
                     <button
                       type="button"
@@ -1101,13 +1105,13 @@ export function ExportShareModal() {
                       Open in {deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} ↗
                     </button>
                   </div>
-                  <p className="text-body-sm text-on-surface-muted">
+                  <p id="export-deploy-hint" className="text-body-sm text-on-surface-muted">
                     No API token needed — opens {deployProvider === 'vercel' ? 'Vercel' : 'Netlify'} prefilled with your pushed GitHub repository.
                   </p>
                 </div>
 
                 {deployError && (
-                  <p role="alert" className="font-mono text-mono-sm text-error">
+                  <p id="export-deploy-error" role="alert" className="font-mono text-mono-sm text-error">
                     {deployError}
                   </p>
                 )}
@@ -1170,8 +1174,12 @@ export function ExportShareModal() {
                           value={repoNameInput}
                           onChange={(e) => setRepoNameInput(e.target.value)}
                           aria-label="New GitHub repository name"
+                          aria-invalid={pushError ? true : undefined}
+                          aria-describedby={pushError ? 'export-push-error' : undefined}
                           placeholder="my-stitched-app"
-                          className="flex-1 min-w-0 px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                          className={`flex-1 min-w-0 px-3 py-2 rounded bg-background border font-mono text-mono-sm text-on-surface focus:outline-none ${
+                            pushError ? 'border-error focus:border-error' : 'border-outline-strong focus:border-primary'
+                          }`}
                         />
                         <button
                           type="button"
@@ -1209,7 +1217,7 @@ export function ExportShareModal() {
                         </div>
                       )}
                       {pushError && (
-                        <p role="alert" className="font-mono text-mono-sm text-error">
+                        <p id="export-push-error" role="alert" className="font-mono text-mono-sm text-error">
                           {pushError}
                         </p>
                       )}
@@ -1230,8 +1238,12 @@ export function ExportShareModal() {
                             list="pr-repo-candidates"
                             value={prTargetRepoInput}
                             onChange={(e) => handleSelectPrRepo(e.target.value)}
+                            aria-invalid={prError ? true : undefined}
+                            aria-describedby={prError ? 'export-pr-error' : undefined}
                             placeholder="owner/repository"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className={`px-3 py-2 rounded bg-background border font-mono text-mono-sm text-on-surface focus:outline-none ${
+                              prError ? 'border-error focus:border-error' : 'border-outline-strong focus:border-primary'
+                            }`}
                           />
                           <datalist id="pr-repo-candidates">
                             {prRepoCandidates.map((candidate) => (
@@ -1254,8 +1266,12 @@ export function ExportShareModal() {
                             type="text"
                             value={prBaseBranchInput}
                             onChange={(e) => setPrBaseBranchInput(e.target.value)}
+                            aria-invalid={prError ? true : undefined}
+                            aria-describedby={prError ? 'export-pr-error' : undefined}
                             placeholder="main"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className={`px-3 py-2 rounded bg-background border font-mono text-mono-sm text-on-surface focus:outline-none ${
+                              prError ? 'border-error focus:border-error' : 'border-outline-strong focus:border-primary'
+                            }`}
                           />
                         </div>
                       </div>
@@ -1295,8 +1311,12 @@ export function ExportShareModal() {
                             type="text"
                             value={prBranchNameInput}
                             onChange={(e) => setPrBranchNameInput(e.target.value)}
+                            aria-invalid={prError ? true : undefined}
+                            aria-describedby={prError ? 'export-pr-error' : undefined}
                             placeholder="repostitch/my-feature"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className={`px-3 py-2 rounded bg-background border font-mono text-mono-sm text-on-surface focus:outline-none ${
+                              prError ? 'border-error focus:border-error' : 'border-outline-strong focus:border-primary'
+                            }`}
                           />
                         </div>
 
@@ -1312,8 +1332,12 @@ export function ExportShareModal() {
                             type="text"
                             value={prTitleInput}
                             onChange={(e) => setPrTitleInput(e.target.value)}
+                            aria-invalid={prError ? true : undefined}
+                            aria-describedby={prError ? 'export-pr-error' : undefined}
                             placeholder="feat: add stitched app from RepoStitch"
-                            className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                            className={`px-3 py-2 rounded bg-background border font-mono text-mono-sm text-on-surface focus:outline-none ${
+                              prError ? 'border-error focus:border-error' : 'border-outline-strong focus:border-primary'
+                            }`}
                           />
                         </div>
                       </div>
@@ -1350,7 +1374,7 @@ export function ExportShareModal() {
                         </a>
                       )}
                       {prError && (
-                        <p role="alert" className="font-mono text-mono-sm text-error">
+                        <p id="export-pr-error" role="alert" className="font-mono text-mono-sm text-error">
                           {prError}
                         </p>
                       )}

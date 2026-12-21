@@ -6,13 +6,15 @@
 
 import { forwardRef, type InputHTMLAttributes, type ReactNode, useId } from 'react';
 import { cn } from '../../lib/cn';
+import { mergeDescribedBy, resolveFieldIds } from '../formContract';
+import { FieldError } from './FieldError';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Optional visible label */
   label?: string;
   /** Helper text below input */
   hint?: string;
-  /** Error message (overrides hint) */
+  /** Error message */
   error?: string;
   /** Icon on the left */
   startIcon?: ReactNode;
@@ -39,15 +41,18 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       wrapperClassName = '',
       id,
       'aria-describedby': ariaDescribedBy,
+      'aria-invalid': ariaInvalid,
       ...props
     },
     ref
   ) => {
     const generatedId = useId();
-    const inputId = id ?? generatedId;
-    const hintId = `${inputId}-hint`;
-    const errorId = `${inputId}-error`;
-    const describedBy = error ? errorId : hint ? hintId : ariaDescribedBy;
+    const { controlId: inputId, hintId, errorId } = resolveFieldIds(id ?? generatedId);
+    const describedBy = mergeDescribedBy(
+      ariaDescribedBy,
+      error ? errorId : undefined,
+      hint ? hintId : undefined
+    );
 
     const sizeStyles = {
       sm: 'px-2 py-1 text-mono-sm',
@@ -64,7 +69,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         <div
           className={cn(
             'flex items-center gap-2 rounded bg-background/70 border transition-colors focus-within:ring-2 focus-within:ring-offset-0',
-            error ? 'border-error focus-within:ring-error/40' : 'border-outline focus-within:border-outline-strong focus-within:ring-primary/30',
+            error
+              ? 'border-error ring-2 ring-error/25 focus-within:border-error focus-within:ring-error/40'
+              : 'border-outline focus-within:border-outline-strong focus-within:ring-primary/30',
             sizeStyles[controlSize],
             className
           )}
@@ -73,7 +80,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             id={inputId}
-            aria-invalid={error ? true : undefined}
+            aria-invalid={error ? true : ariaInvalid}
             aria-describedby={describedBy}
             className={cn(
               'flex-1 min-w-0 bg-transparent border-none focus:ring-0 focus:outline-none text-on-surface placeholder-on-surface-muted',
@@ -83,11 +90,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           />
           {endIcon && <span className="shrink-0 text-on-surface-muted" aria-hidden="true">{endIcon}</span>}
         </div>
-        {error ? (
-          <p id={errorId} className="font-label text-label-md text-error">{error}</p>
-        ) : hint ? (
-          <p id={hintId} className="font-label text-label-md text-on-surface-muted">{hint}</p>
-        ) : null}
+        {hint && (
+          <p id={hintId} className="font-label text-label-md text-on-surface-muted">
+            {hint}
+          </p>
+        )}
+        <FieldError id={errorId} message={error} />
       </div>
     );
   }
