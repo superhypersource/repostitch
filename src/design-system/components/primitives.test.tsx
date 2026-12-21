@@ -110,7 +110,24 @@ describe('Design system primitives', () => {
   });
 
   describe('Chip', () => {
-    it('emits aria-pressed on filter chips reflecting active state', () => {
+    function hasNestedInteractive(html: string): boolean {
+      let buttonDepth = 0;
+      const tagRegex = /<\/?button\b[^>]*>|<input\b[^>]*>/gi;
+      for (const match of html.matchAll(tagRegex)) {
+        const tag = match[0].toLowerCase();
+        if (tag.startsWith('</button')) {
+          buttonDepth = Math.max(0, buttonDepth - 1);
+        } else if (tag.startsWith('<button')) {
+          if (buttonDepth > 0) return true;
+          buttonDepth += 1;
+        } else if (tag.startsWith('<input') && buttonDepth > 0) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    it('emits aria-pressed on native button inside filter chips without role="button" on outer span', () => {
       const activeHtml = renderToStaticMarkup(
         <Chip variant="filter" active onClick={() => {}}>
           Framer Kinetic
@@ -122,18 +139,52 @@ describe('Design system primitives', () => {
         </Chip>
       );
 
+      expect(activeHtml).toMatch(/^<span\b(?![^>]*(role="button"|tabindex|aria-pressed))/);
+      expect(activeHtml).toContain('<button type="button"');
       expect(activeHtml).toContain('aria-pressed="true"');
-      expect(activeHtml).toContain('role="button"');
+      expect(activeHtml).not.toContain('role="button"');
+      expect(inactiveHtml).toMatch(/^<span\b(?![^>]*(role="button"|tabindex|aria-pressed))/);
+      expect(inactiveHtml).toContain('<button type="button"');
       expect(inactiveHtml).toContain('aria-pressed="false"');
-      expect(inactiveHtml).toContain('role="button"');
+      expect(inactiveHtml).not.toContain('role="button"');
     });
 
-    it('omits aria-pressed on repo and action chips', () => {
+    it('renders sibling native buttons with zero nesting and 24x24px target sizing when both onClick and onRemove are set', () => {
+      const html = renderToStaticMarkup(
+        <Chip variant="repo" onClick={() => {}} onRemove={() => {}} removeLabel="Remove shadcn/ui">
+          shadcn/ui
+        </Chip>
+      );
+
+      expect(html).toMatch(/^<span\b(?![^>]*(role="button"|tabindex))/);
+      expect(html).not.toContain('role="button"');
+      expect(hasNestedInteractive(html)).toBe(false);
+
+      const buttonMatches = html.match(/<button type="button"/g) ?? [];
+      expect(buttonMatches).toHaveLength(2);
+      expect(html).toContain('aria-label="Remove shadcn/ui"');
+      expect(html).toContain('w-6 h-6');
+      expect(html).toContain('min-h-[24px]');
+      expect(html.match(/focus-visible:ring-2/g)).toHaveLength(2);
+    });
+
+    it('omits aria-pressed on repo and action chips and enforces min-h-[24px] py-1 on action chips', () => {
       const repoHtml = renderToStaticMarkup(<Chip variant="repo">shadcn/ui</Chip>);
       const actionHtml = renderToStaticMarkup(<Chip variant="action">AI Agent Studio</Chip>);
+      const clickableActionHtml = renderToStaticMarkup(
+        <Chip variant="action" onClick={() => {}}>
+          AI Agent Studio
+        </Chip>
+      );
 
       expect(repoHtml).not.toContain('aria-pressed');
       expect(actionHtml).not.toContain('aria-pressed');
+      expect(actionHtml).toContain('min-h-[24px]');
+      expect(actionHtml).toContain('py-1');
+      expect(clickableActionHtml).not.toContain('aria-pressed');
+      expect(clickableActionHtml).toContain('<button type="button"');
+      expect(clickableActionHtml).toContain('min-h-[24px]');
+      expect(clickableActionHtml).toContain('py-1');
     });
   });
 });

@@ -338,7 +338,7 @@ export function LivePreviewPane() {
                 aria-label={dev.label}
                 aria-pressed={active}
                 onClick={() => setPreviewDevice(dev.key)}
-                className={`p-1 rounded-sm transition-colors duration-state-change ease-state-change ${
+                className={`w-6 h-6 inline-flex items-center justify-center rounded-sm transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   active
                     ? 'bg-surface-elevated text-on-surface'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -367,7 +367,7 @@ export function LivePreviewPane() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setPreviewMode(m.key)}
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change ${
+                className={`min-h-[24px] min-w-[24px] inline-flex items-center gap-1.5 px-2 py-1 rounded-sm font-mono text-[11px] truncate transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   active
                     ? 'bg-surface-elevated text-on-surface border border-outline-strong'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -397,7 +397,7 @@ export function LivePreviewPane() {
             title="Download active HTML"
             aria-label="Download generated HTML"
             onClick={handleDownloadHtml}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-6 h-6 inline-flex items-center justify-center rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               download
@@ -410,7 +410,7 @@ export function LivePreviewPane() {
               refreshPreview();
               appendLog('info', '[preview] Refreshed preview frame');
             }}
-            className="p-1 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated"
+            className="w-6 h-6 inline-flex items-center justify-center rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               refresh
@@ -448,7 +448,7 @@ export function LivePreviewPane() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSurfaceMode(s.key)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors ${
+                className={`min-h-[24px] min-w-[24px] inline-flex items-center gap-1 px-2 py-1 rounded-sm font-label text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   active
                     ? 'bg-primary-soft text-on-primary-soft border border-primary/50'
                     : 'text-on-surface-muted hover:text-on-surface'
@@ -465,7 +465,7 @@ export function LivePreviewPane() {
             type="button"
             onClick={openBriefModal}
             title="Edit Product Goal, Target Audience & Screen Toggles"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
+            className="min-h-[24px] min-w-[24px] inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <span>+ Screens / Brief</span>
           </button>
@@ -581,7 +581,7 @@ export function LivePreviewPane() {
             type="button"
             onClick={() => setBlueprintExpanded((v) => !v)}
             aria-expanded={blueprintExpanded}
-            className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
+            className="min-h-[24px] flex items-center gap-2 min-w-0 text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
           >
             <span
               className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
@@ -622,7 +622,7 @@ export function LivePreviewPane() {
               onClick={() => selectHtmlVersion(activeIdx - 1)}
               aria-label="Undo to previous version"
               title="Undo to previous version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+              className="w-6 h-6 inline-flex items-center justify-center rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 undo
@@ -634,7 +634,7 @@ export function LivePreviewPane() {
               onClick={() => selectHtmlVersion(activeIdx + 1)}
               aria-label="Redo to next version"
               title="Redo to next version"
-              className="p-0.5 rounded text-on-surface-muted hover:text-on-surface disabled:opacity-30"
+              className="w-6 h-6 inline-flex items-center justify-center rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-elevated disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 redo
@@ -650,7 +650,7 @@ export function LivePreviewPane() {
                     type="button"
                     onClick={() => selectHtmlVersion(realIdx)}
                     title={ver.prompt}
-                    className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] transition-colors ${
+                    className={`min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-1.5 py-1 rounded-sm font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       isActive
                         ? 'bg-primary text-on-primary font-semibold'
                         : 'text-on-surface-muted hover:text-on-surface'
@@ -672,7 +672,7 @@ export function LivePreviewPane() {
               }}
               aria-pressed={swarmReplayActive}
               title="Toggle multiplayer agent cursor rebuild replay over preview"
-              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+              className={`ml-1 min-h-[24px] min-w-[24px] inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 swarmReplayActive
                   ? 'bg-secondary/20 border-secondary text-secondary'
                   : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
@@ -688,7 +688,7 @@ export function LivePreviewPane() {
               disabled={isSynthesizing}
               onClick={() => void inventProduct()}
               title="Re-synthesize product blueprint"
-              className="ml-1 px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50"
+              className="ml-1 min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-primary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               {isSynthesizing ? '...' : 'Invent'}
             </button>
@@ -726,7 +726,7 @@ export function LivePreviewPane() {
                     setIsDossierOpen(true);
                     setIsContractOpen(false);
                   }}
-                  className="font-mono text-[10px] text-secondary hover:underline"
+                  className="min-h-[24px] min-w-[24px] inline-flex items-center py-1 rounded-sm font-mono text-[10px] text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Open Full Dossier →
                 </button>
@@ -1272,7 +1272,7 @@ export function LivePreviewPane() {
                           type="button"
                           disabled={clampedReplayIndex <= 0}
                           onClick={() => setReplayStep((s) => Math.max(0, s - 1))}
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                          className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           ← Prev
                         </button>
@@ -1282,7 +1282,7 @@ export function LivePreviewPane() {
                           onClick={() =>
                             setReplayStep((s) => Math.min(activeSwarmLog.length - 1, s + 1))
                           }
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40"
+                          className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-on-surface hover:border-secondary disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           Next →
                         </button>
@@ -1293,7 +1293,7 @@ export function LivePreviewPane() {
                           setSwarmReplayActive(false);
                           setReplayStep(0);
                         }}
-                        className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
+                        className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         Close Replay
                       </button>
@@ -1305,7 +1305,7 @@ export function LivePreviewPane() {
                     <button
                       type="button"
                       onClick={() => setSwarmReplayActive(false)}
-                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline text-[10px] text-on-surface shrink-0"
+                      className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded bg-surface-elevated border border-outline text-[10px] text-on-surface shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       Close
                     </button>
@@ -1398,7 +1398,7 @@ export function LivePreviewPane() {
                   type="button"
                   disabled={isGeneratingDesign}
                   onClick={() => void refineDesign(chip.cmd)}
-                  className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
+                  className="min-h-[24px] min-w-[24px] inline-flex items-center px-2 py-1 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   {chip.label}
                 </button>

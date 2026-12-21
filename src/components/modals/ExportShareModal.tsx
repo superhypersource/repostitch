@@ -982,7 +982,7 @@ export function ExportShareModal() {
                         <button
                           type="button"
                           onClick={handleDisconnectDeployProvider}
-                          className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-muted hover:text-error hover:border-error/60 transition-colors"
+                          className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center px-2 py-1 rounded bg-surface-elevated border border-outline font-mono text-mono-sm text-on-surface-muted hover:text-error hover:border-error/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           Disconnect
                         </button>
@@ -1008,7 +1008,7 @@ export function ExportShareModal() {
                         type="button"
                         onClick={() => setShowDeployToken((v) => !v)}
                         aria-label={showDeployToken ? 'Hide provider token' : 'Show provider token'}
-                        className="absolute right-2.5 text-on-surface-muted hover:text-on-surface"
+                        className="absolute right-2 w-6 h-6 inline-flex items-center justify-center rounded-sm text-on-surface-muted hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         <span className="material-symbols-outlined text-[17px]">
                           {showDeployToken ? 'visibility_off' : 'visibility'}
@@ -1270,7 +1270,7 @@ export function ExportShareModal() {
                               key={candidate.fullName}
                               type="button"
                               onClick={() => handleSelectPrRepo(candidate.fullName)}
-                              className={`px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                              className={`min-h-[24px] min-w-[24px] inline-flex items-center px-2 py-1 rounded border font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                                 prTargetRepoInput === candidate.fullName
                                   ? 'bg-primary/20 border-primary text-on-surface'
                                   : 'bg-background border-outline text-on-surface-muted hover:border-outline-strong hover:text-on-surface'
