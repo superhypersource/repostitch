@@ -1,0 +1,28 @@
+name: "Good First Issue ($150 Track)"
+description: "Accessibility, strict CSP, or Vitest coverage improvement eligible for a Q1 2027 $150 micro-bounty"
+title: "[Good First Issue]: "
+labels: ["good first issue", "bounty-150", "q1-2027"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Eligible for the **Q1 2027 Good-First-Issue Track (`$150` per merged PR, 10 slots)** covering accessibility, security/CSP hardening, and Vitest spec expansion.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Focus Area"
+      options:
+        - "Accessibility (WCAG contrast / keyboard navigation)"
+        - "Security & Strict CSP / COOP / COEP verification"
+        - "Vitest unit & integration spec coverage"
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: "Scope & Acceptance Criteria"
+      placeholder: "Describe the affected component/service and how to verify the fix."
+    validations:
+      required: true
