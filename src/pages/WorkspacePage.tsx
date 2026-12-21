@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
@@ -24,9 +24,13 @@ export function WorkspacePage() {
   const { projects, addProject, updateProject } = useOrgStore();
   const [savedNotice, setSavedNotice] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [repoDrawerOpen, setRepoDrawerOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreMenuListRef = useRef<HTMLDivElement>(null);
+  const repoDrawerTriggerRef = useRef<HTMLButtonElement>(null);
+  const repoDrawerPanelRef = useRef<HTMLDivElement>(null);
+  const repoDrawerCloseRef = useRef<HTMLButtonElement>(null);
 
   const {
     projectTitle,
@@ -144,6 +148,59 @@ export function WorkspacePage() {
     };
   }, [moreMenuOpen]);
 
+  const closeRepoDrawer = useCallback((options?: { restoreFocus?: boolean }) => {
+    setRepoDrawerOpen(false);
+    if (options?.restoreFocus) {
+      repoDrawerTriggerRef.current?.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!repoDrawerOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRepoDrawer({ restoreFocus: true });
+        return;
+      }
+
+      if (event.key === 'Tab' && repoDrawerPanelRef.current) {
+        const focusables = Array.from(
+          repoDrawerPanelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        closeRepoDrawer({ restoreFocus: false });
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    mediaQuery.addEventListener('change', handleMediaChange);
+    repoDrawerCloseRef.current?.focus();
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      mediaQuery.removeEventListener('change', handleMediaChange);
+    };
+  }, [repoDrawerOpen, closeRepoDrawer]);
+
   const handleMoreMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const items = Array.from(
       moreMenuListRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []
@@ -204,8 +261,16 @@ export function WorkspacePage() {
     { key: 'preview', label: 'Full Preview' },
   ];
 
+  const isSinglePane = viewMode !== 'split';
+
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-background text-on-background">
+    <div
+      className={`${
+        isSinglePane
+          ? 'h-[100dvh] overflow-hidden'
+          : 'min-h-screen'
+      } lg:h-screen lg:overflow-hidden flex flex-col bg-background text-on-background`}
+    >
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
       {/* Top Toolbar (two-row on mobile/tablet, 48px single-row on desktop >= 1024px) */}
@@ -354,7 +419,10 @@ export function WorkspacePage() {
               <button
                 ref={moreButtonRef}
                 type="button"
-                onClick={() => setMoreMenuOpen((open) => !open)}
+                onClick={() => {
+                  setRepoDrawerOpen(false);
+                  setMoreMenuOpen((open) => !open);
+                }}
                 aria-label="More workspace actions"
                 aria-haspopup="menu"
                 aria-expanded={moreMenuOpen}
@@ -463,50 +531,108 @@ export function WorkspacePage() {
           </div>
         </div>
 
-        {/* Row 2 on mobile/tablet; centered in single-row header on lg+ */}
-        <div
-          role="tablist"
-          aria-label="Workspace view mode"
-          className="w-full grid grid-cols-3 lg:w-auto lg:flex lg:items-center p-0.5 rounded bg-surface-muted lg:bg-surface border border-outline shrink-0 lg:order-2"
-        >
-          {viewTabs.map((tab) => {
-            const active = viewMode === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setViewMode(tab.key)}
-                className={`min-h-[36px] lg:min-h-0 px-2.5 py-1.5 lg:py-1 rounded-sm font-label text-[12px] lg:text-label-md text-center transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  active
-                    ? 'bg-surface-elevated text-on-surface border border-outline-strong shadow-sm'
-                    : 'text-on-surface-muted hover:text-on-surface border border-transparent'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        {/* Row 2 on mobile/tablet: segmented view switcher + Repos drawer trigger; flattened on lg+ */}
+        <div className="flex items-center justify-between gap-2 lg:contents">
+          <div
+            role="tablist"
+            aria-label="Workspace view mode"
+            className="flex-1 min-w-0 flex items-center lg:flex-initial lg:w-auto p-0.5 rounded bg-surface-muted lg:bg-surface border border-outline shrink-0 lg:order-2"
+          >
+            {viewTabs.map((tab) => {
+              const active = viewMode === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setViewMode(tab.key)}
+                  className={`flex-auto lg:flex-initial min-h-[36px] lg:min-h-0 px-2 lg:px-2.5 py-1.5 lg:py-1 rounded-sm font-label text-[11.5px] sm:text-[12px] lg:text-label-md text-center whitespace-nowrap transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    active
+                      ? 'bg-surface-elevated text-on-surface border border-outline-strong shadow-sm'
+                      : 'text-on-surface-muted hover:text-on-surface border border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            ref={repoDrawerTriggerRef}
+            type="button"
+            onClick={() => {
+              setMoreMenuOpen(false);
+              setRepoDrawerOpen(true);
+            }}
+            aria-haspopup="dialog"
+            aria-expanded={repoDrawerOpen}
+            aria-controls="repo-library-drawer"
+            title="Open Repo Library"
+            className="lg:hidden shrink-0 min-h-[36px] px-2.5 py-1.5 rounded bg-surface-elevated border border-outline-strong hover:border-primary/70 inline-flex items-center gap-1.5 font-label text-[12px] text-on-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
+              library_books
+            </span>
+            <span>Repos</span>
+            <span className="px-1.5 py-0.5 rounded bg-secondary/15 text-secondary font-mono text-[10px] leading-none tabular-nums">
+              {workspaceRepos.length}
+            </span>
+          </button>
         </div>
       </header>
 
       {/* Main 3-Pane Workspace */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">
-        {viewMode !== 'preview' && <RepoLibrarySidebar />}
+        {viewMode !== 'preview' && (
+          <div className="hidden lg:flex lg:h-full shrink-0">
+            <RepoLibrarySidebar />
+          </div>
+        )}
 
         {viewMode !== 'preview' && (
           <section
             id="pane-canvas"
             aria-label="Interactive Node Canvas"
-            className="flex-[50] min-w-0 lg:h-full relative bg-background border-b lg:border-b-0 lg:border-r border-outline flex flex-col justify-between overflow-hidden"
+            className={`${
+              viewMode === 'split'
+                ? 'min-h-[460px] lg:min-h-0 border-b lg:border-b-0'
+                : 'flex-1 min-h-0 h-full'
+            } lg:flex-[50] min-w-0 lg:h-full relative bg-background lg:border-r border-outline flex flex-col justify-between overflow-hidden`}
           >
             <StitchCanvas />
           </section>
         )}
 
-        {viewMode !== 'canvas' && <LivePreviewPane />}
+        {viewMode !== 'canvas' && <LivePreviewPane fullHeight={viewMode === 'preview'} />}
       </main>
+
+      {/* Mobile/Tablet Slide-Over Repo Library Drawer (< 1024px) */}
+      {repoDrawerOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex justify-end">
+          <div
+            aria-hidden="true"
+            onClick={() => closeRepoDrawer({ restoreFocus: true })}
+            className="fixed inset-0 bg-background/70 backdrop-blur-sm"
+          />
+          <div
+            id="repo-library-drawer"
+            ref={repoDrawerPanelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="repo-library-drawer-title"
+            className="relative z-10 w-[min(88vw,340px)] max-w-full h-full border-l border-outline-strong bg-surface-muted shadow-[0_24px_60px_rgba(0,0,0,0.65)] flex flex-col"
+          >
+            <RepoLibrarySidebar
+              mode="drawer"
+              headingId="repo-library-drawer-title"
+              closeButtonRef={repoDrawerCloseRef}
+              onClose={() => closeRepoDrawer({ restoreFocus: true })}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <InspectorModal />

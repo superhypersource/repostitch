@@ -1,9 +1,16 @@
-import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { InteractiveCard } from '../../design-system';
 import { useStitchStore } from '../../store/useStitchStore';
 import { PRESET_REPOS } from '../../services/github';
 import type { RepoItem, RepoLibraryTab } from '../../types/repostitch';
+
+export interface RepoLibrarySidebarProps {
+  mode?: 'docked' | 'drawer';
+  onClose?: () => void;
+  headingId?: string;
+  closeButtonRef?: RefObject<HTMLButtonElement | null>;
+}
 
 const TRENDING_REPOS: RepoItem[] = [
   PRESET_REPOS['open-webui'],
@@ -12,7 +19,13 @@ const TRENDING_REPOS: RepoItem[] = [
   PRESET_REPOS['better-auth'],
 ];
 
-export function RepoLibrarySidebar() {
+export function RepoLibrarySidebar({
+  mode = 'docked',
+  onClose,
+  headingId,
+  closeButtonRef,
+}: RepoLibrarySidebarProps = {}) {
+  const isDrawer = mode === 'drawer';
   const {
     libraryRepos,
     privateRepos,
@@ -123,17 +136,31 @@ export function RepoLibrarySidebar() {
     return 'text-on-surface-muted';
   };
 
-  return (
-    <aside
-      id="pane-sidebar"
-      className="w-full lg:w-[260px] lg:h-full lg:overflow-hidden shrink-0 border-b lg:border-b-0 lg:border-r border-outline bg-surface-muted flex flex-col justify-between"
-    >
+  const content = (
+    <>
       <div className="p-3 flex-1 min-h-0 flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-label text-label-md text-on-surface">Repo Library</h2>
-          <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-            {libraryRepos.length + privateRepos.length + 14} indexed
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 id={headingId} className="font-label text-label-md text-on-surface truncate">
+              Repo Library
+            </h2>
+            <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums shrink-0">
+              {libraryRepos.length + privateRepos.length + 14} indexed
+            </span>
+          </div>
+          {isDrawer && onClose && (
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close Repo Library"
+              className="w-8 h-8 shrink-0 rounded bg-surface hover:bg-surface-elevated border border-outline-strong flex items-center justify-center text-on-surface-muted hover:text-on-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Search Bar */}
@@ -191,7 +218,10 @@ export function RepoLibrarySidebar() {
             </p>
             <button
               type="button"
-              onClick={openGitHubModal}
+              onClick={() => {
+                if (isDrawer) onClose?.();
+                openGitHubModal();
+              }}
               className="px-2.5 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors"
             >
               Connect GitHub
@@ -210,7 +240,11 @@ export function RepoLibrarySidebar() {
         )}
 
         {/* Draggable Repository Cards */}
-        <div className="flex flex-col gap-2 flex-1 min-h-0 max-h-[360px] lg:max-h-none overflow-y-auto p-1 -m-1">
+        <div
+          className={`flex flex-col gap-2 flex-1 min-h-0 ${
+            isDrawer ? '' : 'max-h-[360px] lg:max-h-none'
+          } overflow-y-auto p-1 -m-1`}
+        >
           {filteredRepos.map((repo) => {
             const isLinked = workspaceRepos.some((wr) => wr.id === repo.id);
             const dotClass =
@@ -229,8 +263,12 @@ export function RepoLibrarySidebar() {
                 draggable
                 onDragStart={(e) => handleDragStart(e, repo.slug)}
                 onActivate={() => {
-                  if (isLinked) openInspector(repo.id);
-                  else void addRepoToCanvas(repo.slug);
+                  if (isLinked) {
+                    if (isDrawer) onClose?.();
+                    openInspector(repo.id);
+                  } else {
+                    void addRepoToCanvas(repo.slug);
+                  }
                 }}
                 ariaLabel={actionLabel}
                 triggerTitle={isLinked ? 'Click to inspect linked components' : 'Drag onto canvas or click to add'}
@@ -349,7 +387,10 @@ export function RepoLibrarySidebar() {
 
         <button
           type="button"
-          onClick={openImportSheetModal}
+          onClick={() => {
+            if (isDrawer) onClose?.();
+            openImportSheetModal();
+          }}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
         >
           <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">
@@ -370,6 +411,23 @@ export function RepoLibrarySidebar() {
           <span>{importing ? 'Importing...' : 'Import from GitHub'}</span>
         </button>
       </div>
+    </>
+  );
+
+  if (isDrawer) {
+    return (
+      <div className="w-full h-full overflow-hidden bg-surface-muted flex flex-col justify-between">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <aside
+      id="pane-sidebar"
+      className="w-full lg:w-[260px] lg:h-full lg:overflow-hidden shrink-0 border-b lg:border-b-0 lg:border-r border-outline bg-surface-muted flex flex-col justify-between"
+    >
+      {content}
     </aside>
   );
 }

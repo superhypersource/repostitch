@@ -211,7 +211,7 @@ export function StitchCanvasInner() {
 
   return (
     <div
-      className="relative flex-1 flex flex-col min-h-[460px] lg:min-h-0 bg-background"
+      className="relative flex-1 flex flex-col min-h-0 bg-background"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >

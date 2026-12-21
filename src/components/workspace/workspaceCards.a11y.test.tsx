@@ -111,6 +111,29 @@ describe('Workspace cards accessibility (WCAG 2.2 SC 2.1.1, 4.1.2, 2.4.7)', () =
     expect(hasNestedInteractiveInButton(html)).toBe(false);
   });
 
+  it('RepoLibrarySidebar drawer mode renders accessible close button, heading id, and all library actions without duplicate pane-sidebar id', () => {
+    const html = renderToStaticMarkup(
+      <RepoLibrarySidebar
+        mode="drawer"
+        headingId="repo-library-drawer-title"
+        onClose={() => {}}
+      />
+    );
+
+    expect(html).not.toContain('id="pane-sidebar"');
+    expect(html).toContain('id="repo-library-drawer-title"');
+    expect(html).toContain('aria-label="Close Repo Library"');
+    expect(html).toContain('Paste GitHub URL or search...');
+    expect(html).toContain('Public');
+    expect(html).toContain('My Private');
+    expect(html).toContain('Trending');
+    expect(html).toContain('Remove Invalid');
+    expect(html).toContain('Clear All');
+    expect(html).toContain('Import Sheet / CSV');
+    expect(html).toContain('Import from GitHub');
+    expect(hasNestedInteractiveInButton(html)).toBe(false);
+  });
+
   it('RepoNode renders a non-interactive article with a nodrag native inspect button and sibling controls', () => {
     const repo = useStitchStore.getState().workspaceRepos[0];
     expect(repo).toBeDefined();
