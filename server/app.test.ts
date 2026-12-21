@@ -18,6 +18,7 @@ import {
 import {
   RepoStitchDb,
   hashPasswordScrypt,
+  resolveScryptOptions,
   signWebhookPayload,
   verifyPasswordScrypt,
 } from './db.mjs';
@@ -584,11 +585,35 @@ describe('Async scrypt, coalesced persistence, and non-blocking static serving',
   }
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     while (tempDirs.length > 0) {
       const dir = tempDirs.pop()!;
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('enforces full N=16384 scrypt cost in production and ignores test-only overrides', async () => {
+    expect(resolveScryptOptions({ NODE_ENV: 'production' })).toEqual({ N: 16384 });
+    expect(resolveScryptOptions({ NODE_ENV: 'production', VITEST: 'true' })).toEqual({
+      N: 16384,
+    });
+    expect(resolveScryptOptions({})).toEqual({ N: 16384 });
+    expect(resolveScryptOptions({ NODE_ENV: 'development' })).toEqual({ N: 16384 });
+    expect(resolveScryptOptions({ VITEST: 'true' })).toEqual({ N: 1024 });
+    expect(resolveScryptOptions({ NODE_ENV: 'test' })).toEqual({ N: 1024 });
+
+    // Even while VITEST=true is set in this runner, NODE_ENV=production must hash with N=16384
+    vi.stubEnv('NODE_ENV', 'production');
+    const prodHash = await hashPasswordScrypt('prod-only-password');
+    expect(prodHash).toMatch(/^[0-9a-f]{32}:[0-9a-f]{128}$/);
+    const [salt, keyHex] = prodHash.split(':');
+    const expectedProdKey = crypto
+      .scryptSync('prod-only-password', salt, 64, { N: 16384 })
+      .toString('hex');
+    expect(keyHex).toBe(expectedProdKey);
+    expect(await verifyPasswordScrypt('prod-only-password', prodHash)).toBe(true);
+    expect(await verifyPasswordScrypt('wrong-password', prodHash)).toBe(false);
   });
 
   it('hashes and verifies passwords asynchronously without calling crypto.scryptSync on request paths', async () => {

@@ -1,18 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const memory = new Map<string, string>();
-const localStorageStub = {
-  getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, String(value)),
-  removeItem: (key: string) => void memory.delete(key),
-  clear: () => memory.clear(),
-  key: (index: number) => [...memory.keys()][index] ?? null,
-  get length() {
-    return memory.size;
-  },
-};
-vi.stubGlobal('localStorage', localStorageStub);
-vi.stubGlobal('window', { localStorage: localStorageStub });
+import { beforeEach, describe, expect, it } from 'vitest';
 
 const {
   encodeWorkspaceSnapshot,
@@ -22,7 +8,7 @@ const {
 } = await import('./shareState');
 
 beforeEach(() => {
-  memory.clear();
+  localStorage.clear();
 });
 
 describe('shareState URL snapshot encoding', () => {
