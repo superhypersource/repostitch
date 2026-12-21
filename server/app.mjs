@@ -1399,9 +1399,10 @@ export function createRequestListener(options = {}) {
             ...payloadTooLarge.headers,
             Connection: 'close',
           });
-          res.end(payloadTooLarge.body, () => {
-            req.destroy();
-          });
+          // Let Node flush the 413 response and close the socket gracefully.
+          // Calling req.destroy() here can send a TCP RST before the client reads
+          // the response when the unread body is still in flight (notably on Windows).
+          res.end(payloadTooLarge.body);
           return;
         }
         const result = await dispatchApiRequest(
