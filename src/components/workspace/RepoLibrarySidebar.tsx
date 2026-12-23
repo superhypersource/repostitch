@@ -234,21 +234,14 @@ export function RepoLibrarySidebar() {
                 }}
                 ariaLabel={actionLabel}
                 triggerTitle={isLinked ? 'Click to inspect linked components' : 'Drag onto canvas or click to add'}
-                className={`flex cursor-grab active:cursor-grabbing ${
+                className={`flex flex-col cursor-grab active:cursor-grabbing ${
                   isLinked
                     ? 'border-outline-strong bg-surface-elevated/50'
                     : 'bg-surface border-outline hover:border-outline-strong'
                 }`}
-                triggerClassName="w-full p-2.5 flex items-start justify-between gap-2 cursor-grab active:cursor-grabbing"
-              >
-                <span className="flex flex-col gap-1.5 min-w-0">
-                  <span className="flex items-center gap-1.5">
-                    <span className={`w-1.5 h-1.5 rounded-full ${dotClass} shrink-0`} aria-hidden="true" />
-                    <span className="font-mono text-mono-sm text-on-surface truncate">
-                      {repo.slug}
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-1.5 flex-wrap">
+                triggerClassName="w-full px-2.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+                actions={
+                  <div className="px-2.5 pb-2.5 pt-0 flex items-center gap-1.5 flex-wrap w-full">
                     <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
                       ★ {repo.starsFormatted}
                     </span>
@@ -262,10 +255,17 @@ export function RepoLibrarySidebar() {
                     <span className="font-mono text-[10px] text-on-surface-muted truncate">
                       {repo.architectureLayer}
                     </span>
+                  </div>
+                }
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className={`w-1.5 h-1.5 rounded-full ${dotClass} shrink-0`} aria-hidden="true" />
+                  <span className="font-mono text-mono-sm text-on-surface truncate">
+                    {repo.slug}
                   </span>
                 </span>
                 <span
-                  className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0 mt-0.5"
+                  className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0"
                   aria-hidden="true"
                 >
                   {isLinked ? 'check_circle' : 'drag_indicator'}

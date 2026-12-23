@@ -15,10 +15,13 @@
     "mcp": "node ./bin/repostitch-mcp.mjs",
     "build": "tsc -b && vite build && npm run verify:bundle",
     "verify:bundle": "node scripts/verify-entry-bundle.mjs",
+    "verify:latency": "node scripts/verify-latency-budget.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run --exclude 'e2e/**'",
+    "test:watch": "vitest --exclude 'e2e/**'",
+    "test:e2e": "playwright test e2e/smoke.spec.ts",
+    "test:a11y": "playwright test e2e/a11y.spec.ts",
     "check": "npm run typecheck && npm run test && npm run build",
     "assets": "node scripts/generate-assets.mjs",
     "licenses": "node scripts/licenses.mjs"
@@ -33,6 +36,8 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0",
     "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/forms": "^0.5.10",
     "@types/react": "^19.3.3",
