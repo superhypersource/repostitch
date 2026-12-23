@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   build:
@@ -21,12 +22,16 @@ jobs:
       node-version: '22'
       install-command: 'npm ci'
       cache-npm: true
+      read-github-packages: true
       typecheck-command: 'npm run typecheck'
       test-command: 'npm run test'
       build-command: 'npm run build'
       extra-verify-command: 'npm run licenses && git diff --exit-code THIRD_PARTY_NOTICES.md'
       upload-dist-artifact: true
       dist-path: 'dist'
+
+  token-compliance:
+    uses: superhypersource/.github/.github/workflows/reusable-tokens-v1.yml@main
 
   security-hygiene:
     uses: superhypersource/.github/.github/workflows/reusable-security-hygiene-v1.yml@main

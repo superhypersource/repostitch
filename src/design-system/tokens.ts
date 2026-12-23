@@ -1,8 +1,10 @@
 /**
  * RepoStitch Design Tokens
- * Single source of truth for all design decisions.
- * Generated from design-tokens.json - do not edit directly.
+ * Single source of truth for all design decisions, backed by @superhypersource/tokens.
  */
+import dtcgTokens from '@superhypersource/tokens/tokens.dtcg.json';
+
+const repostitchAccent = dtcgTokens.$extensions['org.superhypersource.products'].repostitch.accent;
 
 export interface DesignToken<T> {
   value: T;
@@ -49,34 +51,34 @@ export interface BreakpointToken extends DesignToken<string> {
   type: 'dimension';
 }
 
-// Color tokens
+// Color tokens mapped from @superhypersource/tokens (zero hardcoded hex literals)
 export const colors = {
-  background: { value: '#09090B', type: 'color' as const, description: 'Deep obsidian ground' },
-  onBackground: { value: '#FAFAFA', type: 'color' as const, description: 'Primary text on background' },
-  surface: { value: '#18181B', type: 'color' as const, description: 'Dark slate cards' },
-  onSurface: { value: '#F4F4F5', type: 'color' as const, description: 'Primary text on surface' },
-  surfaceElevated: { value: '#202026', type: 'color' as const, description: 'Elevated slate for interactive elements' },
-  onSurfaceElevated: { value: '#FAFAFA', type: 'color' as const, description: 'Primary text on elevated surface' },
-  surfaceMuted: { value: '#121215', type: 'color' as const, description: 'Subtle surface for inputs and muted areas' },
-  onSurfaceMuted: { value: '#A1A1AA', type: 'color' as const, description: 'Muted text on surface' },
-  primary: { value: '#8B5CF6', type: 'color' as const, description: 'Electric violet for primary actions' },
-  onPrimary: { value: '#09090B', type: 'color' as const, description: 'Text on primary' },
-  primarySoft: { value: '#23005C', type: 'color' as const, description: 'Soft violet background for active states' },
-  onPrimarySoft: { value: '#E9DDFF', type: 'color' as const, description: 'Text on soft violet' },
-  secondary: { value: '#06B6D4', type: 'color' as const, description: 'Cyan glow accent for live preview' },
-  onSecondary: { value: '#09090B', type: 'color' as const, description: 'Text on secondary' },
-  secondarySoft: { value: '#003640', type: 'color' as const, description: 'Soft cyan background' },
-  onSecondarySoft: { value: '#ACEDFF', type: 'color' as const, description: 'Text on soft cyan' },
-  electricViolet: { value: '#8B5CF6', type: 'color' as const, description: 'Alias for primary' },
-  cyanGlow: { value: '#06B6D4', type: 'color' as const, description: 'Alias for secondary' },
-  outline: { value: '#27272A', type: 'color' as const, description: 'Hairline 1px borders' },
-  outlineStrong: { value: '#3F3F46', type: 'color' as const, description: 'Stronger borders for interactive elements' },
-  success: { value: '#22C55E', type: 'color' as const, description: 'Success states' },
-  onSuccess: { value: '#09090B', type: 'color' as const, description: 'Text on success' },
-  warning: { value: '#F59E0B', type: 'color' as const, description: 'Warning states, star badges' },
-  onWarning: { value: '#09090B', type: 'color' as const, description: 'Text on warning' },
-  error: { value: '#EF4444', type: 'color' as const, description: 'Error states' },
-  onError: { value: '#1C1C1C', type: 'color' as const, description: 'Text on error' },
+  background: { value: dtcgTokens.color.surface.void.$value, type: 'color' as const, description: 'Deep obsidian ground' },
+  onBackground: { value: dtcgTokens.color.text.primary.$value, type: 'color' as const, description: 'Primary text on background' },
+  surface: { value: dtcgTokens.color.surface.card.$value, type: 'color' as const, description: 'Dark slate cards' },
+  onSurface: { value: dtcgTokens.color.text.onSurface.$value, type: 'color' as const, description: 'Primary text on surface' },
+  surfaceElevated: { value: dtcgTokens.color.surface.elevated.$value, type: 'color' as const, description: 'Elevated slate for interactive elements' },
+  onSurfaceElevated: { value: dtcgTokens.color.text.primary.$value, type: 'color' as const, description: 'Primary text on elevated surface' },
+  surfaceMuted: { value: dtcgTokens.color.surface.muted.$value, type: 'color' as const, description: 'Subtle surface for inputs and muted areas' },
+  onSurfaceMuted: { value: dtcgTokens.color.text.secondary.$value, type: 'color' as const, description: 'Muted text on surface' },
+  primary: { value: repostitchAccent.primary, type: 'color' as const, description: 'Electric violet for primary actions' },
+  onPrimary: { value: repostitchAccent.onPrimary, type: 'color' as const, description: 'Text on primary' },
+  primarySoft: { value: repostitchAccent.primarySoft, type: 'color' as const, description: 'Soft violet background for active states' },
+  onPrimarySoft: { value: repostitchAccent.onPrimarySoft, type: 'color' as const, description: 'Text on soft violet' },
+  secondary: { value: repostitchAccent.secondary, type: 'color' as const, description: 'Cyan glow accent for live preview' },
+  onSecondary: { value: repostitchAccent.onSecondary, type: 'color' as const, description: 'Text on secondary' },
+  secondarySoft: { value: repostitchAccent.secondarySoft, type: 'color' as const, description: 'Soft cyan background' },
+  onSecondarySoft: { value: repostitchAccent.onSecondarySoft, type: 'color' as const, description: 'Text on soft cyan' },
+  electricViolet: { value: repostitchAccent.primary, type: 'color' as const, description: 'Alias for primary' },
+  cyanGlow: { value: repostitchAccent.secondary, type: 'color' as const, description: 'Alias for secondary' },
+  outline: { value: dtcgTokens.color.border.default.$value, type: 'color' as const, description: 'Hairline 1px borders' },
+  outlineStrong: { value: dtcgTokens.color.border.strong.$value, type: 'color' as const, description: 'Stronger borders for interactive elements' },
+  success: { value: dtcgTokens.color.status.success.$value, type: 'color' as const, description: 'Success states' },
+  onSuccess: { value: dtcgTokens.color.status.onSuccess.$value, type: 'color' as const, description: 'Text on success' },
+  warning: { value: dtcgTokens.color.status.warning.$value, type: 'color' as const, description: 'Warning states, star badges' },
+  onWarning: { value: dtcgTokens.color.status.onWarning.$value, type: 'color' as const, description: 'Text on warning' },
+  error: { value: dtcgTokens.color.status.error.$value, type: 'color' as const, description: 'Error states' },
+  onError: { value: dtcgTokens.color.status.onError.$value, type: 'color' as const, description: 'Text on error' },
 } as const;
 
 // Border radius tokens

@@ -16,6 +16,5 @@
 # Design system changes affect every page.
 /src/design-system/ @repostitch/design
 /src/index.css @repostitch/design
-/design-tokens.json @repostitch/design
 /tailwind.config.js @repostitch/design
 /docs/design-system.md @repostitch/design
