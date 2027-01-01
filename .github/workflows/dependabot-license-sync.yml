@@ -49,7 +49,7 @@ jobs:
           permission-contents: write
 
       - name: Checkout trusted license generator from base branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: .trusted-base
@@ -62,7 +62,7 @@ jobs:
           rm -rf .trusted-base
 
       - name: Checkout Dependabot PR branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           token: ${{ steps.app-token.outputs.token || secrets.LICENSE_SYNC_TOKEN || github.token }}
